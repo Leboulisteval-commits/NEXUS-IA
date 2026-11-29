@@ -1,4 +1,5 @@
-[Up# NEXUS AI v1.4
+
+# NEXUS AI v1.4
 
 Assistant IA en français. App web 100 % statique (HTML / JS, ES Modules), hébergeable sur GitHub Pages
 (`https://leboulisteval-commits.github.io/NEXUS-IA/`) + un Worker Cloudflare (relais).
@@ -95,4 +96,3 @@ Depuis la racine du projet, avec Node.js 20 ou plus :
 - `node --no-warnings tests/worker.test.mjs` : le relais (origine, modèles autorisés, streaming, erreurs, plafonds, catalogue, statistiques, administration avec une base SQLite simulant D1) — 21 tests.
 - `node tests/e2e.cjs` : l'application complète dans un navigateur (nécessite Playwright) — 32 vérifications (dont démarrage hors ligne, modification, partage, coloration, absence de bascule cachée), captures dans `tests/captures/`.
 
-loading README.md…]()
