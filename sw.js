@@ -14,7 +14,7 @@ self.addEventListener("fetch", (e) => {
   // Jamais d'interception des appels vers les IA / API : seulement les fichiers de l'app
   if (r.method !== "GET" || u.origin !== location.origin) return;
   e.respondWith(
-    fetch(r).then((res) => { if (res.ok) { const cp = res.clone(); caches.open(CACHE).then((c) => c.put(r, cp)); } return res; })
+    fetch(r, { cache: "no-cache" }).then((res) => { if (res.ok) { const cp = res.clone(); caches.open(CACHE).then((c) => c.put(r, cp)); } return res; })
       .catch(() => caches.match(r).then((m) => m || caches.match("./index.html")))
   );
 });
