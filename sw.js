@@ -1,4 +1,4 @@
-const CACHE = "nexus-ai-v1.1";
+const CACHE = "nexus-ai-v1.2";
 const SHELL = ["./", "./index.html", "./app.js", "./config.js", "./journal.js", "./stockage.js", "./compression.js", "./legal.js", "./guide.js", "./nexus-corps.mjs", "./nexus-tools.js", "./manifest.json", "./logo.png", "./avatar.png", "./icon-180.png", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", (e) => {
   // un fichier manquant (ex. une image) ne doit pas bloquer les autres
