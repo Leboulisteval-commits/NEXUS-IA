@@ -1,18 +1,18 @@
 
-# NEXUS AI v1.4
+# NEXUS AI v1.8
 
 Assistant IA en français. App web 100 % statique (HTML / JS, ES Modules), hébergeable sur GitHub Pages
 (`https://leboulisteval-commits.github.io/NEXUS-IA/`) + un Worker Cloudflare (relais).
 
 ## Fichiers à mettre à la racine du dépôt GitHub
-`index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
+`index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `medias.js`, `assistants.js`, `icones.js`, `execution.js`, `document.js`, `vocal.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
 `manifest.json`, `sw.js`, `logo.png`, `avatar.png`, `icon-180.png`, `icon-192.png`, `icon-512.png`.
 (`worker.js` va dans Cloudflare, pas dans GitHub. `README.md`, `.gitignore` et le dossier `tests/` sont facultatifs : ils ne sont pas utilisés par l'application.)
 À supprimer s'ils existent encore : `comptes.js`, `vision.js`, `nexus-brain.js`.
 
 ## Mise en ligne
 1. Mets les fichiers dans ton dépôt, puis Settings → Pages → branche `main`, dossier `/ (root)`.
-2. Cloudflare → ton Worker → Edit code → colle `worker.js` → Deploy. **Obligatoire pour la v1.4** : le Worker passe en **version 6** (réponses diffusées mot à mot, catalogue des modèles vérifié auprès des fournisseurs, statistiques des IA, modèles non conformes retirés). Avec un ancien Worker, l'application fonctionne toujours, avec moins de fonctions.
+2. Cloudflare → ton Worker → Edit code → colle `worker.js` → Deploy. **Worker version 7 (le même depuis la v1.6 : si tu l'as déjà déployé, rien à changer pour la v1.8)** (transcription audio, retouche photo par IA, en plus du streaming, du catalogue vérifié et des statistiques) (réponses diffusées mot à mot, catalogue des modèles vérifié auprès des fournisseurs, statistiques des IA, modèles non conformes retirés). Avec un ancien Worker, l'application fonctionne toujours, avec moins de fonctions.
 3. Worker → Settings → **Variables and Secrets** (type *Secret*) — déjà en place chez toi, mêmes noms :
    - `ACCOUNT_ID`, `API_TOKEN` : Workers AI.
    - `GROQ_API_KEY`, `OPENROUTER_API_KEY` : sans elles, le fournisseur est simplement ignoré.
@@ -24,8 +24,8 @@ Assistant IA en français. App web 100 % statique (HTML / JS, ES Modules), hébe
    **Aucun quota** : ni l'application ni le Worker ne limitent le nombre de questions, d'images ou de recherches. Seul un garde-fou anti-robot refuse plus de 120 demandes par minute depuis une même adresse (un humain n'y arrive jamais).
    ⚠️ Le contrôle d'origine ne protège que contre les autres sites web : un script peut imiter l'application et consommer tes crédits partagés. Si cela arrive, ajoute la variable texte **`PLAFONDS_IP` = `on`** : des plafonds quotidiens par adresse IP s'appliquent aussitôt, sans redéployer (600 demandes d'IA, 40 images, 60 analyses d'images, 80 recherches web et 80 lectures de pages par jour, réglables dans `PLAFONDS_IP` en haut de la partie « Plafonds » de `worker.js`). Ils sont enregistrés dans D1 (table `limites`, empreinte quotidienne de l'IP, jamais l'IP en clair, effacée après 48 h).
 6. `legal.js` contient déjà l'e-mail de contact (`nexusai.contact.nexus@gmail.com`). Si tu veux afficher ton nom dans les mentions légales, renseigne `editeur` et `ville` en haut du fichier ; sinon la page indique que le site est édité à titre non professionnel par une personne physique (loi LCEN, art. 6 III-2).
-7. Pour mettre à jour plus tard : change le numéro de cache dans `sw.js` (actuellement `nexus-ai-v1.4`, ex. `nexus-ai-v1.5`) et `VERSION` dans `config.js`.
-8. **OpenRouter** : dans les réglages de confidentialité de ton compte OpenRouter (openrouter.ai → Settings → Privacy), **désactive l'option qui autorise les fournisseurs pouvant entraîner leurs modèles sur les demandes**, pour les modèles gratuits. Certains modèles gratuits ne seront alors plus disponibles : Nexus les écarte tout seul. Sans compte crédité d'au moins 10 $, OpenRouter limite les modèles gratuits à 50 demandes par jour pour toute l'application (1 000 avec 10 $ de crédit).
+7. Pour mettre à jour plus tard : change le numéro de cache dans `sw.js` (actuellement `nexus-ai-v1.8`, ex. `nexus-ai-v1.9`) et `VERSION` dans `config.js`.
+8. **OpenRouter** : si, dans les réglages de confidentialité de ton compte (openrouter.ai → Settings → Privacy), tu refuses les fournisseurs qui peuvent entraîner leurs modèles sur les demandes, certains modèles gratuits n'ont plus d'hébergeur compatible et OpenRouter répond « 404 No endpoints found matching your data policy ». Nexus le gère seul : le modèle est écarté 24 h (mémorisé sur l'appareil) et le suivant répond ; « Tester mes IA » l'indique. C'est le réglage le plus respectueux de la vie privée, au prix de quelques modèles gratuits en moins. Sans compte crédité d'au moins 10 $, OpenRouter limite les modèles gratuits à 50 demandes par jour pour toute l'application (1 000 avec 10 $ de crédit).
 
 ## Page d'administration
 `https://worker-nexus-relais.leboulisteval.workers.dev/admin` + ton `ADMIN_TOKEN` :
@@ -54,7 +54,14 @@ Une question = un seul appel externe réussi ; en cas d'échec, Nexus passe en s
 **Catalogue vérifié** : le Worker demande à Cloudflare, Groq et OpenRouter (au plus toutes les 6 h) quels modèles existent encore ; un modèle retiré n'est plus appelé. Un fournisseur qui ne répond pas ne retire rien.
 
 ## Fonctions locales (gratuites, sans IA)
-Calculs, pourcentages, conversions d'unités (dont °C/°F), **devises** (Frankfurter, taux BCE), **météo** (Open-Meteo), heure dans les grandes villes, dates (« dans 3 semaines », « combien de jours avant Noël »), dés, pile ou face, mots de passe, comptage de mots, mémoire (« que sais-tu de moi »). Open-Meteo et Frankfurter sont appelés directement depuis l'appareil, sans clé.
+Calculatrice exacte (priorités, parenthèses, puissances, pourcentages — sans jamais exécuter de code), équations du premier degré, conversions (longueurs, surfaces, vitesses, masses, volumes, températures, durées, octets), **devises** (Frankfurter, taux BCE), **météo** (Open-Meteo), TVA, IMC, prêts et intérêts composés, pourcentages d'évolution et remises, chiffres romains, dates (jours entre deux dates, jour de la semaine, âge, « dans 3 semaines », « avant Noël »), heure dans les grandes villes, dés, tirages au sort, mots de passe, outils de texte, mémoire (« que sais-tu de moi »). Sur 58 questions pratiques courantes, 52 reçoivent une réponse exacte sans IA. Open-Meteo et Frankfurter sont appelés directement depuis l'appareil, sans clé.
+
+## Économie de crédits et de jetons
+- Réponses locales d'abord (ci-dessus), puis l'IA **la moins coûteuse** qui atteint le niveau demandé.
+- **Cache** : une question générale déjà posée (début de conversation, sans fichier, sans contexte personnel ni actualité) reçoit aussitôt la même réponse, sans appel (300 réponses en mémoire, 120 conservées sur l'appareil, 7 jours). « Redemander à une autre IA » l'ignore.
+- **Contexte proportionné** : 4 000 caractères d'historique pour une question simple, 8 000 pour une question normale, 12 000 pour une demande complexe.
+- **Consignes compactes** (environ 20 % de jetons en moins à chaque demande) et pièces jointes condensées sur l'appareil (3 500 caractères, 6 000 pour un résumé ou une analyse).
+- **Recherche demandée par l'IA** : quand elle ne connaît pas une information récente, l'IA répond seulement « [RECHERCHE: …] » (quelques jetons) ; Nexus cherche sur Internet puis obtient la vraie réponse, sourcée. Rien de tout cela n'apparaît à l'écran.
 
 ## Conformité des modèles et des fournisseurs (vérifiée le 29 nov. 2026)
 Nexus étant diffusé gratuitement au grand public en France (Union européenne), seuls des services et modèles dont les conditions le permettent sont utilisés :
@@ -73,14 +80,49 @@ Voir les listes `CATALOGUE_CF`, `CATALOGUE_PUTER`, `CATALOGUE_GROQ`, `CATALOGUE_
 Les modèles retirés par les fournisseurs et ceux qui ne sont pas conformes (voir « Conformité ») ne figurent pas dans les listes ; les modèles Cloudflare réservés au forfait payant ne sont pas utilisés. Le catalogue vérifié écarte automatiquement un modèle qui disparaît, mais un **nouveau** modèle doit toujours être ajouté à la main (avec sa note par tâche) et sa licence vérifiée.
 Ces catalogues bougent vite : relis-les de temps en temps (console.groq.com/docs/models, developers.cloudflare.com/workers-ai/models, openrouter.ai/models?q=free).
 
+## Médias (v1.6)
+- **Audio** (mp3, m4a, wav, ogg, opus, aac, flac… jusqu'à 30 min) : décodé et découpé en morceaux de 4 min **sur l'appareil**, puis transcrit par **Whisper** (Cloudflare, licence MIT) ; actions proposées : résumer, décisions et tâches, remettre au propre, afficher la transcription.
+- **Dictée** : reconnaissance vocale du navigateur quand elle existe, sinon (iPhone en app installée, Firefox…) enregistrement sur l'appareil puis Whisper.
+- **Vidéo** (mp4, mov, webm…) : 6 images clés assemblées en **une mosaïque** (une seule image à analyser = 1 appel au lieu de 6) + transcription de la bande son ; sans IA de vision, réponse à partir de la bande son.
+- **Photo** : éditeur sur l'appareil (rotation, miroir, recadrage carré / 4:3 / 16:9 / 9:16, lumière, contraste, couleurs, N&B, taille, enregistrement) ; transformation par IA (« transforme-la en aquarelle ») avec Stable Diffusion v1.5 img2img (Cloudflare, licence CreativeML OpenRAIL-M, règles d'usage reprises dans les CGU), affichée seulement si le catalogue vérifié confirme que le modèle est disponible.
+- **Non ajouté** : génération de vidéo et de musique (aucune offre gratuite utilisable légalement pour une app publique) ; voix « naturelle » de Cloudflare (MeloTTS, retiré le 20 nov. 2026) : la lecture à voix haute reste celle de l'appareil.
+- **Réflexion approfondie** (🧠, ou « réfléchis bien ») : deux IA de fournisseurs différents rédigent un brouillon en parallèle, une IA forte en fait la synthèse (3 appels, seulement sur demande).
+
+## Nouveautés v1.8 : finition professionnelle
+- **Icônes** : tous les émojis de l'interface remplacés par un jeu d'icônes unique et fin (`icones.js`, tracés Lucide, licence ISC) : réponses, code, historique, réglages, menu Outils, cartes d'accueil, mode document, vocal, pièces jointes.
+- **Barre d'actions épurée** sous chaque réponse : copier, écouter, j'aime / je n'aime pas, régénérer, et « ⋯ » (télécharger, ouvrir en document, sauvegarder). Historique : un seul bouton « ⋯ » par conversation (épingler, renommer, partager, supprimer avec confirmation).
+- **Réglages simplifiés** : Apparence, Personnalisation, Mémoire et voix, Confidentialité, Aide ; puis une section **Avancé** (Connexions IA, Journal technique). Plus de jargon : « Puter » est présenté comme « plus d'IA gratuites », les clés API comme « pour les connaisseurs ».
+- **Messages d'erreur en français simple**, sans termes techniques.
+- **Nexus devine seul** : « fais une recherche sur… », « fais-moi un rapport complet sur… », « fais un comparatif des… » déclenchent la recherche approfondie sans rien activer.
+- **Mise en page des réponses** : espacements de paragraphes réguliers, plus de grands vides autour du code, des tableaux et des titres.
+- **Bugs corrigés** : la section « Mémoire et voix » affichait le contenu de « Personnalisation » ; une ligne vide avant une liste disparaissait ; la touche Entrée pendant une réponse l'arrêtait (elle n'arrête plus rien, seul le bouton Stop le fait) ; barre d'écriture trop étroite sur petit téléphone (iPhone SE) ; clé en double et code mort dans le moteur ; ancien écran de démarrage remplacé.
+- **Vérifié** : analyse statique (ESLint) de tous les fichiers, test de robustesse (injections de code dans les messages et les réponses, message énorme, double envoi, menus, paysage, coupure réseau), captures sur iPhone 13, iPhone SE et ordinateur, en clair et en sombre.
+
+## Nouveautés v1.7 (toutes gratuites, sans compte, sans stockage côté serveur)
+- **Menu Outils ✦ et commandes « / »** : un seul bouton pour tous les outils ; taper `/` propose les commandes et les assistants (classés par pertinence).
+- **Assistants spécialisés** (`assistants.js`) : 12 rôles prêts à l'emploi + assistants créés par l'utilisateur ; **instructions personnelles permanentes** (Réglages → Personnalisation). Stockés sur l'appareil ; une réponse personnalisée n'entre jamais dans le cache partagé.
+- **Exécution de code** (`execution.js`) : Python (Pyodide 0.26.4, MPL-2.0, chargé depuis jsDelivr à la première utilisation, paquets comme pandas / matplotlib à la demande) et JavaScript. **Bac à sable** : cadre isolé (origine opaque, sans `allow-same-origin`) + politique CSP qui bloque tout réseau sauf jsDelivr + Web Worker ; arrêt forcé au bout de 120 s (Python) ou 10 s (JS). Graphiques matplotlib affichés et conservés (IndexedDB). Fichiers **CSV / Excel / JSON** joints copiés dans `/data/` pour Python (en mémoire seulement) ; exécution automatique quand la demande le justifie ; boutons « Interpréter les résultats » / « Corriger le code ».
+- **Recherche approfondie** : sous-requêtes proposées par l'IA (1 petit appel), jusqu'à 5 recherches en parallèle, lecture de 5 pages via le relais, extraits condensés sur l'appareil, rapport structuré avec citations numérotées [n] et liste des sources.
+- **Mode document** (`document.js`, chargé à la demande) : éditeur plein écran, retouches IA sur tout le texte ou la sélection seule (8 actions + consigne libre), annuler / rétablir, aperçu, documents enregistrés sur l'appareil, export Word / PDF / Markdown / texte, « 📄 Ouvrir en document » sous une réponse.
+- **Conversation vocale mains libres** (`vocal.js`, chargé à la demande) : écoute (reconnaissance du navigateur, sinon enregistrement avec détection automatique du silence + Whisper), réponse lue par la voix de l'appareil, puis nouvelle écoute ; interruption en touchant l'avatar.
+- **Extras** : minuteurs locaux (son, vibration, notification), QR codes créés sur l'appareil (qrcode-generator, MIT), conversations épinglées / renommées, taille du texte, raccourcis clavier (Ctrl + / pour la liste), touche Échap pour arrêter une réponse.
+- **Corrections** : la page ne peut plus se décaler sur le côté (le décor de fond faisait défiler le conteneur principal après certaines mises au point) ; un `\(` ou `$$` dans un bloc de code n'est plus pris pour une formule.
+- **Volontairement non fait** : comptes et synchronisation entre appareils (stockage des conversations sur un serveur), pour que l'éditeur ne détienne jamais les conversations.
+
+## Interface (v1.6)
+Accueil personnalisé (« Bonsoir Valentin ») avec 4 cartes qui montrent les capacités · historique en colonne sur ordinateur (≥ 1 100 px) · bouton « revenir en bas » · coller une image, glisser-déposer un fichier · formules mathématiques (KaTeX, chargé à la demande) · titres de conversation propres · 🔁 Régénérer · badges « Réflexion approfondie » et « Réponse instantanée » (cache).
+
 ## Pour l'utilisateur
-Réponses diffusées mot à mot · ✏️ modifier et renvoyer un message · 🔁 redemander à une autre IA · 📤 partager une conversation (historique) · blocs de code colorés avec bouton « Copier » · tableaux, titres, listes et liens cliquables.
+Réponses diffusées mot à mot · réponses sourcées quand l'IA a dû chercher · fichiers PDF (100 pages), Word, Excel, **PowerPoint** (notes comprises), OpenDocument · ✏️ modifier et renvoyer un message · 🔁 redemander à une autre IA · 📤 partager une conversation (historique) · blocs de code colorés avec bouton « Copier » · tableaux, titres, listes et liens cliquables.
+
+## Accessibilité
+Audit axe-core (norme WCAG 2.1 AA) sans aucune violation sur les écrans d'accueil, de chat, de réglages, d'historique, du menu Outils, des commandes « / », du choix d'assistant, du mode document et des résultats de code, en clair et en sombre : contrastes suffisants, tous les boutons nommés pour les lecteurs d'écran, navigation au clavier, repères de page, animations réduites si l'appareil le demande.
 
 ## Apparence
 Réglages → Apparence : thèmes **Nexus**, **Acier** (bleu acier / vert d'eau) et **Neutre** (noir, blanc, gris), mode clair / sombre / auto. Bouton ☀️/🌙 dans l'en-tête.
 
 ## Réglages (onglets repliables)
-Aide et contact · Apparence · Comptes et IA (Puter, IA personnelles, test) · Mémoire et voix · Confidentialité et données · Journal technique.
+Aide et contact · Apparence (thème, mode, taille du texte) · Comptes et IA (Puter, IA personnelles, test) · Personnalisation (instructions permanentes, assistants) · Mémoire et voix · Confidentialité et données · Journal technique.
 
 ## Conformité (RGPD / CNIL / ePrivacy) — à connaître avant de publier
 - Écran d'accueil unique : information + bouton « Accepter et continuer » (15 ans et plus, CGU, confidentialité) + case **facultative et décochée** pour le rapport technique.
@@ -92,7 +134,9 @@ Aide et contact · Apparence · Comptes et IA (Puter, IA personnelles, test) · 
 ## Tests (pour le développement, non livrés)
 Depuis la racine du projet, avec Node.js 20 ou plus :
 - `node tests/nexus-corps.test.mjs` : le cerveau du moteur (intentions, calculs, mémoire, sécurité, pannes) — 118 tests.
-- `node tests/flux.test.mjs` : streaming, transports, bascule, délais, classement appris, IA de la conversation, catalogue, mémoire — 37 tests.
-- `node --no-warnings tests/worker.test.mjs` : le relais (origine, modèles autorisés, streaming, erreurs, plafonds, catalogue, statistiques, administration avec une base SQLite simulant D1) — 21 tests.
-- `node tests/e2e.cjs` : l'application complète dans un navigateur (nécessite Playwright) — 32 vérifications (dont démarrage hors ligne, modification, partage, coloration, absence de bascule cachée), captures dans `tests/captures/`.
+- `node tests/flux.test.mjs` : streaming, transports, bascule, délais, classement appris, IA de la conversation, catalogue, mémoire, outils locaux (justesse et non-interception), cache, recherche demandée par l'IA, modèles introuvables (404), réflexion approfondie, instructions et assistants, retouche de texte, sous-requêtes, recherche approfondie — 96 tests.
+- `node --no-warnings tests/worker.test.mjs` : le relais (origine, modèles autorisés, streaming, erreurs, plafonds, catalogue, statistiques, administration avec une base SQLite simulant D1, transcription, retouche) — 27 tests.
+- `node tests/e2e.cjs` : l'application complète dans un navigateur (nécessite Playwright) — 81 vérifications (dont réglages, absence d'émojis dans l'interface, recherche approfondie automatique, menu Outils, commandes « / », assistants et instructions, Python exécuté et analyse d'un CSV joint, JavaScript, isolement du bac à sable, recherche approfondie, mode document, conversation vocale, minuteur, QR code, raccourcis, épingler / renommer, taille du texte, audio, vidéo, éditeur photo, retouche IA, dictée enregistrée, formules, réflexion, historique sur ordinateur, 404 OpenRouter, démarrage hors ligne, modification, partage, coloration, cache, recherche, PowerPoint, absence de bascule cachée), captures dans `tests/captures/`. Avec `NEXUS_LIBS=<dossier contenant jszip.min.js, highlight.min.js, katex.min.js, katex.min.css, qrcode.min.js, axe.min.js et un sous-dossier pyodide/ (fichiers du paquet npm pyodide 0.26.4)>`, les vraies bibliothèques sont utilisées et les tests PowerPoint, formules, QR code et Python sont actifs.
+- `NEXUS_LIBS=… node tests/accessibilite.cjs` : audit axe-core de chaque écran, en clair et en sombre.
+- `node tests/robustesse.cjs` : injections de code (XSS) dans les messages et les réponses, message énorme, double envoi, menus, mode paysage, coupure réseau pendant une réponse.
 
