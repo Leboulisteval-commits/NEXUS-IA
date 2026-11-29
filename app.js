@@ -5,6 +5,10 @@ import { VERSION, WORKER_URL, MODELES_PERSO } from "./config.js";
 import { PAGES, ORDRE, ACCUEIL, LEGAL } from "./legal.js";
 import { compresser, texteLisible, normaliserReponse } from "./compression.js";
 import * as IMG from "./stockage.js";
+import * as MED from "./medias.js";
+import { ASSISTANTS, assistantParId } from "./assistants.js";
+import * as EXE from "./execution.js";
+import { ic } from "./icones.js";
 const $=s=>document.querySelector(s),V=VERSION;
 const S={g(k,d){try{const v=localStorage.getItem('nexus_'+k);return v===null?d:JSON.parse(v)}catch{return d}},s(k,v){try{localStorage.setItem('nexus_'+k,JSON.stringify(v));return true}catch(e){return false}}};
 const st={acc:{},perso:S.g('perso',[]),legal:null,card:null,on:S.g('on',{}),convs:S.g('convs',[]),cur:S.g('cur',null),saved:S.g('saved',[]),busy:0,tests:[],sug:null,msg:''};
@@ -62,6 +66,7 @@ if(/^(quelle heure est[- ]il|il est quelle heure)\??$/.test(n))return'Il est **'
 if(m=n.match(/^(?:quelle heure est[- ]il|il est quelle heure) (?:a|au|en) (.+?)\??$/)){const z=CITY[m[1].trim()];if(z)return'À **'+m[1].trim()+'** il est **'+now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',timeZone:z})+'**.'}
 if(/^(quel jour (sommes|est)[- ]nous|on est quel jour|quelle est la date( d aujourd hui)?|date d aujourd hui|quelle date sommes[- ]nous)\??$/.test(n))return'Nous sommes le **'+fd(now)+'**.';
 if(m=n.match(/^dans (\d+) (jours?|semaines?|mois|ans?)\??$/)){const d=new Date(),k=+m[1];/^jour/.test(m[2])?d.setDate(d.getDate()+k):/^sem/.test(m[2])?d.setDate(d.getDate()+7*k):m[2]==='mois'?d.setMonth(d.getMonth()+k):d.setFullYear(d.getFullYear()+k);return'📅 Dans '+m[1]+' '+m[2]+', nous serons le **'+fd(d)+'**.'}
+if(m=n.match(/^(?:(?:lance|mets|demarre|programme|regle|met)(?:[- ]moi)? )?(?:un |une )?(?:minuteur|minuterie|timer|compte a rebours)(?: de| pour| dans)? ?(.*)$/)||(m=n.match(/^(?:rappelle|previens|alerte|reveille)[- ]moi dans (.+)$/))){const r=minuteur(m[1]||'',raw);if(r)return r}
 if(/^(pile ou face|lance une piece)\??$/.test(n))return'🪙 **'+(Math.random()<.5?'Pile':'Face')+'** !';
 if(m=n.match(/^(?:lance|jette|roule) (?:un )?des? ?(?:a )?(\d+)? ?(?:faces)?\??$/)){const f=Math.max(2,+m[1]||6);return'🎲 Dé à '+f+' faces : **'+(1+Math.floor(Math.random()*f))+'**'}
 if(m=n.match(/^(?:genere|cree|creer|donne)(?:[- ]moi)? un (?:mot de passe|mdp)(?: de (\d+) caracteres)?\??$/)){const L2=Math.min(64,Math.max(8,+m[1]||16)),cs='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%&*';let p='';for(const v of crypto.getRandomValues(new Uint32Array(L2)))p+=cs[v%cs.length];return'🔐 Mot de passe :\n\n`'+p+'`'}
@@ -75,18 +80,20 @@ let fluxRaf=0;
 const presDuBas=el=>el.scrollHeight-el.scrollTop-el.clientHeight<160;
 function fluxPeindre(){fluxRaf=0;const e=document.getElementById('typ');if(!e||!st.flux)return;const box=$('#msgs'),colle=presDuBas(box);e.classList.add('flux');e.innerHTML=md(st.flux)+'<span class="caret" aria-hidden="true"></span>';if(colle)box.scrollTop=box.scrollHeight}
 const fluxRecevoir=tok=>t=>{if(!vivant(tok))return;st.flux=t;if(!fluxRaf)fluxRaf=requestAnimationFrame(fluxPeindre)};
-const SUG=[{i:'👋',t:'Bonjour !'},{i:'🌤️',t:'Météo à Paris',q:'Météo Paris'},{i:'💱',t:'100 euros en dollars'},{i:'📅',t:'Dans 3 semaines'},{i:'🕐',t:'Quelle heure est-il à Tokyo ?'},{i:'🎲',t:'Lance un dé'},{i:'🔐',t:'Génère-moi un mot de passe'},{i:'📖',t:'Qui est Marie Curie ?'},{i:'🧮',t:'15 % de 240'},{i:'📏',t:'10 km en miles'},{i:'🧠',t:'Explique-moi ce qu\'est une étoile simplement'},{i:'⚡',t:'Écris-moi une fonction JavaScript'},{i:'✍️',t:'Raconte-moi une histoire drôle'},{i:'🌍',t:'Traduis « bonjour » en anglais'},{i:'🍳',t:'Une idée de dîner rapide ?'}];
-function pick3(){const a=[...SUG];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,3)}
-const SUG2=[{i:'🎨',t:'Génère-moi une image de coucher de soleil'},{i:'🌡️',t:'Convertis 25 °C en °F'},{i:'⏳',t:'Combien de jours avant Noël ?'},{i:'🐍',t:'Écris un script Python pour trier une liste'},{i:'💡',t:'Donne-moi une idée de cadeau'},{i:'🧘',t:'Un exercice de respiration de 2 minutes'},{i:'🗺️',t:'Idées de week-end en France'},{i:'🔤',t:'Corrige : je suis aller au marché'},{i:'📝',t:'Aide-moi à écrire un message poli'},{i:'🎵',t:'Une idée de playlist pour travailler'}];SUG.push(...SUG2);
-function sugHtml(){const x=st.sug[0];return'<button class="sug fl" data-q="'+esc(x.q||x.t)+'">'+x.i+' '+esc(x.t)+'</button>'}
+// ---------- Accueil : salutation personnelle + 4 cartes tirées au hasard, qui montrent tout ce que Nexus sait faire ----------
+const CARTES=[{i:'nuage',t:'Météo',s:'Quel temps fait-il à Paris ?',q:'Météo Paris'},{i:'euro',t:'Devises',s:'100 euros en dollars'},{i:'calcul',t:'Calcul exact',s:'(12 + 8) × 3 / 4'},{i:'calendrier',t:'Dates',s:'Combien de jours avant Noël ?'},
+ {i:'cerveau',t:'Comprendre',s:'Explique-moi les trous noirs simplement'},{i:'code',t:'Code',s:'Écris une fonction JavaScript qui trie une liste'},{i:'plume',t:'Écriture',s:'Aide-moi à écrire un message poli à mon propriétaire'},{i:'globe',t:'Traduction',s:'Traduis « bon appétit » en japonais'},
+ {i:'image',t:'Créer une image',s:'Génère une image d\'un phare au coucher du soleil'},{i:'journal',t:'Actualité',s:'Quelles sont les dernières nouvelles de la science ?'},{i:'toque',t:'Cuisine',s:'Une idée de dîner rapide avec des œufs'},{i:'carte',t:'Voyage',s:'Idées de week-end en Bretagne'},
+ {i:'trombone',t:'Fichiers',s:'Joins un PDF, une photo, un audio ou une vidéo : je les analyse'},{i:'micro',t:'Dictée',s:'Touche le micro et parle : j\'écris pour toi'},{i:'ampoule',t:'Idées',s:'Donne-moi 5 idées de cadeau originales'},{i:'crayon',t:'Corriger',s:'Corrige : je suis aller au marché hier'}];
+function tirer(n){const a=[...CARTES];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,n)}
 const puterVisible=()=>!puterOK&&!!window.puter&&S.g('fr_ok',false);
-function pillsHtml(){let inst=false;try{inst=installVisible()}catch{}return'<div class="pills"><button id="pbadge" class="pbadge" data-a="pcn" type="button" style="display:'+(puterVisible()?'inline-flex':'none')+'">🔌 Connecter Puter</button>'+(inst?'<button class="pbadge" data-a="instpill" type="button">📲 Installer Nexus</button>':'')+'</div>'}
-function welcome(){if(!st.sug)st.sug=pick3();return'<div class="wel"><div class="sugs">'+sugHtml()+'</div>'+pillsHtml()+'</div>'}
+function pillsHtml(){let inst=false;try{inst=installVisible()}catch{}return'<div class="pills"><button id="pbadge" class="pbadge" data-a="pcn" type="button" style="display:'+(puterVisible()?'inline-flex':'none')+'">'+ic('etincelles',15)+' Débloquer plus d\'IA gratuites</button>'+(inst?'<button class="pbadge" data-a="instpill" type="button">'+ic('installer',15)+' Installer l\'appli</button>':'')+'</div>'}
+function welcome(){if(!st.sug)st.sug=tirer(4);const p=prenomMem(),h=new Date().getHours();
+  return'<div class="wel"><h1 class="wel-t">'+(h>=5&&h<18?'Bonjour':'Bonsoir')+(p?' '+esc(p):'')+'</h1><p class="wel-s">Comment puis-je t\'aider ?</p>'+(()=>{const a=assistantCourant();return'<button type="button" class="as-tete" data-a="asmenu">'+esc(a.e)+' '+esc(a.nom)+' ▾</button>'})()+'<div class="cartes">'+st.sug.map(x=>'<button class="carte" type="button" data-q="'+esc(/^(Joins|Touche)/.test(x.s)?'':(x.q||x.s))+'"><span class="ci" aria-hidden="true">'+ic(x.i,19)+'</span><b>'+esc(x.t)+'</b><small>'+esc(x.s)+'</small></button>').join('')+'</div>'+pillsHtml()+'</div>'}
 function syncAv(){const b=document.getElementById('bgav');if(!b)return;const c=cur0(),v=document.querySelector('.v.on'),chat=!v||v.id==='v-chat';const k=chat?((!c||!c.m.length)?'home':'chat'):'off';if(b.className!==k)b.className=k}
 const avw=document.querySelector('#bgav .avw');let dernierAv='';
 function animAv(){if(document.hidden||!avw)return;const c=cur0();if(c&&c.m.length&&Math.random()<.5)return;const k=['doWave','doWink','doSpin','doHop'].filter(x=>x!==dernierAv)[Math.floor(Math.random()*3)];dernierAv=k;avw.classList.add(k);setTimeout(()=>avw.classList.remove(k),2400)}
 setInterval(animAv,5200);setTimeout(animAv,1200);
-setInterval(()=>{const c=cur0();if(document.hidden||st.busy||(c&&c.m.length))return;const el=document.querySelector('#v-chat.on .sugs');if(!el)return;const prev=st.sug&&st.sug[0]&&st.sug[0].t;let n=pick3();if(n[0].t===prev)n=pick3();st.sug=n;el.classList.add('out');setTimeout(()=>{el.innerHTML=sugHtml();el.classList.remove('out')},350)},6000);
 let TL=null;
 const TP=import('./nexus-tools.js').then(m=>{TL=m;return m}).catch(e=>{L('tools_error',{msg:String(e&&e.message||e).slice(0,160)});return null});
 const needTools=async()=>{const m=TL||await TP;if(!m)throw new Error('Module outils indisponible');return m};
@@ -98,37 +105,65 @@ async function runOcr(){if(!pf||pf.kind!=='image'||st.busy)return;st.card=null;c
 async function showDl(i){const c=cur0(),m=c&&c.m[i];if(!m)return;let T;try{T=await needTools()}catch(e){toast(e.message);return}st.dlm=m;g('dlbox').innerHTML='<div class="set-title" style="margin-bottom:8px">Télécharger la réponse</div>'+T.exportFormats(m.c).map(f=>'<button class="b2" data-fmt="'+f.fmt+'">'+esc(f.label)+'</button>').join('')+'<button class="b2" data-fmt="">Fermer</button>';g('dlmenu').style.display='flex'}
 async function exportMsg(fmt){toast('Création du fichier…');try{const T=await needTools(),r=await T.makeFile(fmt,st.dlm.c,(cur0()&&cur0().t)||'nexus'),res=await T.saveBlob(r.blob,r.name);toast(res==='cancel'?'Annulé':'Fichier prêt : '+r.name)}catch(e){L('export_error',{msg:String(e&&e.message||e).slice(0,120)});toast('Création impossible : '+(e&&e.message||'erreur'))}}
 const cur0=()=>st.convs.find(c=>c.id===st.cur);
+// Titre de conversation : la question sans formule de politesse, coupée proprement à un mot entier.
+function titreAuto(t){let x=String(t).replace(/\s+/g,' ').trim().replace(/^(?:(?:bonjour|salut|coucou|hello|bonsoir|hey)(?: nexus)?[ ,!.]*)+/i,'').replace(/^(?:(?:est-ce que |stp |svp |s'il te pla[iî]t |peux-tu |tu peux |pourrais-tu |j'aimerais (?:que tu )?|je voudrais (?:que tu )?))+/i,'').replace(/[?!.]+$/,'').trim()||String(t).trim();x=x[0].toUpperCase()+x.slice(1);if(x.length<=42)return x;const c=x.slice(0,42),k=c.lastIndexOf(' ');return(k>20?c.slice(0,k):c)+'…'}
 // Paires question / réponse d'une conversation (pour rendre à Nexus le contexte d'une conversation rouverte)
 function paires(c){const out=[];if(!c)return out;for(let i=0;i<c.m.length;i++){const m=c.m[i];if(m.r!=='user')continue;const a=c.m[i+1];if(a&&a.r==='ai'&&!a.err&&!a.img)out.push({q:m.c,a:a.c})}return out}
-const idsImages=c=>(c.m||[]).flatMap(m=>[m.imgId,m.file&&m.file.fullId]).filter(Boolean);
-const persistable=c=>({...c,m:c.m.map(m=>{let o=m;if(o.img&&(o.imgId||!/^https?:/.test(o.img))){o={...o,img:null};if(!o.imgId)o={...o,c:o.c+' (image non conservée)'}}if(o.file&&o.file.full)o={...o,file:{...o.file,full:undefined}};return o})});
-function save(){if(st.convs.length>50){IMG.supprimer(st.convs.slice(0,-50).flatMap(idsImages));st.convs=st.convs.slice(-50)}
+const idsImages=c=>(c.m||[]).flatMap(m=>[m.imgId,m.file&&m.file.fullId,...Object.values(m.exe||{}).flatMap(v=>v.ids||[])]).filter(Boolean);
+const persistable=c=>({...c,m:c.m.map(m=>{let o=m;if(o.img&&(o.imgId||!/^https?:/.test(o.img))){o={...o,img:null};if(!o.imgId)o={...o,c:o.c+' (image non conservée)'}}if(o.file&&o.file.full)o={...o,file:{...o.file,full:undefined}};if(o.exe)o={...o,exe:Object.fromEntries(Object.entries(o.exe).filter(([,v])=>!v.enCours).map(([k,v])=>[k,{...v,imgs:undefined}]))};return o})});
+function save(){if(st.convs.length>50){const out=st.convs.filter(c=>!c.pin).slice(0,st.convs.length-50);IMG.supprimer(out.flatMap(idsImages));st.convs=st.convs.filter(c=>!out.includes(c))}
   let ok=S.s('convs',st.convs.map(persistable));
   while(!ok&&st.convs.length>1){const old=st.convs.shift();IMG.supprimer(idsImages(old));if(st.cur===old.id)st.cur=null;JN.log('stockage_plein',{n:st.convs.length});ok=S.s('convs',st.convs.map(persistable))}
-  S.s('cur',st.cur)}
+  S.s('cur',st.cur);if(LARGE.matches)rhist()}
+const LARGE=matchMedia('(min-width:1100px)');try{LARGE.addEventListener('change',()=>{if(LARGE.matches)rhist()})}catch{}
 // Rend leurs images aux messages d'une conversation (elles vivent dans IndexedDB, pas dans la conversation).
-async function rehydrater(c){if(!c)return;let change=false;for(const m of c.m){if(m.imgId&&!m.img){const u=await IMG.lire(m.imgId);if(u){m.img=u;change=true}}if(m.file&&m.file.fullId&&!m.file.full){const u=await IMG.lire(m.file.fullId);if(u){m.file.full=u;change=true}}}if(change&&cur0()===c)render()}
+async function rehydrater(c){if(!c)return;let change=false;for(const m of c.m){if(m.imgId&&!m.img){const u=await IMG.lire(m.imgId);if(u){m.img=u;change=true}}if(m.file&&m.file.fullId&&!m.file.full){const u=await IMG.lire(m.file.fullId);if(u){m.file.full=u;change=true}}for(const v of Object.values(m.exe||{}))if(v.ids&&v.ids.length&&!v.imgs){v.imgs=(await Promise.all(v.ids.map(id=>IMG.lire(id)))).filter(Boolean);change=true}}if(change&&cur0()===c)render()}
 function cur(){let c=cur0();if(!c){c={id:Date.now(),t:'',d:Date.now(),m:[]};st.convs.push(c);st.cur=c.id}return c}
-function md(t){const sp=[],k=h=>{sp.push(h);return'\u0001'+(sp.length-1)+'\u0001'};let src=String(t);if(((src.match(/```/g)||[]).length)%2)src+='\n```';// bloc de code encore ouvert (réponse en cours) : on le ferme pour l'affichage
+function md(t,i=-1,exe=null){const sp=[],k=h=>{sp.push(h);return'\u0001'+(sp.length-1)+'\u0001'},kb=h=>{sp.push(h);return'\u0003'+(sp.length-1)+'\u0003'};let src=String(t);if(((src.match(/```/g)||[]).length)%2)src+='\n```';// bloc de code encore ouvert (réponse en cours) : on le ferme pour l'affichage
 let h=src.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-h=h.replace(/```([\w#+.-]*)[^\n]*\n?([\s\S]*?)```/g,(m,lg,c)=>k('<div class="code"><div class="code-h"><span>'+(lg||'code')+'</span><button type="button" class="cpy" data-cpy="1">Copier</button></div><pre><code'+(lg?' class="language-'+lg.toLowerCase().replace(/[^a-z0-9#+-]/g,'')+'"':'')+'>'+c.replace(/\n$/,'')+'</code></pre></div>')).replace(/`([^`\n]+)`/g,(m,c)=>k('<code>'+c+'</code>'));
+let nb=0;h=h.replace(/```([\w#+.-]*)[^\n]*\n?([\s\S]*?)```/g,(m,lg,c)=>{const b=nb++,lx=i>=0&&EXE.langageExecutable(lg);return kb('<div class="code" data-b="'+b+'"'+(i>=0?' data-i="'+i+'"':'')+'><div class="code-h"><span>'+(lg||'code')+'</span><span class="code-a">'+(lx?'<button type="button" class="run" data-run="'+lx+'" aria-label="Exécuter ce code sur l\'appareil">'+ic('lecture',12)+'<span>Exécuter</span></button>':'')+'<button type="button" class="cpy" data-cpy="1" aria-label="Copier le code">'+ic('copier',13)+'<span>Copier</span></button></span></div><pre><code'+(lg?' class="language-'+lg.toLowerCase().replace(/[^a-z0-9#+-]/g,'')+'"':'')+'>'+c.replace(/\n$/,'')+'</code></pre>'+(exe&&exe[b]?sortieHtml(exe[b],i,b):'')+'</div>')}).replace(/`([^`\n]+)`/g,(m,c)=>k('<code>'+c+'</code>'));
+h=h.replace(/\\\[([\s\S]+?)\\\]|\$\$([\s\S]+?)\$\$/g,(m,a,b)=>kb('<span class="math d">'+(a||b)+'</span>')).replace(/\\\(([\s\S]+?)\\\)/g,(m,a)=>k('<span class="math">'+a+'</span>'));
 const inl=x=>x.replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<i>$2</i>').replace(/(^|[\s(])_([^_\n]+)_(?=[\s.,;:!?)]|$)/g,'$1<i>$2</i>').replace(/\[([^\]]+)\]\((https?:[^)"\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
 const ls=h.split('\n'),o=[],isR=x=>/^\s*\|.*\|\s*$/.test(x);
-for(let i=0;i<ls.length;){if(isR(ls[i])){let j=i;while(j<ls.length&&isR(ls[j]))j++;const rows=ls.slice(i,j).filter(r=>!/^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/.test(r)).map(r=>r.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim()));if(j-i>=2&&rows.length){o.push(k('<div class="tb"><table>'+rows.map((r,ri)=>'<tr>'+r.map(x=>(ri===0?'<th>':'<td>')+inl(x)+(ri===0?'</th>':'</td>')).join('')+'</tr>').join('')+'</table></div>'));i=j;continue}}o.push(ls[i]);i++}
+for(let i=0;i<ls.length;){if(isR(ls[i])){let j=i;while(j<ls.length&&isR(ls[j]))j++;const rows=ls.slice(i,j).filter(r=>!/^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/.test(r)).map(r=>r.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim()));if(j-i>=2&&rows.length){o.push(kb('<div class="tb"><table>'+rows.map((r,ri)=>'<tr>'+r.map(x=>(ri===0?'<th>':'<td>')+inl(x)+(ri===0?'</th>':'</td>')).join('')+'</tr>').join('')+'</table></div>'));i=j;continue}}o.push(ls[i]);i++}
 h=o.join('\n');
-h=h.replace(/^(#{1,6})\s*(.+)$/gm,(m,n,x)=>'<b class="mh mh'+Math.min(n.length,3)+'">'+x+'</b>').replace(/^ {2,}[-*+]\s+/gm,'&nbsp;&nbsp;&nbsp;◦ ').replace(/^\s*[-*+]\s+/gm,'• ').replace(/^&gt;\s?(.+)$/gm,'<span class="bq">$1</span>').replace(/^\s*(?:-{3,}|\*{3,})\s*$/gm,'<hr>');
+h=h.replace(/^(#{1,6})\s*(.+)$/gm,(m,n,x)=>'<b class="mh mh'+Math.min(n.length,3)+'">'+x+'</b>').replace(/^ {2,}[-*+]\s+/gm,'&nbsp;&nbsp;&nbsp;◦ ').replace(/^[ \t]*[-*+][ \t]+/gm,'• ').replace(/^&gt;\s?(.+)$/gm,'<span class="bq">$1</span>').replace(/^[ \t]*(?:-{3,}|\*{3,})[ \t]*$/gm,'<hr>');
 h=inl(h).replace(/(^|[\s(])(https?:\/\/[^\s<"']+[^\s<"'.,;:!?)])/g,'$1<a href="$2" target="_blank" rel="noopener">$2</a>');
-return h.replace(/\n/g,'<br>').replace(/\u0001(\d+)\u0001/g,(m,i)=>sp[i]).replace(/<\/table><\/div><br>/g,'</table></div>').replace(/(<\/pre><\/div>)<br>/g,'$1').replace(/<hr><br>/g,'<hr>')}
-function fileThumb(f){if(!f)return'';if(f.kind==='image'&&(f.thumb||f.full))return'<div class="ath"><img class="th" data-lb="'+esc(f.full||f.thumb)+'" src="'+esc(f.thumb||f.full)+'" alt="'+esc(f.name)+'"><span>'+esc(f.name)+'</span></div>';return'<div class="ath"><div class="fi">'+(f.kind==='image'?'🖼️':'📄')+'</div><span>'+esc(f.name)+(f.size?' · '+kb(f.size):'')+'</span></div>'}
+// Paragraphes : une ligne vide = petit espace ; jamais de vide autour des blocs (code, tableau, formule, titre, séparateur)
+h=h.trim().replace(/\n{3,}/g,'\n\n').replace(/\n\n/g,'\u0002').replace(/\n/g,'<br>').replace(/\u0002/g,'<span class="pp"></span>');
+const SEP='(?:<br>|<span class="pp"></span>)+';
+h=h.replace(new RegExp(SEP+'(?=\u0003\\d+\u0003|<b class="mh|<hr>)','g'),'').replace(new RegExp('(\u0003\\d+\u0003|<hr>)'+SEP,'g'),'$1').replace(new RegExp('(<b class="mh[^>]*>(?:(?!</b>)[\\s\\S])*</b>)'+SEP,'g'),'$1');
+return h.replace(/\u0003(\d+)\u0003/g,(m,n)=>sp[n]).replace(/\u0001(\d+)\u0001/g,(m,n)=>sp[n])}
+// Résultat d'un code exécuté (texte, erreur, graphiques), affiché sous le bloc
+function sortieHtml(r,i,b){if(r.enCours)return'<div class="sortie"><div class="sortie-h"><span class="tourne" aria-hidden="true"></span> '+esc(r.enCours)+'</div></div>';const im=(r.imgs||[]).map(u=>'<img class="gimg" data-lb="'+esc(u)+'" src="'+esc(u)+'" alt="Graphique produit par le code">').join('');const vide=!r.sortie&&!r.erreur&&!im;
+  return'<div class="sortie'+(r.ok?'':' err')+'" role="status"><div class="sortie-h">'+(r.ok?ic('ok',13)+' Résultat':ic('aide',13)+' Erreur')+'</div>'+(r.sortie?'<pre>'+esc(r.sortie)+'</pre>':'')+(r.erreur?'<pre class="e">'+esc(r.erreur)+'</pre>':'')+(vide?'<pre>(le code s\'est exécuté sans rien afficher)</pre>':'')+im+'<div class="sortie-a"><button type="button" data-a="interp" data-i="'+i+'" data-b="'+b+'">'+(r.ok?ic('etincelles',14)+' Interpréter les résultats':ic('crayon',14)+' Corriger le code')+'</button></div></div>'}
+const blocsCode=t=>[...String(t||'').matchAll(/```([\w#+.-]*)[^\n]*\n?([\s\S]*?)```/g)].map(x=>({lg:x[1],code:x[2]}));
+// Fichiers de données joints (CSV, Excel, JSON…) : gardés en mémoire pour le code Python de la conversation (jamais envoyés)
+const DONNEES=new Map(),DATAEXT=/\.(csv|tsv|json|xlsx)$/i;
+const donnees=c=>{if(!DONNEES.has(c.id))DONNEES.set(c.id,new Map());return DONNEES.get(c.id)};
+const nomData=n=>String(n).replace(/[^\w.\-]/g,'_');
+async function executerBloc(c,i,b){const m=c&&c.m[i];if(!m||m.r!=='ai')return;const bl=blocsCode(m.c)[b];if(!bl)return;const lang=EXE.langageExecutable(bl.lg);if(!lang)return;
+  const code=bl.code.replace(/\n$/,'');m.exe={...(m.exe||{}),[b]:{enCours:lang==='python'?'Exécution du code Python sur ton appareil…':'Exécution du code…'}};render();JN.log('code_execute',{lang});
+  const fichiers=[...donnees(c)].map(([nom,data])=>({nom,data}));
+  const r=lang==='python'?await EXE.executerPython(code,{fichiers,onProgress:t=>{if(m.exe[b]&&m.exe[b].enCours){m.exe[b].enCours=t;render()}}}):await EXE.executerJS(code);
+  const ids=[];for(const u of r.images){const id=await IMG.garder(u);if(id)ids.push(id)}
+  m.exe={...(m.exe||{}),[b]:{ok:r.ok,sortie:r.sortie.slice(0,8000),erreur:r.erreur,ids,imgs:r.images}};save();if(cur0()===c)render();return r}
+function fileThumb(f){if(!f)return'';if((f.kind==='image'||f.kind==='video')&&(f.thumb||f.full))return'<div class="ath"><img class="th" data-lb="'+esc(f.full||f.thumb)+'" src="'+esc(f.thumb||f.full)+'" alt="'+esc(f.name)+'"><span>'+esc(f.name)+'</span></div>';return'<div class="ath"><div class="fi">'+ic({image:'image',video:'video',audio:'journalAudio'}[f.kind]||(f.src==='audio'?'journalAudio':'document'),20)+'</div><span>'+esc(f.name)+(f.size?' · '+kb(f.size):'')+'</span></div>'}
 function render(){const c=cur0(),e=$('#msgs');if(!c||!c.m.length){e.innerHTML=welcome()+cardHtml();syncAv();return}
-e.innerHTML=c.m.map((m,i)=>{if(m.r==='user')return`<div class="m user"><div class="bb">${fileThumb(m.file)}${esc(m.c)}</div>${st.busy||m.file?'':`<div class="mt mtu"><button data-a="edit" data-i="${i}" title="Modifier et renvoyer" aria-label="Modifier ce message">✏️</button></div>`}</div>`;
-const body=m.img?'<div>'+md(m.c)+'</div><img class="gimg" data-lb="'+esc(m.img)+'" src="'+esc(m.img)+'" alt="'+esc(m.prompt||'image')+'">':md(m.c);
-const srcs=(m.src&&m.src.length)?'<div class="srcs">🔎 Sources : '+m.src.filter(x=>/^https?:/i.test(x.u)).map(x=>'<a href="'+esc(x.u)+'" target="_blank" rel="noopener">'+esc(x.t)+'</a>').join(' · ')+'</div>':'';
-return`<div class="m ai"><div class="bb">${body}</div>${srcs}<div class="mt"><span class="who"><img src="avatar.png" class="av" alt="">NEXUS</span><button data-a="cp" data-i="${i}" title="Copier">📋</button><button data-a="tts" data-i="${i}" title="Écouter">🔊</button>${m.img?`<button data-a="imgsave" data-i="${i}">💾</button><button data-a="imgnew" data-i="${i}">🔄</button>`:(m.err?'':`<button data-a="dl" data-i="${i}">⬇️</button>`)}<button data-a="sv" data-i="${i}">Sauvegarder</button><button data-a="gd" data-i="${i}" class="${m.good?'on':''}" title="Bonne réponse">👍</button><button data-a="bd" data-i="${i}" class="${m.bad?'on bad':''}" title="Mauvaise réponse">👎</button>${m.pbtn?'<button class="b2 pcn" data-a="pcn">🔌 Se connecter à Puter (gratuit)</button>':''}${(m.via&&!m.err&&!m.img)?`<button data-a="re" data-i="${i}">🔁 Redemander à une autre IA</button>`:''}</div></div>`}).join('')+(st.busy?(st.flux?'<div class="m ai"><div class="bb flux" id="typ" aria-live="polite">'+md(st.flux)+'<span class="caret" aria-hidden="true"></span></div></div>':'<div class="m ai"><div class="bb" id="typ" aria-live="polite"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> '+esc(st.msg||'…')+'</div></div>'):'')+cardHtml();e.scrollTop=e.scrollHeight;syncAv();colorer()}
+e.innerHTML=c.m.map((m,i)=>{if(m.r==='user')return`<div class="m user"><div class="bb">${fileThumb(m.file)}${esc(m.c)}</div>${st.busy?'':`<div class="mt mtu"><button data-a="cp" data-i="${i}" title="Copier" aria-label="Copier ce message">${ic('copier',16)}</button>${m.file?'':`<button data-a="edit" data-i="${i}" title="Modifier et renvoyer" aria-label="Modifier ce message">${ic('crayon',16)}</button>`}</div>`}</div>`;
+const body=m.img?'<div>'+md(m.c,i)+'</div><img class="gimg" data-lb="'+esc(m.img)+'" src="'+esc(m.img)+'" alt="'+esc(m.prompt||'image')+'">':md(m.c,i,m.exe);
+const srcs=(m.src&&m.src.length)?'<div class="srcs">'+ic('lien',13)+' Sources : '+m.src.filter(x=>/^https?:/i.test(x.u)).map(x=>'<a href="'+esc(x.u)+'" target="_blank" rel="noopener">'+esc(x.t)+'</a>').join(' · ')+'</div>':'';
+const B=(a,ico,t,extra='')=>`<button type="button" data-a="${a}" data-i="${i}" title="${t}" aria-label="${t}"${extra}>${ic(ico,17)}</button>`;
+const menu=[...(m.img||m.err?[]:[['dl','telecharger','Télécharger (Word, PDF…)'],['doc','document','Ouvrir en mode document']]),['sv','signet','Sauvegarder']];
+return`<div class="m ai"><div class="bb">${body}</div>${srcs}<div class="mt"><span class="who"><img src="avatar.png" class="av" alt="">NEXUS${m.reflexion?'<span class="badge">'+ic('cerveau',12)+' Réflexion approfondie</span>':''}${m.cache?'<span class="badge">'+ic('eclair',12)+' Réponse instantanée</span>':''}${m.recherche?'<span class="badge">'+ic('loupe',12)+' Recherche approfondie</span>':''}</span>${B('cp','copier','Copier')}${B('tts','ecouter','Écouter')}${m.img?B('imgsave','telecharger',"Enregistrer l'image")+(m.prompt?B('imgnew','regenerer','Nouvelle version'):''):''}${m.err?'':B('gd','jaime','Bonne réponse',` class="${m.good?'on':''}" aria-pressed="${!!m.good}"`)+B('bd','jaimepas','Mauvaise réponse',` class="${m.bad?'on bad':''}" aria-pressed="${!!m.bad}"`)}${(m.via&&!m.err&&!m.img)?B('re','regenerer','Régénérer avec une autre IA'):''}<span class="mplus">${B('plus','plus',"Plus d'actions",' aria-haspopup="true" aria-expanded="false"')}<span class="mmenu" role="menu" hidden>${menu.map(([a,k,t])=>`<button type="button" role="menuitem" data-a="${a}" data-i="${i}">${ic(k,16)}<span>${t}</span></button>`).join('')}</span></span>${m.pbtn?'<button class="b2 pcn" data-a="pcn">'+ic('etincelles',15)+' Débloquer plus d\'IA gratuites</button>':''}</div></div>`}).join('')+(st.busy?(st.flux?'<div class="m ai"><div class="bb flux" id="typ" aria-live="polite">'+md(st.flux)+'<span class="caret" aria-hidden="true"></span></div></div>':'<div class="m ai"><div class="bb" id="typ" aria-live="polite"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> '+esc(st.msg||'…')+'</div></div>'):'')+cardHtml();e.scrollTop=e.scrollHeight;syncAv();colorer()}
 // ---------- Coloration du code : la bibliothèque n'est téléchargée que lorsqu'une réponse contient du code ----------
 let HL=null;
 function chargerHL(){return HL??=new Promise((ok,ko)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js';sc.async=true;sc.onload=()=>window.hljs?ok(window.hljs):ko(new Error('hljs'));sc.onerror=()=>{HL=null;ko(new Error('hljs indisponible'))};document.head.appendChild(sc)})}
-function colorer(){if(st.flux)return;const els=[...document.querySelectorAll('#msgs .code code:not([data-hl])')].filter(e=>e.textContent.length<30000);if(!els.length)return;chargerHL().then(h=>{for(const e of els){if(e.dataset.hl||!e.isConnected)continue;e.dataset.hl='1';try{h.highlightElement(e)}catch{}}}).catch(()=>{})}
+// Formules : KaTeX n'est téléchargé que si une réponse contient des mathématiques.
+let KX=null;
+function chargerKatex(){return KX??=new Promise((ok,ko)=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css';document.head.appendChild(l);const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js';sc.onload=()=>window.katex?ok(window.katex):ko(new Error('katex'));sc.onerror=()=>{KX=null;ko(new Error('katex indisponible'))};document.head.appendChild(sc)})}
+function rendreMaths(){if(st.flux)return;const els=[...document.querySelectorAll('#msgs .math:not([data-ok])')];if(!els.length)return;chargerKatex().then(K=>{for(const e of els){if(e.dataset.ok||!e.isConnected)continue;e.dataset.ok='1';try{K.render(e.textContent,e,{displayMode:e.classList.contains('d'),throwOnError:false,output:'html'})}catch{}}}).catch(()=>{})}
+function colorer(){rendreMaths();if(st.flux)return;const els=[...document.querySelectorAll('#msgs .code code:not([data-hl])')].filter(e=>e.textContent.length<30000);if(!els.length)return;chargerHL().then(h=>{for(const e of els){if(e.dataset.hl||!e.isConnected)continue;e.dataset.hl='1';try{h.highlightElement(e)}catch{}}}).catch(()=>{})}
 // ---------- Partager une conversation (texte, ou fichier .md si le partage n'est pas disponible) ----------
 const texteConv=c=>'# '+(c.t||'Conversation NEXUS')+'\n\n'+c.m.map(m=>(m.r==='user'?'**Toi :** ':'**NEXUS :** ')+m.c).join('\n\n')+'\n\n— Partagé depuis NEXUS AI';
 async function partager(c){if(!c||!c.m.length)return toast('Conversation vide');const txt=texteConv(c);JN.log('partage',{n:c.m.length});
@@ -142,6 +177,12 @@ function say(c,o){if(typeof o.c==='string'&&!o.err)o.c=normaliserReponse(o.c);c.
 // ---------- Nexus : créé UNE seule fois ----------
 const nx=new NexusCorpsV12();
 try{const m=S.g('memoires',[]);if(Array.isArray(m))nx.memoires=m}catch{}
+// Cache des réponses générales (sur l'appareil) : une question déjà posée ne coûte plus rien. 120 réponses gardées au plus.
+try{const c=S.g('cacherep',[]);if(Array.isArray(c))nx.cacheReponses=new Map(c.filter(x=>Array.isArray(x)&&x[1]&&Date.now()-x[1].t<7*864e5))}catch{}
+let cacheT=0;nx.surCache=c=>{clearTimeout(cacheT);cacheT=setTimeout(()=>{S.s('cacherep',[...c.entries()].filter(([,v])=>v.texte.length<=4000).slice(-120))},2000)};
+// Recherche web demandée par l'IA elle-même (« il me faut des informations récentes ») : faite par Nexus, puis réponse sourcée.
+nx.rechercheWeb=async q=>{if(!navigator.onLine)return null;const T=await needTools();const w=await T.searchWeb(q,{timeout:6000,workerUrl:WORKER_URL,workerWebOk:!!cfCaps.web});if(cfCaps.web)audCompte('web');JN.log('recherche_demandee',{q,trouve:!!w.found});return w.found?{contexte:w.context,sources:w.sources}:null};
+nx.surRecherche=q=>wait('Nexus cherche sur Internet : '+String(q).slice(0,60)+'…');
 const entrees=()=>[...nx.annuaire.entrees.values()];
 const groupe=e=>{const t=e.tags||[];return t.includes('perso')?'perso':t.includes('groq')?'groq':t.includes('openrouter')?'openrouter':t.includes('cloudflare')?'cloudflare':t.includes('puter')?'puter':'autre'};
 const actifs=()=>entrees().filter(e=>e.actif!==false);
@@ -197,17 +238,18 @@ function smallTalk(t){const n=nm(t);if(n.length>48||/\d/.test(n))return null;con
 // État du relais : la dernière valeur connue sert tout de suite (démarrage instantané), puis elle est rafraîchie en arrière-plan.
 async function workerFrais(){try{const a=new AbortController(),to=setTimeout(()=>a.abort(),5000);const r=await fetch(WORKER_URL,{signal:a.signal});clearTimeout(to);const j=await r.json();if(!j||!j.ok)throw new Error('worker '+(j&&j.error||r.status));const o={v:+j.v||1,caps:j.caps||{},t:Date.now(),app:V};S.s('cfi',o);return o}catch(e){JN.log('worker_info_erreur',{msg:String(e&&e.message||e).slice(0,100)});return null}}
 async function workerInfo(){const c=S.g('cfi',null);if(c&&c.v&&c.app===V)return c;return(await workerFrais())||{v:1,caps:{},t:0}}
-function restaurerPannes(){const A=nx.annuaire,now=Date.now(),pn=S.g('pannes',{});for(const [f,o] of Object.entries(pn||{})){if(o&&o.j>now)A.poserPanneFournisseur(f,{kind:o.k,raison:o.r,dureeMs:o.j-now})}}
+// Pannes longues mémorisées entre deux lancements : fournisseur (clé = nom) ou modèle seul (clé = « m: » + identifiant).
+function restaurerPannes(){const A=nx.annuaire,now=Date.now(),pn=S.g('pannes',{});let menage=false;for(const [k,o] of Object.entries(pn||{})){if(!o||o.j<=now){delete pn[k];menage=true;continue}if(k.startsWith('m:')){const e=A.entrees.get(k.slice(2));if(e)e.panneJusqua=o.j}else A.poserPanneFournisseur(k,{kind:o.k,raison:o.r,dureeMs:o.j-now})}if(menage)S.s('pannes',pn)}
 // Mesures de chaque IA (réussite, rapidité) : gardées sur l'appareil pour que Nexus choisisse mieux à chaque lancement.
 let statsT=0;nx.annuaire.statsInit=S.g('iastats',{});nx.annuaire.surStats=()=>{clearTimeout(statsT);statsT=setTimeout(()=>{const o={};for(const e of nx.annuaire.entrees.values())if(e.st&&e.st.n>0.05)o[e.id]={n:+e.st.n.toFixed(3),ok:+e.st.ok.toFixed(3),lat:e.st.lat||0};S.s('iastats',o);nx.annuaire.statsInit=o},1500)};
 // Catalogue vérifié par le relais (v6) : les modèles retirés par leur fournisseur ne sont plus appelés. Rafraîchi toutes les 6 h.
 async function catalogue(){if(cfV<6||!navigator.onLine)return;const c=S.g('cat',null);if(c&&Date.now()-c.t<6*3600e3)return;try{const r=await limite(fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'catalogue'})}),12000);if(!r.ok)return;const j=await r.json();if(!j||!j.dispo)return;S.s('cat',{t:Date.now(),d:j.dispo});const ret=nx.annuaire.appliquerCatalogue(j.dispo);JN.log('catalogue',{retires:ret.length,ids:ret.slice(0,20)})}catch(e){JN.log('catalogue_erreur',{msg:String(e&&e.message||e).slice(0,80)})}}
-function configurer(){try{const r=nx.configurerNexus({workerUrl:WORKER_URL,workerVersion:cfV,workerCaps:cfCaps,puterChat:puterOK?puterChat:null,perso:st.perso,fetchFn:(...x)=>fetch(...x)});L('config',{ajoutes:r.ajoutes.length,refuses:r.refuses.map(x=>x.id)})}catch(e){L('config_error',{msg:String(e&&e.message||e)})}const cat=S.g('cat',null);if(cat&&cat.d)nx.annuaire.appliquerCatalogue(cat.d);enrober();upd();pbadge()}
+function configurer(){try{const r=nx.configurerNexus({workerUrl:WORKER_URL,workerVersion:cfV,workerCaps:cfCaps,puterChat:puterOK?puterChat:null,perso:st.perso,fetchFn:(...x)=>fetch(...x)});L('config',{ajoutes:r.ajoutes.length,refuses:r.refuses.map(x=>x.id)})}catch(e){L('config_error',{msg:String(e&&e.message||e)})}const cat=S.g('cat',null);if(cat&&cat.d)nx.annuaire.appliquerCatalogue(cat.d);restaurerPannes();enrober();upd();pbadge()}
 // Démarrage : rien n'attend Puter. Les IA du relais sont prêtes tout de suite ; Puter s'ajoute dès qu'il est chargé et connecté.
 async function demarrer(){
-  nx.annuaire.surPanne=ev=>{L('panne_'+ev.niveau,{fournisseur:ev.fournisseur,id:ev.id,kind:ev.kind,raison:ev.raison,ms:ev.jusqua-Date.now()});if(ev.niveau==='fournisseur'&&ev.jusqua-Date.now()>300e3){const pn=S.g('pannes',{});pn[ev.fournisseur]={j:ev.jusqua,k:ev.kind,r:ev.raison};S.s('pannes',pn)}};
+  nx.annuaire.surPanne=ev=>{L('panne_'+ev.niveau,{fournisseur:ev.fournisseur,id:ev.id,kind:ev.kind,raison:ev.raison,ms:ev.jusqua-Date.now()});if(ev.jusqua-Date.now()>300e3){const pn=S.g('pannes',{});pn[ev.niveau==='fournisseur'?ev.fournisseur:'m:'+ev.id]={j:ev.jusqua,k:ev.kind,r:String(ev.raison||'').slice(0,120)};S.s('pannes',pn)}};
   const wi=await workerInfo();cfV=wi.v;cfCaps=wi.caps||{};
-  configurer();restaurerPannes();audDemarrer();catalogue();JN.log('config_finale',{actifs:actifs().length,puter:puterOK,worker_v:cfV,perso:st.perso.length});
+  configurer();audDemarrer();catalogue();JN.log('config_finale',{actifs:actifs().length,puter:puterOK,worker_v:cfV,perso:st.perso.length});
   // Relais : rafraîchi en arrière-plan ; s'il a changé (mise à jour, nouvelles capacités), les IA sont reconfigurées.
   if(wi.t&&navigator.onLine)workerFrais().then(o=>{if(o&&(o.v!==cfV||JSON.stringify(o.caps)!==JSON.stringify(cfCaps))){cfV=o.v;cfCaps=o.caps||{};configurer();catalogue();JN.log('worker_maj',{v:cfV})}});
   // Puter : chargé en parallèle, ajouté dès qu'il est prêt (jusqu'à 15 s), sans jamais faire attendre une question.
@@ -217,17 +259,30 @@ async function demarrer(){
 }
 // Le démarrage ne doit jamais bloquer l'app : en cas d'erreur, Nexus continue avec ce qui a pu être configuré.
 const pret=demarrer().catch(e=>{L('demarrage_erreur',{msg:String(e&&e.message||e).slice(0,200)});try{enrober();upd()}catch{}});
-function upd(){pbadge();$('#stt').textContent=navigator.onLine?(actifs().length?'Prêt':'Aucune IA connectée'):'Hors ligne — fonctions locales seulement'}
+function upd(){pbadge();$('#stt').textContent=navigator.onLine?(actifs().length?'Prêt':'Prêt · mode limité'):'Hors ligne — fonctions locales seulement'}
 function pbadge(){const b=$('#pbadge');if(!b)return;b.style.display=puterVisible()?'inline-flex':'none'}
 // Connexion voulue par l'utilisateur : les fenêtres de Puter redeviennent visibles le temps de la connexion.
 function puterMontrer(on){try{document.documentElement.classList.toggle('puter-connexion',on);if(on){for(const n of puterCaches){try{n.style.removeProperty('display')}catch{}}puterCaches.clear()}}catch{}}
 async function puterConnexion(){if(puterSignIn)return;puterSignIn=true;puterMontrer(true);try{if(!window.puter)throw new Error('Puter n\'a pas pu se charger (réseau ?)');JN.log('puter_connexion',{etat:'demande'});await window.puter.auth.signIn();JN.log('puter_connexion',{etat:'ok'});const pn=S.g('pannes',{});delete pn.puter;S.s('pannes',pn);location.reload()}catch(x){JN.log('puter_connexion',{etat:'echec',msg:String(x&&x.message||x)});toast('Puter : '+(x&&x.message||'connexion annulée'))}finally{puterSignIn=false;puterMontrer(false)}}
 
 // ---------- Fichier joint -> carte d'action (sans nom d'IA) ----------
-async function proposeCard(){let T;try{T=await needTools()}catch(e){toast('Module outils indisponible');return}const an=T.analyzeDoc(pf);let acts=an.actions;if(pf.kind==='image'){const lo=acts.filter(x=>x.local);if(lo.length)acts=lo}const a0=acts[0];st.card={label:an.label,actions:acts,sel:a0.id,open:false,size:kb(pf.size),vis:pf.kind==='image'};render()}
+async function proposeCard(){let T;try{T=await needTools()}catch(e){toast('Cette fonction n\'a pas pu se charger. Vérifie ta connexion.');return}const an=T.analyzeDoc(pf);let acts=an.actions.filter(x=>x.id!=='retouche'||retoucheDispo());const a0=acts[0];st.card={label:an.label,actions:acts,sel:a0.id,open:false,size:kb(pf.size),vis:pf.kind==='image'};render()}
 function cardPick(id){const cd=st.card;if(!cd)return;if(!cd.actions.find(x=>x.id===id))return;cd.sel=id;cd.open=false;render()}
-async function cardOk(){const cd=st.card;if(!cd)return;const a=cd.actions.find(x=>x.id===cd.sel);if(a.local){await runOcr();return}st.card=null;await send(a.prompt)}
-function cardHtml(){const cd=st.card;if(!cd||st.busy)return'';const a=cd.actions.find(x=>x.id===cd.sel);return'<div class="m ai"><div class="bb card">'+(cd.vis?'🖼️':'📄')+' Ce document ressemble à <b>'+esc(cd.label)+'</b> ('+esc(cd.size)+').<br>Je propose : « <b>'+esc(a.label)+'</b> ».<div class="cbtn"><button data-a="cardok">'+(a.local?'Lancer':'Envoyer')+'</button><button data-a="cardalt">Autre action</button><button data-a="cardno">Annuler</button></div>'+(cd.open?'<div class="clist">'+cd.actions.map(x=>'<button data-a="cardpick" data-id="'+x.id+'">'+esc(x.label)+'</button>').join('')+'</div>':'')+'</div></div>'}
+async function cardOk(){const cd=st.card;if(!cd)return;const a=cd.actions.find(x=>x.id===cd.sel);
+  if(a.id==='retouche'){st.card=null;render();const i=$('#in');i.placeholder='Décris la transformation (ex. « style aquarelle »)';i.focus();return}
+  if(a.id==='transcription'&&pf&&pf.text){const c=cur(),t=pf.text,n=pf.name;pf=null;chip();st.card=null;c.m.push({r:'user',c:'Transcription de « '+n+' »'});if(!c.t)c.t='Transcription · '+n.slice(0,30);say(c,{p:'local',c:t});return}
+  if(a.local){await runOcr();return}st.card=null;await send(a.prompt)}
+// Retouche par IA disponible ? (relais v7, Cloudflare configuré, modèle présent au catalogue vérifié)
+const retoucheDispo=()=>{if(!(cfV>=7&&cfCaps.retouche))return false;const c=S.g('cat',null),l=c&&c.d&&c.d.cloudflare;return !Array.isArray(l)||!l.length||l.includes('@cf/runwayml/stable-diffusion-v1-5-img2img')};
+const audioDispo=()=>{if(!(cfV>=7&&cfCaps.audio))return false;const c=S.g('cat',null),l=c&&c.d&&c.d.cloudflare;return !Array.isArray(l)||!l.length||l.includes('@cf/openai/whisper-large-v3-turbo')};
+const RETOUCHE_RE=/^(?:peux[- ]tu |tu peux )?(?:modifie|transforme|change|ajoute|retire|enleve|supprime|mets|rends|remplace|colorie|stylise|fais[- ]en|transforme[- ]la|transforme[- ]le|transforme[- ]les|refais)\b/;
+async function retoucheIA(c,att,raw,tok){
+  wait('Retouche de l\'image… (10 à 40 s)');const pEn=await enAnglais(raw);if(!vivant(tok))return;
+  try{const r=await limite(fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'retouche',image:att.img,prompt:pEn,traduit:pEn!==raw||!FR_RE.test(raw)})}),90000);const j=await r.json().catch(()=>({}));
+    if(!vivant(tok))return;if(!r.ok||!j.image)throw new Error(j.error||('HTTP '+r.status));
+    audCompte('images');const id=await IMG.garder(j.image);say(c,{p:'local',c:'Voici l\'image retouchée.',img:j.image,imgId:id,prompt:raw});JN.log('retouche_ok',{})}
+  catch(e){JN.log('retouche_echec',{msg:String(e&&e.message||e).slice(0,120)});if(vivant(tok))say(c,{p:'local',err:1,c:'⚠️ Je n\'ai pas pu retoucher cette image pour le moment. Réessaie dans quelques instants, ou décris simplement ce que tu veux savoir sur la photo.'})}}
+function cardHtml(){const cd=st.card;if(!cd||st.busy)return'';const a=cd.actions.find(x=>x.id===cd.sel);return'<div class="m ai"><div class="bb card">'+ic(cd.vis?'image':'document',16,'enligne')+' Ce document ressemble à <b>'+esc(cd.label)+'</b> ('+esc(cd.size)+').<br>Je propose : « <b>'+esc(a.label)+'</b> ».<div class="cbtn"><button data-a="cardok">'+(a.local?'Lancer':'Envoyer')+'</button><button data-a="cardalt">Autre action</button><button data-a="cardno">Annuler</button></div>'+(cd.open?'<div class="clist">'+cd.actions.map(x=>'<button data-a="cardpick" data-id="'+x.id+'">'+esc(x.label)+'</button>').join('')+'</div>':'')+'</div></div>'}
 
 // ---------- Génération d'image : traduction en anglais -> compte Puter (ses crédits) -> Cloudflare Flux (crédits Nexus) ----------
 const promptEn=new Map(),FR_RE=/[àâäçéèêëîïôöùûüœ]|\b(le|la|les|un|une|des|du|de|d'|et|avec|sur|dans|qui|au|aux|en|pour|sous|près|vue)\b/i;
@@ -262,12 +317,14 @@ async function send(t0){
   const raw=(t0??$('#in').value).trim();
   if(!raw){if(pf)await proposeCard();return}
   stopMic();st.card=null;$('#in').value='';$('#in').style.height='auto';
-  const att=pf,c=cur();
+  const att=pf,c=cur();if(!c.m.length&&!c.assistant&&st.assistantSuivant)c.assistant=st.assistantSuivant;
+  nx.instructionsPerso=String(S.g('instructions','')||'');{const a=assistantCourant();nx.assistant=a.id==='general'?null:a}
   if(att){pf=null;chip()}
   const fm=att?{name:att.name,size:att.size,kind:att.kind}:null;
-  if(fm&&att.kind==='image'){fm.thumb=await mkThumb(att.img);fm.full=att.img;fm.fullId=await IMG.garder(att.img)}
+  if(fm&&(att.kind==='image'||att.kind==='video')){fm.thumb=await mkThumb(att.img);fm.full=att.img;fm.fullId=await IMG.garder(att.img)}
+  if(fm&&att.src==='audio')fm.src='audio';
   c.m.push({r:'user',c:raw,...(fm?{file:fm}:{})});audCompte('messages');if(att&&att.kind==='image')audCompte('vision');
-  if(!c.t)c.t=raw.slice(0,40);save();const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Nexus réfléchit...';$('#sb').innerHTML=IC_STOP;updSb();render();
+  if(!c.t)c.t=titreAuto(raw);save();const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Nexus réfléchit...';$('#sb').innerHTML=IC_STOP;updSb();render();
   const dire=(cc,o)=>{if(vivant(tok))say(cc,o)};
   JN.log('message_utilisateur',{texte:raw,fichier:att?{name:att.name,kind:att.kind,size:att.size,trunc:att.trunc,src:att.src}:null,hors_ligne:!navigator.onLine});
   try{
@@ -278,6 +335,11 @@ async function send(t0){
       const stk=smallTalk(raw);if(stk){JN.log('reponse',{via:'petite-phrase',texte:stk});nx.noterEchange(raw,stk);dire(c,{p:'local',c:stk});return}
       const T0=await needTools().catch(()=>null);
       if(T0&&/image|photo|illustration|dessin|logo|affiche|portrait|paysage|visuel/i.test(raw)){const gp=T0.parseImageRequest(raw);if(gp){JN.log('route',{via:'image',prompt:gp});await genImage(c,gp,tok);return}}
+      const RQ=/^\s*recherche approfondie\s*[:,\-–]?\s*/i;
+      const AUTO=!st.recherche&&!RQ.test(raw)&&raw.length<300&&!/\b(mon|ma|mes|notre|nos)\b/.test(nm(raw))&&(/^(?:peux[- ]tu |pourrais[- ]tu |tu peux )?(?:fais|fait|faire|realise|mene|lance|effectue)(?:[- ]moi)? (?:une |des |un )?(?:recherches? (?:approfondie|complete|detaillee|poussee|sur|concernant)|rapport (?:complet |detaille )?sur|dossier (?:complet |detaille )?sur|etat des lieux|comparatif (?:complet |detaille )?(?:de|des|entre))/.test(nm(raw))||/\brecherches? (?:approfondie|complete|detaillee|poussee)s?\b/.test(nm(raw)));
+      if((st.recherche||RQ.test(raw)||AUTO)&&T0){if(AUTO)JN.log('recherche_auto',{});st.recherche=false;majModes();if(!navigator.onLine){dire(c,{p:'local',err:1,c:'La recherche approfondie a besoin d\'une connexion Internet.'});return}await rechercheApprofondie(c,raw.replace(RQ,'').trim()||raw,tok,T0);return}
+      const qr=raw.trim().match(/^(?:(?:g[ée]n[èe]re|cr[ée]e|cr[ée]er|fais|donne)(?:[- ]moi)?\s+)?(?:un\s+)?(?:qr\s?code|code\s+qr)\s*(?:(?:pour|de|vers|avec|du|d'|de l'|des)\s*)?:?\s*([\s\S]{1,1200})$/i);
+      if(qr&&qr[1].trim()&&!/^(c.est quoi|comment|qu.est|[çc]a marche|fonctionne|explique)/i.test(qr[1].trim())){try{const url=await qrCode(qr[1].trim());const id=await IMG.garder(url);JN.log('reponse',{via:'qr'});dire(c,{p:'local',c:'🔳 Voici ton QR code pour : **'+qr[1].trim().replace(/[*_`]/g,'').slice(0,200)+'**\n\nIl a été créé sur ton appareil. Touche 💾 pour l\'enregistrer.',img:url,imgId:id||undefined});return}catch(x){L('qr_error',{msg:String(x&&x.message||x).slice(0,80)})}}
       const l=await local(raw);
       if(l){JN.log('reponse',{via:'local',texte:l});dire(c,{p:'local',c:l});return}
       pageUrl=T0&&navigator.onLine&&cfV>=3?T0.urlDans(raw):null;
@@ -291,47 +353,77 @@ async function send(t0){
     }
     let fichier=null,texte=raw;
     if(pageInfo&&pageInfo.texte){const cp=compresser({name:'page.html',text:pageInfo.texte,question:raw,budget:3200});fichier={name:pageInfo.titre||pageUrl,text:cp.text};texte=raw.replace(pageUrl,'').trim()||'Résume cette page en points clés.';JN.log('compression',{methode:cp.methode,avant:cp.avant,apres:cp.apres})}
-    if(att&&att.kind!=='image'){const cp=compresser({name:att.name,text:String(att.text||''),question:raw,budget:2800});fichier={name:att.name,text:cp.text};JN.log('compression',{fichier:att.name,avant:cp.avant,apres:cp.apres,methode:cp.methode})}
+    if(att&&att.kind==='image'&&retoucheDispo()&&RETOUCHE_RE.test(nm(raw))){JN.log('route',{via:'retouche'});await retoucheIA(c,att,raw,tok);return}
+    if(att&&att.kind==='video'){
+      // Vidéo : la mosaïque d'images clés va à une IA qui voit, avec la transcription de la bande son.
+      const dur=att.duree?Math.floor(att.duree/60)+' min '+String(Math.round(att.duree%60)).padStart(2,'0')+' s':'';
+      texte=raw+'\n\n[Vidéo « '+att.name+' »'+(dur?' ('+dur+')':'')+' : l\'image jointe est une mosaïque de 6 images clés, dans l\'ordre chronologique (le temps est indiqué sur chacune).'+(att.text?' Transcription de la bande son : « '+compresser({name:'audio.txt',text:att.text,question:raw,budget:3000}).text+' »':' Pas de parole détectée dans la bande son.')+']';
+      wait('Nexus regarde la vidéo…');fichier={name:att.name,kind:'image',text:'',img:att.img}}
+    if(att&&att.kind!=='image'&&att.kind!=='video'){const large=/\b(resume|synthese|analyse|explique|traduis|corrige|relis|detaille|tout|entier|complet)\w*/.test(nm(raw));const cp=compresser({name:att.name,text:String(att.text||''),question:raw,budget:large?6000:3500});fichier={name:att.name,text:cp.text};JN.log('compression',{fichier:att.name,avant:cp.avant,apres:cp.apres,methode:cp.methode});if(att.donnee){const nd=nomData(att.name);donnees(c).set(nd,att.donnee);texte=raw+'\n\n[Le fichier complet est aussi disponible pour Python à l\'emplacement /data/'+nd+'. Pour des calculs, statistiques, tris ou graphiques sur ces données, écris un code Python complet (pandas, matplotlib) qui lit ce fichier : il sera exécuté sur l\'appareil de l\'utilisateur et le résultat affiché sous le code.]'}}
     if(att&&att.kind==='image'){wait('Nexus regarde l\'image…');fichier={name:att.name,kind:'image',text:'',img:att.img}}
     const t1=Date.now();LASTVIA=null;
-    st.flux='';let r=await nx.recevoirAutonome({texte,fichier,enLigne:navigator.onLine,contexteWeb:web,onToken:fluxRecevoir(tok)});st.flux='';
+    if(st.reflexion)wait('🧠 Réflexion approfondie : plusieurs IA travaillent…');st.flux='';let r=await nx.recevoirAutonome({texte,fichier,enLigne:navigator.onLine,contexteWeb:web,onToken:fluxRecevoir(tok),reflexion:!!st.reflexion});st.flux='';
+    if(att&&att.kind==='video'&&r.panne&&att.text&&vivant(tok)){
+      // Aucune IA de vision : on répond à partir de la bande son seule, en le disant.
+      r=await nx.recevoirAutonome({texte:raw+'\n\n(Seule la bande son de la vidéo est disponible, pas les images.)',fichier:{name:att.name+' (bande son)',text:compresser({name:'audio.txt',text:att.text,question:raw,budget:4000}).text},enLigne:navigator.onLine,onToken:fluxRecevoir(tok)});st.flux=''}
     if(att&&att.kind==='image'&&r.panne&&vivant(tok)){
       // Aucune IA ne peut voir l'image : on lit le texte qu'elle contient (gratuit, local), sans jamais inventer.
       let txt='';try{const T=await needTools();wait('Lecture du texte de l\'image…');txt=await T.ocrImage(att.file||att.img,p=>wait('Lecture du texte… '+p))}catch(e){L('ocr_error',{msg:String(e&&e.message||e).slice(0,120)})}
-      if(!texteLisible(txt)){dire(c,{p:'local',err:1,pbtn:!puterOK?1:0,c:'Je n\'arrive pas à analyser cette image pour le moment : aucune IA de vision n\'est disponible'+(puterOK?'':' (connecte-toi à Puter pour en débloquer)')+' et je n\'y trouve pas de texte lisible. Réessaie plus tard.'});return}
+      if(!texteLisible(txt)){dire(c,{p:'local',err:1,pbtn:!puterOK?1:0,c:'Je n\'arrive pas à analyser cette image pour le moment : aucune IA capable de voir les images n\'est disponible'+(puterOK?'':' (le bouton ci-dessous en débloque gratuitement)')+' et je n\'y trouve pas de texte lisible. Réessaie plus tard.'});return}
       r=await nx.recevoirAutonome({texte:raw+'\n\n(Je ne peux pas voir l\'image, seulement le texte qu\'elle contient.)',fichier:{name:att.name+' (texte lu)',text:compresser({name:att.name,text:txt,question:raw,budget:2000}).text},enLigne:navigator.onLine})
     }
     if(r.panne&&webInfo&&webInfo.found&&vivant(tok)){
       // Plus aucune IA : on répond honnêtement avec ce que Wikipédia / DuckDuckGo ont trouvé, sans rien inventer.
       const p=[];if(webInfo.wiki)p.push('**'+webInfo.wiki.title+'** (Wikipédia) : '+webInfo.wiki.text);if(webInfo.ddg)p.push(webInfo.ddg.text+(webInfo.ddg.source?' (Source : '+webInfo.ddg.source+')':' (Source : DuckDuckGo)'));
-      r={...r,texte:'Aucune IA n\'est disponible pour reformuler, mais voici ce que j\'ai trouvé :\n\n'+p.join('\n\n'),panne:false,chemin:'web-sources'};JN.log('reponse',{via:'web-sources'})
+      r={...r,texte:'Les IA sont momentanément indisponibles, mais voici ce que j\'ai trouvé :\n\n'+p.join('\n\n'),panne:false,chemin:'web-sources'};JN.log('reponse',{via:'web-sources'})
     }
     syncRate();S.s('memoires',nx.memoires);
     JN.log('resultat_corps',{chemin:r.chemin,intent:r.intent,bloque:r.bloque,champs:Object.keys(r),ms:Date.now()-t1,texte:r.texte});
     if(!vivant(tok))return;
+    if(!srcs&&r.sources&&r.sources.length)srcs=r.sources;
     const loc=r.chemin==='pharmacie-local',err=!!r.bloque||/panne|quota|hors-ligne|refuse|invalide|nez-|fermee|vide/.test(r.chemin||'');
-    dire(c,{p:loc?'local':'nexus',c:r.texte,err:err?1:0,...(err&&!puterOK&&!loc?{pbtn:1}:{}),...(!loc&&!err&&LASTVIA?{via:LASTVIA}:{}),...(!err&&srcs&&srcs.length?{src:srcs.slice(0,6)}:{})});
-  }catch(e){L('send_error',{msg:String(e&&e.message||e),pile:String(e&&e.stack||'').slice(0,600)});dire(c,{p:'local',err:1,c:'❌ Erreur : '+(e&&e.message||e)})}
+    dire(c,{p:loc?'local':'nexus',c:r.texte,err:err?1:0,...(err&&!puterOK&&!loc?{pbtn:1}:{}),...(!loc&&!err&&(LASTVIA||r.cache)?{via:LASTVIA||'cache'}:{}),...(r.reflexion?{reflexion:1}:{}),...(r.cache?{cache:1}:{}),...(!err&&srcs&&srcs.length?{src:srcs.slice(0,6)}:{})});
+    if(!err&&vivant(tok)){const bl=blocsCode(r.texte),b=bl.findIndex(x=>EXE.langageExecutable(x.lg)==='python');if(b>=0&&(att&&att.donnee||donnees(c).size&&/\b(analyse|graphique|courbe|diagramme|histogramme|statistique|moyenne|tableau|donnees)\w*/.test(nm(raw))||/\b(execute|lance|fais tourner|teste|simule|trace)\w*|\bcode python\b.*\b(calcul|affiche)/.test(nm(raw))))executerBloc(c,c.m.length-1,b)}
+  }catch(e){L('send_error',{msg:String(e&&e.message||e),pile:String(e&&e.stack||'').slice(0,600)});dire(c,{p:'local',err:1,c:'Un problème inattendu m\'a empêché de répondre. Réessaie ; si cela recommence, signale-le dans Réglages → Aide et contact.'})}
   finally{if(tok===st.req){st.busy=0;st.msg='';st.flux='';st.sug=null;$('#sb').innerHTML=IC_SEND;updSb();render()}}
 }
+// Recherche approfondie : plusieurs recherches complémentaires, lecture des meilleures pages, puis un rapport structuré et sourcé.
+async function rechercheApprofondie(c,q,tok,T){const dire=o=>{if(vivant(tok))say(c,o)};JN.log('recherche_approfondie',{});
+  wait('🔎 Recherche approfondie : je prépare les recherches…');
+  const qs=[q,...(await nx.sousRequetes(q,4)).filter(x=>nm(x)!==nm(q))].slice(0,5);if(!vivant(tok))return;
+  const webOk=!!cfCaps.web;wait('🔎 '+qs.length+' recherches sur Internet…');if(webOk)audCompte('web');
+  const res=await Promise.all(qs.map(x=>T.searchWeb(x,{timeout:9000,workerUrl:WORKER_URL,workerWebOk:webOk}).catch(()=>null)));if(!vivant(tok))return;
+  const src=[],extrait=new Map();const ajoute=(t,u,x)=>{if(!/^https?:/i.test(u||''))return;if(!extrait.has(u)){src.push({t:t||u,u});extrait.set(u,'')}if(x&&extrait.get(u).length<1200)extrait.set(u,(extrait.get(u)+' '+x).trim())};
+  for(const r of res){if(!r)continue;if(r.wiki)ajoute('Wikipédia — '+r.wiki.title,r.wiki.url,r.wiki.text);for(const w of r.web||[])ajoute(w.titre,w.url,w.extrait);if(r.ddg&&r.ddg.url)ajoute(r.ddg.source||'DuckDuckGo',r.ddg.url,r.ddg.text)}
+  if(!src.length){dire({p:'local',err:1,c:'Je n\'ai rien trouvé d\'exploitable sur Internet pour cette recherche. Essaie de reformuler ou de préciser le sujet.'});return}
+  const S10=src.slice(0,10);
+  if(cfV>=3){const cible=S10.filter(s=>!/duckduckgo\.com/i.test(s.u)).slice(0,5);wait('📖 Lecture de '+cible.length+' page'+(cible.length>1?'s':'')+'…');
+    const pages=await Promise.all(cible.map(s=>T.readPage(WORKER_URL,s.u,10000).catch(()=>null)));if(!vivant(tok))return;
+    pages.forEach((p,n)=>{if(p&&!p.erreur&&p.texte)extrait.set(cible[n].u,compresser({name:'page.html',text:p.texte,question:q,budget:1500}).text)})}
+  const ctx='Sources trouvées (recherche approfondie) — numérotées :\n'+S10.map((s,n)=>'['+(n+1)+'] '+s.t+' ('+s.u+')\n'+(extrait.get(s.u)||'(pas d\'extrait)').slice(0,1600)).join('\n\n');
+  wait('✍️ Rédaction du rapport…');st.flux='';LASTVIA=null;
+  const r=await nx.recevoirAutonome({texte:q+'\n\n(Recherche approfondie : rédige un rapport complet et structuré en Markdown : une synthèse de 3 lignes, puis des sections avec titres, les chiffres clés, les points de vue divergents s\'il y en a, et une conclusion. Appuie chaque affirmation importante sur les sources en citant leur numéro entre crochets, comme [2]. N\'invente rien : si les sources ne disent pas quelque chose, dis-le.)',contexteWeb:ctx,budgetWeb:11000,enLigne:true,onToken:fluxRecevoir(tok),sansCache:true});st.flux='';
+  syncRate();if(!vivant(tok))return;const err=!!r.bloque||!!r.panne;JN.log('resultat_corps',{chemin:r.chemin,recherche:true,sources:S10.length,texte:r.texte});
+  dire({p:'nexus',c:r.texte,err:err?1:0,...(err?{}:{recherche:1,src:S10})})}
 // « Redemander à une autre IA » : on écarte l'IA qui vient de répondre, puis on repose la question.
 async function reask(i){
   if(st.busy)return;const c=cur0(),m=c&&c.m[i];if(!m||!m.via)return;let q=i-1;while(q>=0&&c.m[q].r!=='user')q--;if(q<0)return;
+  nx.instructionsPerso=String(S.g('instructions','')||'');{const a=assistantCourant();nx.assistant=a.id==='general'?null:a}
   const prev=m.via,question=c.m[q].c;const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Nexus cherche une autre réponse…';render();JN.log('redemander',{ecarte:prev,question});
   const off=entrees().filter(e=>e.id===prev);off.forEach(e=>nx.desactiverTransport(e.id));
   try{
     try{nx.cache&&nx.cache.clear&&nx.cache.clear()}catch{}
     if(!actifs().length){(vivant(tok)?say:()=>{})(c,{p:'local',err:1,c:'Aucune autre IA n\'est disponible pour le moment.'});return}
-    LASTVIA=null;st.flux='';const r=await nx.recevoirAutonome({texte:question,fichier:null,enLigne:navigator.onLine,onToken:fluxRecevoir(tok)});st.flux='';syncRate();
+    LASTVIA=null;st.flux='';const r=await nx.recevoirAutonome({texte:question,fichier:null,enLigne:navigator.onLine,onToken:fluxRecevoir(tok),sansCache:true});st.flux='';syncRate();
     JN.log('resultat_corps',{chemin:r.chemin,redemande:true,texte:r.texte});
     const err=!!r.bloque||/panne|quota|hors-ligne|refuse|invalide|nez-|fermee|vide/.test(r.chemin||'');
     (vivant(tok)?say:()=>{})(c,{p:'nexus',c:r.texte,err:err?1:0,...(!err&&LASTVIA&&LASTVIA!==prev?{via:LASTVIA}:{})});
-  }catch(e){(vivant(tok)?say:()=>{})(c,{p:'local',err:1,c:'❌ Erreur : '+(e&&e.message||e)})}
+  }catch(e){L('reask_error',{msg:String(e&&e.message||e).slice(0,200)});(vivant(tok)?say:()=>{})(c,{p:'local',err:1,c:'Un problème inattendu m\'a empêché de répondre. Réessaie dans un instant.'})}
   finally{off.forEach(e=>nx.activerTransport(e.id));if(tok===st.req){st.busy=0;st.msg='';st.flux='';render()}}
 }
 
 // ---------- Réglages ----------
-const memHtml=()=>nx.memoires.length?nx.memoires.map((x,i)=>'<div class="set-line"><b style="font-weight:400">'+esc(x.texte||x.t||'')+'</b><button class="ib" data-a="memdel" data-i="'+i+'">✕</button></div>').join('')+'<button class="b2 r" data-a="memclr">Tout oublier</button>':'<div class="set-note">Rien de retenu pour l\'instant.</div>';
+const memHtml=()=>nx.memoires.length?nx.memoires.map((x,i)=>'<div class="set-line"><b style="font-weight:400">'+esc(x.texte||x.t||'')+'</b><button class="ib" data-a="memdel" data-i="'+i+'" title="Oublier" aria-label="Oublier ce souvenir">✕</button></div>').join('')+'<button class="b2 r" data-a="memclr">Tout oublier</button>':'<div class="set-note">Rien de retenu pour l\'instant.</div>';
 const slugp=m=>String(m).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 const persoId=p=>'perso-'+slugp(p.nom||p.model);
 const INP='style="width:100%;margin-top:6px;padding:10px;border-radius:10px;border:1px solid var(--line);font:inherit;background:var(--card);color:var(--tx)"';
@@ -343,13 +435,13 @@ const THEMES=[['nexus','Nexus','linear-gradient(135deg,#8b5cff,#c86bff)'],['acie
 function appliquerApparence(){
   const th=THEMES.some(x=>x[0]===S.g('theme','nexus'))?S.g('theme','nexus'):'nexus',mode=['light','dark','auto'].includes(S.g('mode','auto'))?S.g('mode','auto'):'auto';
   let dark=mode==='dark';try{if(mode==='auto')dark=matchMedia('(prefers-color-scheme: dark)').matches}catch{}
-  const r=document.documentElement;r.setAttribute('data-theme',th);r.setAttribute('data-dark',dark?'1':'0');
+  const r=document.documentElement;r.setAttribute('data-theme',th);{const t=+S.g('taille',1);r.style.setProperty('--ech',[.9,1,1.12,1.25].includes(t)?t:1)}r.setAttribute('data-dark',dark?'1':'0');
   const mt=document.querySelector('meta[name="theme-color"]');if(mt){const c=getComputedStyle(r).getPropertyValue('--meta').trim();if(c)mt.setAttribute('content',c)}
   const b=$('#thb');if(b){b.title=dark?'Passer en mode clair':'Passer en mode sombre';b.innerHTML=dark?'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path></svg>':'<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg>'}
 }
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(S.g('mode','auto')==='auto')appliquerApparence()})}catch{}
 function apparenceHtml(){const th=S.g('theme','nexus'),mode=S.g('mode','auto');
-  return '<div class="set-sub" style="margin-top:12px">Thème</div><div class="seg">'+THEMES.map(([k,n,g])=>'<button class="b2'+(th===k?' pri':'')+'" data-a="theme" data-k="'+k+'"><span class="dot" style="background:'+g+'"></span>'+n+'</button>').join('')+'</div><div class="set-sub">Mode</div><div class="seg">'+[['light','☀️ Clair'],['dark','🌙 Sombre'],['auto','Auto']].map(([k,n])=>'<button class="b2'+(mode===k?' pri':'')+'" data-a="modeset" data-k="'+k+'">'+n+'</button>').join('')+'</div><div class="set-note">« Auto » suit le réglage de ton téléphone. Le bouton ☀️/🌙 en haut à droite change aussi de mode.</div>'}
+  return '<div class="set-sub" style="margin-top:12px">Thème</div><div class="seg">'+THEMES.map(([k,n,g])=>'<button class="b2'+(th===k?' pri':'')+'" data-a="theme" data-k="'+k+'"><span class="dot" style="background:'+g+'"></span>'+n+'</button>').join('')+'</div><div class="set-sub">Mode</div><div class="seg">'+[['light','Clair'],['dark','Sombre'],['auto','Automatique']].map(([k,n])=>'<button class="b2'+(mode===k?' pri':'')+'" data-a="modeset" data-k="'+k+'">'+n+'</button>').join('')+'</div><div class="set-note">« Auto » suit le réglage de ton téléphone. Le bouton en haut à droite change aussi de mode.</div><div class="set-sub">Taille du texte</div><div class="seg">'+[[.9,'Petit'],[1,'Normal'],[1.12,'Grand'],[1.25,'Très grand']].map(([k,n])=>'<button class="b2'+(+S.g('taille',1)===k?' pri':'')+'" data-a="taille" data-k="'+k+'" style="font-size:'+Math.round(14*k)+'px">'+n+'</button>').join('')+'</div>'}
 // ---- Mesure d'audience anonyme : seulement des compteurs, sans contenu ni identifiant conservé (désactivable dans Réglages → Confidentialité et données) ----
 const AUD={n:S.g('aud_n',{})};let audEnCours=false;
 const audActif=()=>S.g('aud',true)!==false;
@@ -374,7 +466,7 @@ addEventListener('appinstalled',()=>{promptInstall=null;S.s('inst_off',true);S.s
 const installVisible=()=>!isStandalone()&&plat()!=='autre'&&!S.g('inst_off',false)&&Date.now()>S.g('inst_snooze',0);
 function installHtml(){const u=navigator.userAgent||'',p=plat();
   if(p==='ios'){const safari=!/CriOS|FxiOS|EdgiOS|OPiOS/.test(u);return '<ol class="steps"><li>Touche le bouton <b>Partager</b> <span class="ico">⬆️</span> (le carré avec une flèche vers le haut), en bas de l\'écran'+(/iPad/.test(u)?' ou en haut':'')+'.</li><li>Fais défiler le menu et touche <b>« Sur l\'écran d\'accueil »</b>.</li><li>Touche <b>Ajouter</b>. Nexus apparaît alors comme une application : ouvre-le depuis son icône.</li></ol>'+(safari?'':'<p class="note">Tu utilises un autre navigateur que Safari : si « Sur l\'écran d\'accueil » n\'apparaît pas, ouvre cette page dans <b>Safari</b> et recommence.</p>')}
-  return (promptInstall?'<button class="b2 pri" data-a="instnow">📲 Installer Nexus maintenant</button><p class="note">ou à la main :</p>':'')+'<ol class="steps"><li>Touche le menu du navigateur <b>⋮</b> (trois points, en haut à droite'+(/SamsungBrowser/.test(u)?' ; sur Samsung Internet : le menu ≡ en bas':'')+').</li><li>Touche <b>« Installer l\'application »</b> (ou <b>« Ajouter à l\'écran d\'accueil »</b>).</li><li>Confirme. Nexus apparaît sur ton écran d\'accueil : ouvre-le depuis son icône.</li></ol>'}
+  return (promptInstall?'<button class="b2 pri" data-a="instnow">'+ic('installer',16)+' Installer Nexus maintenant</button><p class="note">ou à la main :</p>':'')+'<ol class="steps"><li>Touche le menu du navigateur <b>⋮</b> (trois points, en haut à droite'+(/SamsungBrowser/.test(u)?' ; sur Samsung Internet : le menu ≡ en bas':'')+').</li><li>Touche <b>« Installer l\'application »</b> (ou <b>« Ajouter à l\'écran d\'accueil »</b>).</li><li>Confirme. Nexus apparaît sur ton écran d\'accueil : ouvre-le depuis son icône.</li></ol>'}
 // ---- Rapport technique anonyme (accord de l'utilisateur obligatoire) ----
 function deviceId(){let d=S.g('did',''),t=S.g('did_t',0);if(d&&!t){t=Date.now();S.s('did_t',t)}if(d&&Date.now()-t>365*864e5)d='';if(!d){d=(crypto.randomUUID?crypto.randomUUID():'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,12));S.s('did',d);S.s('did_t',Date.now())}return d}
 function envInfo(){const u=navigator.userAgent||'',os=/iPhone|iPad|iPod/.test(u)?'iOS':/Android/.test(u)?'Android':/Windows/.test(u)?'Windows':/Mac OS X|Macintosh/.test(u)?'macOS':/Linux/.test(u)?'Linux':'?',ver=((u.match(/(?:OS|Android|Windows NT|Mac OS X) ([\d._]+)/)||[])[1]||'').replace(/_/g,'.').split('.').slice(0,2).join('.'),nav=/EdgA?\/|EdgiOS/.test(u)?'Edge':/SamsungBrowser/.test(u)?'Samsung':/OPR\//.test(u)?'Opera':/Firefox|FxiOS/.test(u)?'Firefox':/CriOS|Chrome/.test(u)?'Chrome':/Safari/.test(u)?'Safari':'?',nv=(u.match(/(?:Version|CriOS|Chrome|Firefox|FxiOS|EdgA?|EdgiOS)\/(\d+)/)||[])[1]||'';
@@ -401,51 +493,60 @@ async function envoyerAvis(){
 function rset(){
 st.legal=null;
 const pu=nx.annuaire.fournisseurEnPause('puter'),m0=MODELES_PERSO[0],mail=LEGAL.contact;
-const acc=(id,ic,t,s,b)=>'<details class="acc" data-acc="'+id+'"'+(st.acc[id]?' open':'')+'><summary><span class="acc-i">'+ic+'</span><span class="acc-t"><b>'+t+'</b><small>'+s+'</small></span><span class="acc-c" aria-hidden="true">›</span></summary><div class="acc-b">'+b+'</div></details>';
+const acc=(id,icn,t,s,b)=>'<details class="acc" data-acc="'+id+'"'+(st.acc[id]?' open':'')+'><summary><span class="acc-i">'+ic(icn,19)+'</span><span class="acc-t"><b>'+t+'</b><small>'+s+'</small></span><span class="acc-c" aria-hidden="true">›</span></summary><div class="acc-b">'+b+'</div></details>';
 let h='<button class="b2" data-v="chat" style="margin-bottom:12px">← Retour au chat</button>';
-// 1. Aide
-let b='<button class="b2" data-v="guide">📖 Ouvrir le guide</button>';
-if(!isStandalone()&&plat()!=='autre')b+='<button class="b2" data-a="inst">📲 Installer Nexus sur l\'écran d\'accueil</button>';
-b+='<div class="set-sub">Une remarque, une idée ?</div><div class="set-note">Dis-nous ce qui ne va pas ou ce que tu aimerais. Ton message est envoyé à l\'éditeur de Nexus. N\'y mets pas d\'information personnelle ou sensible.</div><select id="fb-cat" '+INP+'><option value="suggestion">💡 Suggestion</option><option value="probleme">🐞 Problème</option><option value="autre">💬 Autre</option></select><textarea id="fb-msg" maxlength="2000" rows="4" placeholder="Ton message…" '+INP+'></textarea><input id="fb-ct" type="text" maxlength="120" placeholder="E-mail pour te répondre (facultatif)" autocomplete="off" '+INP+'><button class="b2 pri" id="fb-go" data-a="fbgo">📨 Envoyer</button>';
-if(mail)b+='<div class="set-note">Tu peux aussi écrire à <a href="mailto:'+esc(mail)+'">'+esc(mail)+'</a>.</div>';
-h+=acc('aide','📖','Aide et contact','Guide, installation, remarque',b);
-// 2. Apparence
-h+=acc('app','🎨','Apparence','Thème et mode clair / sombre',apparenceHtml());
-// 3. Comptes et IA
-b='<div class="set-sub">Compte Puter</div><div class="set-note">'+(puterOK?(pu&&pu.kind==='quota'?'✅ Connecté. Ton crédit gratuit Puter semble épuisé pour le moment : Nexus utilise d\'autres IA en attendant.':'✅ Connecté. Nexus utilise en priorité les crédits de ton compte Puter, ce qui économise les crédits partagés.'):'Connecte-toi (gratuit, sans carte bancaire) pour utiliser en priorité les crédits de ton compte Puter.')+'</div><button class="b2" data-a="pl">'+(puterOK?'Se déconnecter de Puter':'🔌 Se connecter à Puter')+'</button>';
-b+='<div class="set-sub">IA personnelles</div><div class="set-note">Ajoute ta propre IA (clé API) : Nexus l\'utilisera <b>en premier</b>, ce qui économise les crédits communs. Si tu as une clé pour un fournisseur que Nexus utilise déjà (Groq, OpenRouter, Cloudflare), garde <b>*</b> comme modèle : tous les modèles de Nexus passeront par ta clé. Ta clé reste uniquement sur cet appareil.</div><div id="paBox">';
-st.perso.forEach((p,k)=>{b+='<div class="set-line"><label class="sw"><input type="checkbox" data-pa-on="'+k+'"'+(p.actif===false?'':' checked')+'></label><b>'+esc(p.nom||p.model)+'</b><small class="h">'+esc(p.model==='*'?'tous les modèles Nexus':p.model)+'</small><button class="ib" data-a="padel" data-i="'+k+'" title="Supprimer">✕</button></div>'});
-b+='<div class="set-sub" style="margin-top:12px">Ajouter une IA</div><select id="pa-tpl" '+INP+'>'+MODELES_PERSO.map((m,k)=>'<option value="'+k+'">'+esc(m.nom)+'</option>').join('')+'</select>'
- +'<input id="pa-nom" type="text" placeholder="Nom (ex. Mon Groq)" autocomplete="off" value="'+esc(m0.nom)+'" '+INP+'><input id="pa-url" type="url" placeholder="Adresse de l\'API (https://…)" autocomplete="off" value="'+esc(m0.url)+'" '+INP+'><input id="pa-key" type="password" placeholder="Clé API" autocomplete="off" '+INP+'><input id="pa-model" type="text" list="pa-dl" placeholder="Modèle" autocomplete="off" autocapitalize="off" value="'+esc(m0.model)+'" '+INP+'><datalist id="pa-dl">'+modelesDe(m0).map(x=>'<option value="'+esc(x)+'">').join('')+'</datalist>'
- +'<div class="set-note" id="pa-aide">Clé à créer sur : '+esc(m0.aide)+'</div><button class="b2" data-a="paadd">➕ Ajouter cette IA</button></div>';
-b+='<div class="set-sub">Test</div><button class="b2" data-a="tt" id="tt">▶ Tester mes IA</button><div id="tres">'+testHtml()+'</div><div class="set-note">Envoie simplement « 1 » à un modèle de chaque fournisseur pour vérifier qu\'il répond (coût minimal). Une panne d\'un seul modèle n\'écarte pas son fournisseur.</div>';
-h+=acc('ia','🤖','Comptes et IA','Puter, IA personnelles, test',b);
+let b='';
+// 1. Apparence
+h+=acc('app','palette','Apparence','Thème, mode sombre, taille du texte',apparenceHtml());
+// 2. Personnalisation
+b='<div class="set-note">Ce que Nexus doit savoir sur toi et la façon dont il doit répondre, pour <b>toutes</b> les conversations (ex. « Je suis prof de maths en collège. Réponds de façon concise, avec des exemples. »). Reste sur cet appareil.</div><textarea id="instr" maxlength="1500" rows="4" placeholder="Tes instructions…" aria-label="Instructions personnalisées" '+INP+'>'+esc(S.g('instructions',''))+'</textarea><button class="b2 pri" data-a="instrok">Enregistrer les instructions</button>'
+ +'<div class="set-sub">Mes assistants</div>'+(assistantsPerso().length?assistantsPerso().map((a,k)=>'<div class="set-line"><b>'+esc(a.e+' '+a.nom)+'</b><button class="ib" data-a="asdel" data-i="'+k+'" title="Supprimer" aria-label="Supprimer '+esc(a.nom)+'">✕</button></div>').join(''):'<div class="set-note">Aucun pour l\'instant.</div>')
+ +'<input id="as-e" maxlength="4" placeholder="Emoji (ex. 🎸)" aria-label="Emoji de l\'assistant" '+INP+'><input id="as-n" maxlength="40" placeholder="Nom (ex. Prof de guitare)" aria-label="Nom de l\'assistant" '+INP+'><textarea id="as-c" maxlength="1500" rows="3" placeholder="Son rôle et ses consignes (ex. Tu es un prof de guitare patient…)" aria-label="Consignes de l\'assistant" '+INP+'></textarea><button class="b2" data-a="asadd">Créer cet assistant</button>';
+h+=acc('perso','etincelles','Personnalisation','Tes consignes pour Nexus, tes assistants',b);
 // 4. Mémoire et voix
-b='<div class="set-note">Nexus retient, sur cet appareil, ce que tu lui demandes de retenir (ex : « je m\'appelle … »).</div>'+memHtml()+'<div class="set-sub">Voix de Nexus</div><div class="set-note">Nexus lit les réponses avec la voix de ton appareil (gratuit, hors connexion).</div><select id="voxsel" '+INP+'><option value="">Voix de l\'appareil : automatique</option>'+voixFR().map(v=>'<option value="'+esc(v.name)+'"'+(v.name===voixNom?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'</select><button class="b2" data-a="voxt">🔊 Écouter un exemple</button>';
-h+=acc('mem','🧠','Mémoire et voix','Ce que Nexus retient, voix de lecture',b);
+b='<div class="set-note">Nexus retient, sur cet appareil, ce que tu lui demandes de retenir (ex : « je m\'appelle … »).</div>'+memHtml()+'<div class="set-sub">Voix de Nexus</div><div class="set-note">Nexus lit les réponses avec la voix de ton appareil (gratuit, hors connexion).</div><select id="voxsel" aria-label="Voix de lecture" '+INP+'><option value="">Voix de l\'appareil : automatique</option>'+voixFR().map(v=>'<option value="'+esc(v.name)+'"'+(v.name===voixNom?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'</select><button class="b2" data-a="voxt">'+ic('ecouter',16)+' Écouter un exemple</button>';
+h+=acc('mem','cerveau','Mémoire et voix','Ce que Nexus retient, voix de lecture',b);
 // 5. Confidentialité et données
 b='<label class="set-line sw" style="gap:10px"><input type="checkbox" id="aud-on"'+(audActif()?' checked':'')+'><span style="font-size:13px;flex:1">Mesure d\'audience <b>anonyme</b> : compter ma visite (aucun contenu, aucun identifiant conservé).</span></label>'
  +'<label class="set-line sw" style="gap:10px"><input type="checkbox" id="tel-on"'+(S.g('tel',null)===true?' checked':'')+'><span style="font-size:13px;flex:1">Envoyer chaque jour un <b>rapport technique anonyme</b> (erreurs, pannes d\'IA, type d\'appareil) pour aider à corriger Nexus. Jamais le contenu de tes messages.</span></label>'
- +'<div class="set-sub">Mes données</div><div class="set-note">Tout est stocké sur cet appareil. Tu peux l\'exporter ou tout effacer à tout moment.</div><button class="b2" data-a="dexp">📦 Exporter mes données</button><button class="b2 r" data-a="all">Tout effacer (conversations, images, mémoire, IA perso, journal)</button>'
+ +'<div class="set-sub">Mes données</div><div class="set-note">Tout est stocké sur cet appareil. Tu peux l\'exporter ou tout effacer à tout moment.</div><button class="b2" data-a="dexp">'+ic('telecharger',16)+' Exporter mes données</button><button class="b2 r" data-a="all">Tout effacer sur cet appareil</button>'
  +'<div class="legal-bas" style="margin:14px 0 0">'+ORDRE.map(k=>'<a href="#" data-a="leg" data-p="'+k+'">'+PAGES[k][0]+'</a>').join(' · ')+'</div>';
-h+=acc('priv','🔒','Confidentialité et données','Mesure d\'audience, rapport, export, effacement',b);
+h+=acc('priv','cadenas','Confidentialité et données','Mesure d\'audience, rapport, export, effacement',b);
+// 1. Aide
+b='<button class="b2" data-v="guide">'+ic('aide',16)+' Ouvrir le guide</button>';
+if(!isStandalone()&&plat()!=='autre')b+='<button class="b2" data-a="inst">'+ic('installer',16)+' Installer Nexus sur l\'écran d\'accueil</button>';
+b+='<div class="set-sub">Une remarque, une idée ?</div><div class="set-note">Dis-nous ce qui ne va pas ou ce que tu aimerais. Ton message est envoyé à l\'éditeur de Nexus. N\'y mets pas d\'information personnelle ou sensible.</div><select id="fb-cat" aria-label="Type de message" '+INP+'><option value="suggestion">Suggestion</option><option value="probleme">Problème</option><option value="autre">Autre</option></select><textarea id="fb-msg" maxlength="2000" rows="4" placeholder="Ton message…" '+INP+'></textarea><input id="fb-ct" type="text" maxlength="120" placeholder="E-mail pour te répondre (facultatif)" autocomplete="off" '+INP+'><button class="b2 pri" id="fb-go" data-a="fbgo">Envoyer</button>';
+if(mail)b+='<div class="set-note">Tu peux aussi écrire à <a href="mailto:'+esc(mail)+'">'+esc(mail)+'</a>.</div>';
+h+=acc('aide','aide','Aide et contact','Guide, installation, remarque',b);
+h+='<div class="set-groupe">Avancé</div>';
+// Avancé : connexions IA
+b='<div class="set-note">Facultatif : Nexus fonctionne sans rien régler ici.</div><div class="set-sub">Plus d\'IA gratuites avec Puter</div><div class="set-note">'+(puterOK?(pu&&pu.kind==='quota'?'Connecté. Ton crédit gratuit Puter semble épuisé pour le moment : Nexus utilise d\'autres IA en attendant.':'Connecté. Nexus utilise en priorité les crédits de ton compte Puter, ce qui économise les crédits partagés.'):'Puter est un service gratuit (sans carte bancaire) : en t\'y connectant, Nexus a accès à davantage d\'IA et répond plus souvent avec les plus performantes.')+'</div><button class="b2" data-a="pl">'+(puterOK?'Se déconnecter de Puter':'Se connecter à Puter (gratuit)')+'</button>';
+b+='<div class="set-sub">Ta propre IA (clé API)</div><div class="set-note">Pour les connaisseurs : si tu as une clé API , Nexus l\'utilisera <b>en premier</b>, ce qui économise les crédits communs. Si tu as une clé pour un fournisseur que Nexus utilise déjà (Groq, OpenRouter, Cloudflare), garde <b>*</b> comme modèle : tous les modèles de Nexus passeront par ta clé. Ta clé reste uniquement sur cet appareil.</div><div id="paBox">';
+st.perso.forEach((p,k)=>{b+='<div class="set-line"><label class="sw"><input type="checkbox" data-pa-on="'+k+'"'+(p.actif===false?'':' checked')+'></label><b>'+esc(p.nom||p.model)+'</b><small class="h">'+esc(p.model==='*'?'tous les modèles Nexus':p.model)+'</small><button class="ib" data-a="padel" data-i="'+k+'" title="Supprimer" aria-label="Supprimer cette IA">✕</button></div>'});
+b+='<div class="set-sub" style="margin-top:12px">Ajouter une IA</div><select id="pa-tpl" aria-label="Fournisseur de l\'IA à ajouter" '+INP+'>'+MODELES_PERSO.map((m,k)=>'<option value="'+k+'">'+esc(m.nom)+'</option>').join('')+'</select>'
+ +'<input id="pa-nom" type="text" placeholder="Nom (ex. Mon Groq)" autocomplete="off" value="'+esc(m0.nom)+'" '+INP+'><input id="pa-url" type="url" placeholder="Adresse de l\'API (https://…)" autocomplete="off" value="'+esc(m0.url)+'" '+INP+'><input id="pa-key" type="password" placeholder="Clé API" autocomplete="off" '+INP+'><input id="pa-model" type="text" list="pa-dl" placeholder="Modèle" autocomplete="off" autocapitalize="off" value="'+esc(m0.model)+'" '+INP+'><datalist id="pa-dl">'+modelesDe(m0).map(x=>'<option value="'+esc(x)+'">').join('')+'</datalist>'
+ +'<div class="set-note" id="pa-aide">Clé à créer sur : '+esc(m0.aide)+'</div><button class="b2" data-a="paadd">Ajouter cette IA</button></div>';
+b+='<div class="set-sub">Vérifier les IA</div><button class="b2" data-a="tt" id="tt">Tester les IA</button><div id="tres">'+testHtml()+'</div><div class="set-note">Envoie simplement « 1 » à un modèle de chaque fournisseur pour vérifier qu\'il répond (coût minimal). Une panne d\'un seul modèle n\'écarte pas son fournisseur.</div>';
+h+=acc('ia','robot','Connexions IA','Puter, ta propre clé, vérification',b);
 // 6. Journal
-b='<div class="set-note" id="jcount">…</div><div class="set-note">Tout ce qui se passe dans l\'app est enregistré sur ton appareil (y compris tes messages). Les clés sont masquées.</div><div class="j-row" data-a="vj"><span>👁️</span><b>Voir le journal</b><span>›</span></div><textarea id="rep" readonly placeholder="Le journal apparaît ici" style="display:none"></textarea><button class="b2" data-a="jdl">📥 Télécharger le journal complet</button><button class="b2" data-a="jcp">📋 Copier les 300 dernières lignes</button><button class="b2" data-a="jclr">🗑️ Vider le journal</button>';
-h+=acc('jrn','📋','Journal technique','Enregistrement local, export',b);
+b='<div class="set-note" id="jcount">…</div><div class="set-note">Tout ce qui se passe dans l\'app est enregistré sur ton appareil (y compris tes messages). Les clés sont masquées.</div><div class="j-row" data-a="vj"><span>'+ic('oeil',16)+'</span><b>Voir le journal</b><span>›</span></div><textarea id="rep" readonly placeholder="Le journal apparaît ici" style="display:none"></textarea><button class="b2" data-a="jdl">Télécharger le journal complet</button><button class="b2" data-a="jcp">Copier les 300 dernières lignes</button><button class="b2" data-a="jclr">Vider le journal</button>';
+h+=acc('jrn','liste','Journal technique','Pour signaler un problème',b);
 h+='<div class="legal-bas">NEXUS AI v'+V+'<br>Built with Llama'+(mail?'<br><a href="mailto:'+esc(mail)+'">'+esc(mail)+'</a>':'')+'</div>';
 $('#v-set').innerHTML=h;JN.count().then(n=>{const e=$('#jcount');if(e)e.textContent=n+' entrées enregistrées'});
 }
 $('#v-set').addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.acc)st.acc[d.dataset.acc]=d.open},true);
 const modelesDe=m=>m.cat&&CATALOGUES[m.cat]?['*',...CATALOGUES[m.cat].map(x=>x[0])]:[];
-async function tests(){const b=$('#tt');b.disabled=true;b.textContent='⏳ Test…';await pret;const t00=Date.now();JN.log('test_ias',{debut:true});const A=nx.annuaire;
-  // un modèle (le moins cher) par fournisseur : on teste le fournisseur, pas chaque modèle
-  const par={};for(const e of entrees().filter(e=>e.actif!==false&&!(e.fonctionnalites||[]).includes('vision'))){const f=A.fournisseurDe(e),c=e.meta?.cout??5;if(!par[f]||c<(par[f].meta?.cout??5))par[f]=e}
-  const taches=Object.entries(par).map(([f,e])=>[f,e]);
-  const un=async([f,e])=>{const nom=nomFourn(f),t0=Date.now(),ac2=new AbortController();
-    try{const r=await Promise.race([e.transport({fonctionnalite:e.fonctionnalites[0],messages:[{role:'user',content:'1'}],signal:ac2.signal,test:true}),new Promise((_,ko)=>setTimeout(()=>{ac2.abort();ko(new Error('délai dépassé'))},15000))]);const ok=!!(r&&String(r.texte||'').trim());
-      if(ok){A.leverPanneFournisseur(f);e.panneJusqua=0;e.enPanne=false}
-      return{nom,ok,d:ok?((Date.now()-t0)/1000).toFixed(1)+' s':'réponse vide'}}
-    catch(x){const pause=A.fournisseurEnPause(f);return{nom,ok:false,d:String(x&&x.status?'erreur '+x.status:x&&x.message||x).slice(0,60)+(pause?' · fournisseur en pause':'')}}};
+async function tests(){const b=$('#tt');b.disabled=true;b.textContent='Test en cours…';await pret;const t00=Date.now();JN.log('test_ias',{debut:true});const A=nx.annuaire;
+  // Par fournisseur : on essaie ses modèles du moins cher au plus cher (4 au plus) jusqu'à ce que l'un réponde.
+  // Un modèle qui échoue est signalé au routage (écarté 24 h s'il est introuvable) : la conversation ne tombera plus dessus.
+  const par={};for(const e of entrees().filter(e=>e.actif!==false&&!e.horsCatalogue&&!(e.fonctionnalites||[]).includes('vision'))){const f=A.fournisseurDe(e);(par[f]??=[]).push(e)}
+  const taches=Object.entries(par).map(([f,l])=>[f,l.sort((a,b)=>(a.meta?.cout??5)-(b.meta?.cout??5)).filter(e=>!A.modeleEnPause(e)).slice(0,4)]).filter(([,l])=>l.length);
+  const essai=async e=>{const ac2=new AbortController();return Promise.race([e.transport({fonctionnalite:e.fonctionnalites[0],messages:[{role:'user',content:'1'}],signal:ac2.signal,test:true}),new Promise((_,ko)=>setTimeout(()=>{ac2.abort();ko(Object.assign(new Error('délai dépassé'),{status:408,kind:'timeout'}))},15000))])};
+  const un=async([f,l])=>{const nom=nomFourn(f);let ecartes=0,der='';
+    for(const e of l){const t0=Date.now();try{const r=await essai(e);if(r&&String(r.texte||'').trim()){A.leverPanneFournisseur(f);e.panneJusqua=0;return{nom,ok:true,d:((Date.now()-t0)/1000).toFixed(1)+' s'+(ecartes?' · '+ecartes+' modèle(s) indisponible(s) écarté(s)':'')}}der='réponse vide';A.signalerEchec(e,Object.assign(new Error('Réponse vide'),{kind:'empty'}))}
+      catch(x){der=String(x&&x.message||x);ecartes++;A.signalerEchec(e,x);if(A.fournisseurEnPause(f))break}}
+    const conseil=/data policy|no endpoints/i.test(der)?' · OpenRouter : sur openrouter.ai → Settings → Privacy, autorise les modèles gratuits, sinon Nexus utilise les autres IA':/401|403|auth/i.test(der)?' · clé refusée':'';
+    return{nom,ok:false,d:der.replace(/^.*?(\d{3})\s*:?\s*/,'erreur $1 : ').slice(0,90)+conseil}};
   st.tests=await Promise.all(taches.map(un));
   if(!puterOK)st.tests.push({nom:'Puter',ok:null,d:'non connecté'});
   st.tests.push({nom:'Relais Nexus (Worker)',ok:cfV>=2,d:cfV>=2?'v'+cfV+(cfV>=3?' · Groq '+(cfCaps.groq?'✓':'—')+' · OpenRouter '+(cfCaps.openrouter?'✓':'—')+' · Web '+(cfCaps.web?'✓':'—')+' · Journal '+(cfCaps.journal?'✓':'—'):' (à mettre à jour)'):'indisponible'});
@@ -460,6 +561,7 @@ $('#v-set').addEventListener('change',e=>{const t=e.target;
   if(t.dataset.paOn!==undefined){const p=st.perso[+t.dataset.paOn];if(p){p.actif=t.checked;S.s('perso',st.perso);JN.log('perso_bascule',{nom:p.nom,actif:t.checked});location.reload()}}});
 $('#v-set').addEventListener('click',async e=>{const el=e.target.closest('[data-a]');const a=el?el.dataset.a:null;if(!a)return;
   if(a==='theme'){S.s('theme',el.dataset.k);appliquerApparence();rset();return}
+  if(a==='taille'){S.s('taille',+el.dataset.k);appliquerApparence();rset();return}
   if(a==='modeset'){S.s('mode',el.dataset.k);appliquerApparence();rset();return}
 if(a==='pl'){if(puterOK){try{await window.puter.auth.signOut()}catch{}location.reload()}else puterConnexion()}
 else if(a==='inst'){FR.hidden=false;FR.innerHTML='<div class="frb"><h2>Installer Nexus</h2>'+installHtml()+'<button class="b2" data-a="frclose">Fermer</button></div>'}
@@ -480,26 +582,141 @@ else if(a==='jcp'){const all=await JN.all();toast(await copy(JSON.stringify(all.
 else if(a==='jclr'){if(confirm('Vider tout le journal ?')){await JN.clear();S.s('tel_t','');toast('Journal vidé');rset()}}
 else if(a==='voxt'){lire('Bonjour, je suis Nexus. Voici ma voix. Que puis-je faire pour toi ?')}
 else if(a==='memdel'){nx.memoires.splice(+el.dataset.i,1);S.s('memoires',nx.memoires);rset()}
+else if(a==='instrok'){S.s('instructions',String(($('#instr')||{}).value||'').trim().slice(0,1500));toast('Instructions enregistrées');JN.log('instructions',{n:String(S.g('instructions','')).length})}
+else if(a==='asadd'){const n=($('#as-n').value||'').trim(),c=($('#as-c').value||'').trim(),em=($('#as-e').value||'').trim()||'🧩';if(n.length<2||c.length<10)return toast('Donne un nom et des consignes à ton assistant');const l=assistantsPerso();l.push({id:'perso-'+slugp(n)+'-'+Date.now().toString(36).slice(-4),e:em.slice(0,4),nom:n.slice(0,40),d:c.slice(0,60),consignes:c.slice(0,1500)});S.s('assistants',l);toast('Assistant créé');rset()}
+else if(a==='asdel'){const l=assistantsPerso();const x=l[+el.dataset.i];if(x&&confirm('Supprimer l\'assistant « '+x.nom+' » ?')){l.splice(+el.dataset.i,1);S.s('assistants',l);rset();majModes()}}
 else if(a==='memclr'){nx.memoires=[];S.s('memoires',[]);rset()}
 else if(a==='all'&&confirm('Tout effacer ? Cette action est définitive.')){await JN.clear();await IMG.toutEffacer();Object.keys(localStorage).filter(k=>k.startsWith('nexus_')).forEach(k=>localStorage.removeItem(k));location.reload()}});
-function rhist(){const q=norm($('#q').value||''),l=[...st.convs].reverse().filter(c=>!q||norm(c.t+' '+c.m.map(m=>m.c).join(' ')).includes(q));$('#hl').innerHTML=l.length?l.map(c=>`<div class="hi" data-o="${c.id}"><div><b>${esc(c.t||'(vide)')}</b><br><small>${new Date(c.d).toLocaleString('fr-FR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})} · ${c.m.length} messages</small></div><button class="ib" data-sh="${c.id}" title="Partager" aria-label="Partager cette conversation">📤</button><button class="ib" data-del="${c.id}" title="Supprimer" aria-label="Supprimer cette conversation">🗑</button></div>`).join(''):'<div class="h">Aucune conversation.</div>';const sv=(st.saved||[]).filter(s=>!q||norm((s.t||'')+' '+(s.c||'')).includes(q));const se=$('#stock');if(se)se.innerHTML='<div class="stock-title">Stockage</div><div class="h" style="margin-top:0">'+sv.length+' élément'+(sv.length>1?'s':'')+' sauvegardé'+(sv.length>1?'s':'')+'</div>'+(sv.length?sv.slice().reverse().map(s=>`<div class="stock-card"><b>${esc(s.t||'Réponse sauvegardée')}</b><br><small>${new Date(s.d).toLocaleString('fr-FR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})} · ${'NEXUS'}</small><div class="h">${esc((s.c||'').slice(0,160))}${(s.c||'').length>160?'…':''}</div><div class="stock-actions"><button data-svcp="${s.id}">Copier</button><button data-svdel="${s.id}">Supprimer</button></div></div>`).join(''):'<div class="h">Aucun élément sauvegardé.</div>')}
+function rhist(){const q=norm($('#q').value||''),l=[...st.convs].reverse().sort((a,b)=>(b.pin?1:0)-(a.pin?1:0)).filter(c=>!q||norm(c.t+' '+c.m.map(m=>m.c).join(' ')).includes(q));$('#hl').innerHTML=l.length?l.map(c=>`<div class="hi${c.id===st.cur?' cur':''}" data-o="${c.id}"><div><b>${c.pin?'<span class="epingle" title="Épinglée">'+ic('epingle',13)+'</span> ':''}${esc(c.t||'Nouvelle conversation')}</b><br><small>${new Date(c.d).toLocaleString('fr-FR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})} · ${c.m.length} messages</small></div><span class="mplus"><button type="button" class="ib" data-a="plus" title="Actions" aria-label="Actions pour cette conversation" aria-haspopup="true" aria-expanded="false">${ic('plus',18)}</button><span class="mmenu" role="menu" hidden><button type="button" role="menuitem" data-pin="${c.id}">${ic('epingle',16)}<span>${c.pin?'Désépingler':'Épingler en haut'}</span></button><button type="button" role="menuitem" data-ren="${c.id}">${ic('crayon',16)}<span>Renommer</span></button><button type="button" role="menuitem" data-sh="${c.id}">${ic('partager',16)}<span>Partager (fichier texte)</span></button><button type="button" role="menuitem" class="danger" data-del="${c.id}">${ic('corbeille',16)}<span>Supprimer</span></button></span></span></div>`).join(''):'<div class="h">Aucune conversation.</div>';const sv=(st.saved||[]).filter(s=>!q||norm((s.t||'')+' '+(s.c||'')).includes(q));const se=$('#stock');if(se)se.innerHTML='<div class="stock-title">Stockage</div><div class="h" style="margin-top:0">'+sv.length+' élément'+(sv.length>1?'s':'')+' sauvegardé'+(sv.length>1?'s':'')+'</div>'+(sv.length?sv.slice().reverse().map(s=>`<div class="stock-card"><b>${esc(s.t||'Réponse sauvegardée')}</b><br><small>${new Date(s.d).toLocaleString('fr-FR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})} · ${'NEXUS'}</small><div class="h">${esc((s.c||'').slice(0,160))}${(s.c||'').length>160?'…':''}</div><div class="stock-actions"><button data-svcp="${s.id}">${ic('copier',14)} Copier</button><button data-svdel="${s.id}">${ic('corbeille',14)} Supprimer</button></div></div>`).join(''):'<div class="h">Aucun élément sauvegardé.</div>')}
 async function copy(t){try{await navigator.clipboard.writeText(t);return 1}catch{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();let ok=0;try{ok=document.execCommand('copy')}catch{}a.remove();return ok}}
 function view(v){const bar=document.getElementById('bar');if(bar)bar.style.display=(v==='chat'?'flex':'none');document.querySelectorAll('.v').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));if(v==='set')rset();if(v==='hist')rhist();if(v==='guide')rguide();syncAv()}
 function rguide(){const p=st.legal&&PAGES[st.legal];$('#v-guide').innerHTML='<button class="b2" data-v="set" style="margin-bottom:12px">← Retour aux paramètres</button><div class="guide">'+(p?'<h2>'+p[0]+'</h2>'+p[1]():GUIDE_HTML)+'</div>'}
 $('#thb').addEventListener('click',()=>{const dark=document.documentElement.getAttribute('data-dark')==='1';S.s('mode',dark?'light':'dark');appliquerApparence();if($('#v-set').classList.contains('on'))rset()});
+// Clavier : les éléments « bouton » qui ne sont pas des <button> réagissent à Entrée et Espace
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target&&e.target.getAttribute&&e.target.getAttribute('role')==='button'){e.preventDefault();e.target.click()}});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;const v=b.dataset.v;const cur=document.querySelector('.v.on')?.id?.replace('v-','');if(b.classList&&b.classList.contains('head-center')){if(cur==='chat'){newChat();JN.log('nouveau_chat',{via:'logo'})}else view('chat');return}if(v===cur&&v!=='chat')view('chat');else view(v);});
-function reAv(){const w=document.querySelector('#bgav .avw');if(!w)return;w.style.animation='none';void w.offsetWidth;w.style.animation=''}
-function newChat(){pf=null;chip();st.sug=null;st.cur=null;nx.effacerConversation();save();render();view('chat');syncAv();reAv();requestAnimationFrame(syncAv);setTimeout(syncAv,120)}
-$('#sb').onclick=()=>send();$('#nw').onclick=newChat;$('#q').oninput=rhist;
+// Nouvelle conversation : l'avatar revient au centre ; une animation ponctuelle en cours (clin d'œil, tour…) est arrêtée proprement.
+function reAv(){const w=document.querySelector('#bgav .avw');if(!w)return;w.classList.remove('doWave','doWink','doSpin','doHop');const b=document.getElementById('bgav');if(b){b.style.removeProperty('opacity');b.style.removeProperty('transform')}}
+function newChat(){pf=null;chip();st.sug=null;st.cur=null;st.assistantSuivant=null;setTimeout(majModes,0);nx.effacerConversation();save();render();view('chat');syncAv();reAv();requestAnimationFrame(syncAv);setTimeout(syncAv,120)}
+$('#sb').onclick=()=>send();
+function basculerMenu(b){const mm=b.parentElement.querySelector('.mmenu'),ouvrir=mm.hidden;fermerMenus();if(!ouvrir)return;mm.hidden=false;b.setAttribute('aria-expanded','true');const r=b.getBoundingClientRect(),w=mm.offsetWidth,h=mm.offsetHeight;mm.style.left=Math.max(8,Math.min(r.right-w,innerWidth-w-8))+'px';mm.style.top=(r.top>innerHeight/2?r.top-h-6:r.bottom+6)+'px';const p=mm.querySelector('button');if(p)p.focus()}
+function fermerMenus(){for(const x of document.querySelectorAll('.mmenu:not([hidden])')){x.hidden=true;const bt=x.parentElement.querySelector('[data-a="plus"]');if(bt)bt.setAttribute('aria-expanded','false')}}
+document.addEventListener('click',e=>{if(!e.target.closest('.mplus'))fermerMenus()});$('#msgs').addEventListener('scroll',fermerMenus,{passive:true});$('#v-hist').addEventListener('scroll',fermerMenus,{passive:true});addEventListener('resize',fermerMenus);document.addEventListener('keydown',e=>{if(e.key==='Escape')fermerMenus()});
+// ---------- Mode document et conversation vocale (modules chargés à la demande) ----------
+async function ouvrirDocument(texte){fermerOutils();let D;try{D=await import('./document.js')}catch{toast('Mode document indisponible');return}
+  D.ouvrirDocument({texte,md:t=>md(t),toast,copier:copy,journal:(t,d)=>JN.log(t,d),envoyerAuChat:t=>preremplir(t),
+    transformer:async(t,consigne,o)=>{if(!navigator.onLine)throw new Error('pas de connexion');nx.instructionsPerso=String(S.g('instructions','')||'');return await nx.transformerTexte(t,consigne,o)},
+    exporter:async(fmt,t,titre)=>{toast('Création du fichier…');try{const T=await needTools(),r=await T.makeFile(fmt,t,titre),res=await T.saveBlob(r.blob,r.name);toast(res==='cancel'?'Annulé':'Fichier prêt : '+r.name)}catch(e){toast('Création impossible : '+(e&&e.message||'erreur'))}}})}
+async function ouvrirVocal(){fermerOutils();if(st.busy){toast('Attends la fin de la réponse en cours');return}if(!navigator.onLine){toast('La conversation vocale a besoin d\'une connexion');return}
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition,enreg=audioDispo()&&!!(navigator.mediaDevices&&window.MediaRecorder);
+  const navig=!!SR&&!(isStandalone()&&plat()==='ios')&&!(enreg&&S.g('vocal_relais',false));
+  if(!navig&&!enreg){toast('La conversation vocale n\'est pas disponible sur ce navigateur');return}
+  if(!('speechSynthesis' in window)){toast('La voix de l\'appareil est indisponible sur ce navigateur');return}
+  stopMic();arretVoix();let V;try{V=await import('./vocal.js')}catch{toast('Conversation vocale indisponible');return}
+  V.ouvrirVocal({navigateur:navig,toast,journal:(t,d)=>JN.log(t,d),voix:meilleureVoix,preparer:t=>phrases(pourLire(t).slice(0,3000)),
+    transcrire:async b=>{const t=await MED.transcrire(new File([b],'vocal.'+(/mp4/.test(b.type)?'m4a':'webm'),{type:b.type}),WORKER_URL);return ponctuer(t.texte||'')},
+    repondre:async t=>{const n0=cur().m.length;await send(t);const c=cur0(),m=c&&c.m[c.m.length-1];return m&&m.r==='ai'&&c.m.length>n0+1?(m.img?'Voici l\'image demandée, elle est affichée à l\'écran.':m.c):''}})}
+// ---------- Minuteurs (sur l'appareil) : alerte sonore, vibration et notification ----------
+const MINUTEURS=new Map();
+function dureeTexte(t){const n=String(t).replace(/,/g,'.');let s=0,ok=false;const re=/(\d+(?:\.\d+)?)\s*(h(?:eures?)?|min(?:utes?)?|mn|m(?![a-z])|s(?:ec(?:ondes?)?)?)(?:\s*(\d{1,2})(?!\s*[a-z]))?/g;let x;
+  while((x=re.exec(n))){ok=true;const v=+x[1],u=x[2][0];s+=u==='h'?v*3600:u==='m'?v*60:v;if(x[3])s+=u==='h'?+x[3]*60:u==='m'?+x[3]:0}
+  if(!ok&&/\b(une|un) (minute|heure)\b/.test(n)){ok=true;s=/heure/.test(n)?3600:60}if(!ok&&/\bune demi[- ]heure\b/.test(n)){ok=true;s=1800}return ok?Math.round(s):0}
+const hms=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return((h?h+' h ':'')+(m?m+' min ':'')+(x||(!h&&!m)?x+' s':'')).trim()};
+function minuteur(arg,raw){const s=dureeTexte(arg);if(!s)return/^\s*$/.test(arg)?'⏱️ Pour combien de temps ? Écris par exemple « minuteur 10 minutes ».':null;if(s>86400)return'⏱️ Un minuteur dure au plus 24 heures.';
+  const apres=String(raw).replace(/^.*?\d+(?:[.,]\d+)?\s*(?:h(?:eures?)?|min(?:utes?)?|mn|s(?:ec(?:ondes?)?)?)\b\s*(?:\d{1,2}\b)?\s*/i,''),lib=apres===String(raw)?'':apres.replace(/^(?:pour|de|d'|:|-)\s*/i,'').replace(/[.!?]+$/,'').slice(0,40);const id=Date.now()+Math.random(),fin=Date.now()+s*1000;
+  try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission().catch(()=>{})}catch{}
+  MINUTEURS.set(id,{fin,lib,t:setTimeout(()=>sonner(id),s*1000)});majMinuteurs();JN.log('minuteur',{s});
+  return'⏱️ Minuteur lancé : **'+hms(s)+'**'+(lib?' ('+lib.trim()+')':'')+' — fin à **'+new Date(fin).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',second:s<120?'2-digit':undefined})+'**. Garde Nexus ouvert : je te préviens par un son'+('vibrate' in navigator?', une vibration':'')+' et une notification.'}
+function bip(){try{const AC=window.AudioContext||window.webkitAudioContext,ac=new AC();[0,.35,.7,1.4,1.75,2.1].forEach(t=>{const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=880;o.connect(g);g.connect(ac.destination);g.gain.setValueAtTime(.0001,ac.currentTime+t);g.gain.exponentialRampToValueAtTime(.4,ac.currentTime+t+.02);g.gain.exponentialRampToValueAtTime(.0001,ac.currentTime+t+.28);o.start(ac.currentTime+t);o.stop(ac.currentTime+t+.3)});setTimeout(()=>{try{ac.close()}catch{}},3000)}catch{}}
+function sonner(id){const x=MINUTEURS.get(id);if(!x)return;MINUTEURS.delete(id);majMinuteurs();bip();try{navigator.vibrate&&navigator.vibrate([400,200,400,200,400])}catch{}
+  const msg='⏰ Minuteur terminé'+(x.lib?' : '+x.lib.trim():' !');toast(msg);try{if('Notification' in window&&Notification.permission==='granted'&&document.hidden)new Notification('Nexus',{body:msg,icon:'icon-192.png'})}catch{}}
+function majMinuteurs(){let e=$('#minuteurs');if(!MINUTEURS.size){if(e)e.remove();clearInterval(majMinuteurs.t);majMinuteurs.t=0;return}
+  if(!e){e=document.createElement('div');e.id='minuteurs';e.setAttribute('aria-live','off');document.body.appendChild(e);e.onclick=ev=>{const b=ev.target.closest('[data-min]');if(!b)return;const x=[...MINUTEURS].find(([k])=>String(k)===b.dataset.min);if(x){clearTimeout(x[1].t);MINUTEURS.delete(x[0]);majMinuteurs();toast('Minuteur annulé')}}}
+  e.innerHTML=[...MINUTEURS].map(([k,x])=>'<span>'+ic('minuteur',15)+' '+hms((x.fin-Date.now())/1000)+(x.lib?' · '+esc(x.lib.trim()):'')+'<button type="button" data-min="'+k+'" aria-label="Annuler ce minuteur">'+ic('fermer',14)+'</button></span>').join('');
+  if(!majMinuteurs.t)majMinuteurs.t=setInterval(majMinuteurs,1000)}
+// ---------- QR code (créé sur l'appareil, bibliothèque qrcode-generator, licence MIT) ----------
+let qrLib=null;
+function chargerQR(){return qrLib??=new Promise((ok,ko)=>{if(window.qrcode)return ok(window.qrcode);const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';s.crossOrigin='anonymous';s.onload=()=>window.qrcode?ok(window.qrcode):ko(new Error('QR indisponible'));s.onerror=()=>{qrLib=null;ko(new Error('connexion'))};document.head.appendChild(s)})}
+async function qrCode(texte){const Q=await chargerQR(),q=Q(0,'M');q.addData(unescape(encodeURIComponent(texte)));q.make();const n=q.getModuleCount(),px=Math.max(4,Math.floor(512/(n+8))),cv=document.createElement('canvas');cv.width=cv.height=(n+8)*px;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.fillStyle='#000';for(let r=0;r<n;r++)for(let k=0;k<n;k++)if(q.isDark(r,k))g.fillRect((k+4)*px,(r+4)*px,px,px);return cv.toDataURL('image/png')}
+// ---------- Raccourcis clavier (ordinateur) ----------
+const RACCOURCIS=[['Ctrl / ⌘ + Maj + O','Nouvelle conversation'],['Ctrl / ⌘ + K','Rechercher dans l\'historique'],['/','Écrire un message (ou taper une commande)'],['Ctrl / ⌘ + Maj + C','Copier la dernière réponse'],['Ctrl / ⌘ + Maj + D','Mode document'],['Échap','Arrêter la réponse en cours'],['Ctrl / ⌘ + /','Afficher ces raccourcis']];
+function aideRaccourcis(){FR.hidden=false;FR.innerHTML='<div class="frb"><h2>Raccourcis clavier</h2><table class="racc">'+RACCOURCIS.map(([k,t])=>'<tr><td><kbd>'+esc(k)+'</kbd></td><td>'+esc(t)+'</td></tr>').join('')+'</table><button class="b2" data-a="frclose">Fermer</button></div>'}
+document.addEventListener('keydown',e=>{const mod=e.ctrlKey||e.metaKey,k=(e.key||'').toLowerCase(),saisie=/^(input|textarea|select)$/i.test(e.target.tagName||'')||e.target.isContentEditable,couvert=!!document.querySelector('#doc,#vocal')||(FR&&!FR.hidden);
+  if(couvert&&!(mod&&k==='/'))return;
+  if(mod&&e.shiftKey&&k==='o'){e.preventDefault();view('chat');newChat();$('#in').focus()}
+  else if(mod&&!e.shiftKey&&k==='k'){e.preventDefault();view('hist');setTimeout(()=>{const q=$('#q');if(q)q.focus()},50)}
+  else if(mod&&e.shiftKey&&k==='c'){const c=cur0(),m=c&&[...c.m].reverse().find(x=>x.r==='ai');if(m){e.preventDefault();copy(m.c).then(ok=>toast(ok?'Dernière réponse copiée':'Copie impossible'))}}
+  else if(mod&&e.shiftKey&&k==='d'){e.preventDefault();ouvrirDocument('')}
+  else if(mod&&k==='/'){e.preventDefault();if(FR&&!FR.hidden&&FR.querySelector('.racc'))FR.hidden=true;else aideRaccourcis()}
+  else if(k==='escape'&&st.busy&&!document.querySelector('#menu-outils:not([hidden]),#slash:not([hidden])')){arreter()}
+  else if(e.key==='/'&&!mod&&!saisie&&document.querySelector('#v-chat.on')){e.preventDefault();const i=$('#in');i.focus();if(!i.value){i.value='/';i.dispatchEvent(new Event('input'))}}});
+// ---------- Outils (menu ✦ de la barre et commandes « / ») : réflexion, recherche approfondie, image, document, vocal, assistant, code, minuteur ----------
+st.reflexion=!!S.g('reflexion',false);st.recherche=false;st.assistantSuivant=null;
+const assistantsPerso=()=>{const l=S.g('assistants',[]);return Array.isArray(l)?l:[]};
+function assistantCourant(){const c=cur0();return assistantParId((c&&c.assistant)||(!c||!c.m.length?st.assistantSuivant:null)||'general',assistantsPerso())}
+function changerAssistant(id){const c=cur0();if(c&&c.m.length)c.assistant=id==='general'?undefined:id;else st.assistantSuivant=id==='general'?null:id;save();majModes();render();const a=assistantCourant();toast(a.id==='general'?'Assistant : Nexus':'Assistant : '+a.e+' '+a.nom);JN.log('assistant',{id:a.id.slice(0,20)})}
+function majModes(){const m=$('#modes');if(!m)return;const a=assistantCourant(),l=[];if(a.id!=='general')l.push(['as',a.e+' '+a.nom]);if(st.reflexion)l.push(['rfx','Réflexion approfondie']);if(st.recherche)l.push(['rch','Recherche approfondie']);
+  m.innerHTML=l.map(([k,t])=>'<span>'+esc(t)+'<button type="button" data-mode="'+k+'" aria-label="Retirer : '+esc(t)+'">✕</button></span>').join('');m.hidden=!l.length;$('#outils').classList.toggle('on',l.length>0);try{mesures()}catch{}}
+$('#modes').addEventListener('click',e=>{const b=e.target.closest('[data-mode]');if(!b)return;const k=b.dataset.mode;if(k==='as')changerAssistant('general');else if(k==='rfx'){st.reflexion=false;S.s('reflexion',false);majModes()}else{st.recherche=false;majModes()}});
+const OUTILS=[{k:'rfx',i:'cerveau',t:'Réflexion approfondie',s:'Plusieurs IA, puis la meilleure synthèse',etat:()=>st.reflexion},{k:'rch',i:'loupe',t:'Recherche approfondie',s:'Plusieurs recherches sur Internet, rapport sourcé',etat:()=>st.recherche},
+  {k:'img',i:'image',t:'Créer une image',s:'Décris l\'image à générer'},{k:'doc',i:'document',t:'Mode document',s:'Rédiger et retoucher un long texte'},{k:'voc',i:'casque',t:'Conversation vocale',s:'Parle, Nexus te répond à voix haute'},
+  {k:'as',i:'personne',t:'Assistant',s:()=>{const a=assistantCourant();return'Actuel : '+a.nom+' · changer'}},{k:'code',i:'code',t:'Exécuter du code',s:'Python ou JavaScript, directement sur ton appareil'},{k:'min',i:'minuteur',t:'Minuteur',s:'Compte à rebours avec alerte'}];
+function fermerOutils(){const m=$('#menu-outils');if(m&&!m.hidden){m.hidden=true;$('#outils').setAttribute('aria-expanded','false')}}
+function ouvrirOutils(){const m=$('#menu-outils');m.innerHTML=OUTILS.map(o=>'<button type="button" role="menuitem" data-outil="'+o.k+'"><span class="mi" aria-hidden="true">'+ic(o.i,20)+'</span><span class="mt2">'+esc(o.t)+'<small>'+esc(typeof o.s==='function'?o.s():o.s)+'</small></span>'+(o.etat?'<span class="etat">'+(o.etat()?'activé':'')+'</span>':'')+'</button>').join('');m.hidden=false;$('#outils').setAttribute('aria-expanded','true');const p=m.querySelector('button');if(p)p.focus()}
+function preremplir(t){const i=$('#in');i.value=t;i.dispatchEvent(new Event('input'));i.focus();try{i.setSelectionRange(t.length,t.length)}catch{}}
+function outil(k){fermerOutils();JN.log('outil',{k});
+  if(k==='rfx'){st.reflexion=!st.reflexion;S.s('reflexion',st.reflexion);toast(st.reflexion?'🧠 Réflexion approfondie activée : réponses plus solides, un peu plus lentes':'Réflexion approfondie désactivée')}
+  else if(k==='rch'){st.recherche=!st.recherche;toast(st.recherche?'🔎 Recherche approfondie pour ton prochain message':'Recherche approfondie annulée')}
+  else if(k==='img')preremplir('Génère une image de ');
+  else if(k==='doc')ouvrirDocument('');
+  else if(k==='voc')ouvrirVocal();
+  else if(k==='as')choisirAssistant();
+  else if(k==='code')preremplir('Écris et exécute un code Python qui ');
+  else if(k==='min')preremplir('Minuteur 5 minutes');
+  majModes()}
+$('#outils').onclick=e=>{e.stopPropagation();const m=$('#menu-outils');if(m.hidden)ouvrirOutils();else fermerOutils()};
+$('#menu-outils').addEventListener('click',e=>{const b=e.target.closest('[data-outil]');if(b)outil(b.dataset.outil)});
+document.addEventListener('click',e=>{if(!e.target.closest('#menu-outils,#outils'))fermerOutils()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')fermerOutils()});
+function choisirAssistant(){const a=assistantCourant(),tous=[...ASSISTANTS,...assistantsPerso()];FR.hidden=false;
+  FR.innerHTML='<div class="frb"><h2>Choisir un assistant</h2><p class="note">L\'assistant donne un rôle à Nexus pour cette conversation. Crée les tiens dans Réglages → Personnalisation.</p><div class="choix-as">'+tous.map(x=>'<button type="button" data-a="aschoix" data-id="'+esc(x.id)+'" class="'+(x.id===a.id?'on':'')+'"><span>'+esc(x.e||'🧩')+' <b>'+esc(x.nom)+'</b></span><small>'+esc(x.d||'')+'</small></button>').join('')+'</div><button class="b2" data-a="frclose">Fermer</button></div>'}
+// Commandes « / » : taper « / » au début du message affiche les raccourcis (outils et assistants)
+const COMMANDES=()=>[{c:'/image',t:'Créer une image',k:'img'},{c:'/recherche',t:'Recherche approfondie',k:'rch'},{c:'/reflexion',t:'Réflexion approfondie',k:'rfx'},{c:'/document',t:'Mode document',k:'doc'},{c:'/vocal',t:'Conversation vocale',k:'voc'},{c:'/code',t:'Exécuter du code',k:'code'},{c:'/minuteur',t:'Minuteur',k:'min'},{c:'/assistant',t:'Choisir un assistant',k:'as'},
+  ...[...ASSISTANTS.slice(1),...assistantsPerso()].map(a=>({c:'/'+String(a.id).replace(/^perso-/,''),t:(a.e||'🧩')+' '+a.nom,as:a.id}))];
+let slashSel=0;
+function majSlash(){const i=$('#in'),box=$('#slash'),v=i.value;if(!/^\/[\wàâçéèêëîïôûùüÿœ-]*$/i.test(v)){box.hidden=true;return}const q=nm(v.slice(1)),rang=x=>{const c=nm(x.c.slice(1)),t=nm(x.t);return c.startsWith(q)?0:(' '+t).includes(' '+q)?1:(c+' '+t).includes(q)?2:9},l=COMMANDES().map(x=>[rang(x),x]).filter(y=>y[0]<9).sort((a,b)=>a[0]-b[0]).map(y=>y[1]).slice(0,8);if(!l.length){box.hidden=true;return}slashSel=Math.min(slashSel,l.length-1);
+  box.innerHTML=l.map((x,n)=>'<button type="button" role="option" data-slash="'+n+'" class="'+(n===slashSel?'sel':'')+'" aria-selected="'+(n===slashSel)+'"><b>'+esc(x.c)+'</b> '+esc(x.t)+'</button>').join('');box.hidden=false;box._l=l;try{mesures()}catch{}}
+function choisirSlash(n){const box=$('#slash'),x=box._l&&box._l[n];if(!x)return;box.hidden=true;$('#in').value='';$('#in').dispatchEvent(new Event('input'));if(x.as)changerAssistant(x.as);else outil(x.k)}
+$('#in').addEventListener('input',()=>{slashSel=0;majSlash()});
+$('#in').addEventListener('keydown',e=>{const box=$('#slash');if(box.hidden)return;const n=(box._l||[]).length;if(e.key==='ArrowDown'){e.preventDefault();slashSel=(slashSel+1)%n;majSlash()}else if(e.key==='ArrowUp'){e.preventDefault();slashSel=(slashSel-1+n)%n;majSlash()}else if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();choisirSlash(slashSel)}else if(e.key==='Escape'){box.hidden=true}},true);
+$('#slash').addEventListener('click',e=>{const b=e.target.closest('[data-slash]');if(b)choisirSlash(+b.dataset.slash)});
+majModes();
+// Bouton « revenir en bas » quand on remonte dans la conversation
+{const box=$('#msgs'),bt=$('#descendre');if(bt){const maj=()=>bt.classList.toggle('vu',box.scrollHeight-box.scrollTop-box.clientHeight>240);box.addEventListener('scroll',maj,{passive:true});bt.onclick=()=>{box.scrollTo({top:box.scrollHeight,behavior:'smooth'})};new MutationObserver(maj).observe(box,{childList:true,subtree:true})}}
+// Coller une image ou un fichier, ou le glisser-déposer dans la fenêtre
+function joindreFichier(f){try{const dt=new DataTransfer();dt.items.add(f);const inp=$('#attfile');inp.files=dt.files;inp.dispatchEvent(new Event('change'))}catch{toast('Utilise le trombone pour joindre ce fichier')}}
+$('#in').addEventListener('paste',e=>{const f=[...(e.clipboardData&&e.clipboardData.files||[])][0];if(f){e.preventDefault();joindreFichier(f)}});
+addEventListener('dragover',e=>{if([...(e.dataTransfer&&e.dataTransfer.types||[])].includes('Files')){e.preventDefault();racine.classList.add('depot')}});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)racine.classList.remove('depot')});
+addEventListener('drop',e=>{racine.classList.remove('depot');const f=e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files[0];if(f){e.preventDefault();joindreFichier(f)}});$('#nw').onclick=newChat;$('#nw2').onclick=()=>{newChat();rhist()};$('#q').oninput=rhist;
 let rec=null,micOn=false,micBase='';
 const INTERRO=/^(qui|que|quoi|quand|où|ou|comment|pourquoi|combien|quel|quelle|quels|quelles|est[- ]ce|peux[- ]tu|peut[- ]on|as[- ]tu|es[- ]tu|tu peux|tu sais|sais[- ]tu|y a[- ]t[- ]il|c'est quoi)\b/i;
 function ponctuer(t){t=String(t||'').replace(/\s+/g,' ').trim();if(!t)return t;t=t[0].toUpperCase()+t.slice(1);if(/[.!?…]$/.test(t))return t;if(INTERRO.test(t))return t+' ?';return t.split(' ').length>=6?t+'.':t}
 function stopMic(){micOn=false;micBase='';if(rec){try{rec.onresult=null;rec.onend=null;rec.onerror=null;rec.abort?rec.abort():rec.stop()}catch{}rec=null}$('#mic').classList.remove('on')}
-$('#mic').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){toast('Micro non disponible dans ce navigateur');JN.log('mic',{etat:'indisponible'});return}
+// Dictée par enregistrement + transcription : fonctionne partout (iPhone en app installée compris), 2 min au plus.
+let enreg=null,enregT=0;
+async function dicteeEnreg(){
+  if(enreg){const e=enreg;enreg=null;clearTimeout(enregT);$('#mic').classList.remove('on');const d=e.duree(),blob=await e.arreter();if(d<0.7){toast('Trop court');return}
+    toast('Transcription…');try{const t=await MED.transcrire(new File([blob],'dictee.'+(/mp4/.test(blob.type)?'m4a':'webm'),{type:blob.type}),WORKER_URL);if(!t.texte){toast('Je n\'ai rien entendu');return}const inp=$('#in');inp.value=(inp.value.trim()+' '+ponctuer(t.texte)).trim();inp.dispatchEvent(new Event('input'));inp.focus();JN.log('mic',{etat:'transcrit',s:Math.round(d)})}catch(x){toast('Transcription impossible : '+String(x&&x.message||x).slice(0,60))}return}
+  try{enreg=await MED.demarrerEnregistrement();$('#mic').classList.add('on');toast('🎙️ Je t\'écoute… touche le micro pour terminer');JN.log('mic',{etat:'enregistrement'});enregT=setTimeout(()=>{if(enreg)dicteeEnreg()},120000)}
+  catch(x){enreg=null;toast(/denied|not ?allowed|permission/i.test(String(x&&(x.name||x.message)))?'Micro refusé : autorise-le dans les réglages':'Micro impossible : '+String(x&&x.message||x).slice(0,50))}}
+$('#mic').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(enreg||(!SR&&audioDispo())||(isStandalone()&&plat()==='ios'&&audioDispo())){dicteeEnreg();return}
+if(!SR){toast(plat()==='ios'?'Sur iPhone, dicte avec le micro 🎤 du clavier':'Micro non disponible dans ce navigateur : essaie Chrome ou Edge');JN.log('mic',{etat:'indisponible'});return}
 if(micOn){stopMic();JN.log('mic',{etat:'stop'});return}
 try{rec=new SR();rec.lang='fr-FR';rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;micOn=true;micBase=$('#in').value.trim();$('#mic').classList.add('on');JN.log('mic',{etat:'start'});
 rec.onresult=e=>{let interim='';for(let k=e.resultIndex;k<e.results.length;k++){const r=e.results[k];if(r.isFinal)micBase=(micBase+' '+ponctuer(r[0].transcript)).trim();else interim+=r[0].transcript}const inp=$('#in');inp.value=(micBase+(interim?' '+interim.trim():'')).trim();inp.dispatchEvent(new Event('input'))};
-rec.onerror=e=>{JN.log('mic',{etat:'erreur',err:e&&e.error});if(e&&(e.error==='not-allowed'||e.error==='service-not-allowed')){toast('Micro refusé : autorise-le dans les réglages');stopMic()}};
+rec.onerror=e=>{JN.log('mic',{etat:'erreur',err:e&&e.error});if(e&&(e.error==='not-allowed'||e.error==='service-not-allowed')){stopMic();if(e.error==='service-not-allowed'&&audioDispo()){dicteeEnreg();return}toast('Micro refusé : autorise-le dans les réglages')}};
 rec.onend=()=>{if(micOn){try{rec.start()}catch{stopMic()}}};
 rec.start()}catch(x){stopMic();toast('Micro impossible');JN.log('mic',{etat:'exception',msg:String(x&&x.message||x)})}};
 // ---- Voix : celle de l'appareil (gratuite), lue par phrases pour garder une intonation naturelle
@@ -514,42 +731,62 @@ function lire(txt){const meme=ttsI===txt;arretVoix();if(meme){ttsI=null;JN.log('
 if('speechSynthesis' in window)speechSynthesis.onvoiceschanged=()=>{if(document.querySelector('#v-set.on'))rset()};
 const IC_SEND='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4 20-7z"></path></svg>';
 const IC_STOP='<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>';
-$('#att').onclick=()=>$('#attfile').click();const TXT=/\.(txt|md|markdown|csv|tsv|json|jsonl|xml|html?|css|js|mjs|ts|tsx|jsx|py|java|c|h|cpp|cs|go|rs|php|rb|sh|sql|log|ya?ml|toml|ini|cfg|conf|env|svg|srt|vtt|tex)$/i,IMGEXT=/\.(png|jpe?g|gif|webp|heic|heif|bmp)$/i,PDOC=/\.(pdf|docx|xlsx|xls|ods)$/i;
+$('#att').onclick=()=>$('#attfile').click();const TXT=/\.(txt|md|markdown|csv|tsv|json|jsonl|xml|html?|css|js|mjs|ts|tsx|jsx|py|java|c|h|cpp|cs|go|rs|php|rb|sh|sql|log|ya?ml|toml|ini|cfg|conf|env|svg|srt|vtt|tex)$/i,IMGEXT=/\.(png|jpe?g|gif|webp|heic|heif|bmp)$/i,PDOC=/\.(pdf|docx|xlsx|xls|ods|pptx|odt|odp)$/i;
 const kb=n=>n<1024?n+' o':n<1048576?Math.round(n/1024)+' Ko':(n/1048576).toFixed(1)+' Mo';
 function updSb(){$('#sb').disabled=false}
-function chip(){const c=$('#fchip');if(!pf){c.style.display='none';{const th=$('#fth');if(th)th.style.display='none'}$('#focr').style.display='none';$('#bar').classList.remove('hf');$('#v-chat').classList.remove('hf');$('#in').placeholder='Demandez à NEXUS...'}else{c.style.display='flex';{const th=$('#fth');if(th){if(pf.kind==='image'){th.src=pf.img;th.style.display='block'}else th.style.display='none'}}$('#focr').style.display=pf.kind==='image'?'inline-block':'none';$('#bar').classList.add('hf');$('#v-chat').classList.add('hf');$('#fname').textContent=(pf.kind==='image'?'🖼️ ':'📎 ')+pf.name+' · '+kb(pf.size)+(pf.trunc?' · coupé':'');$('#in').placeholder='Posez votre question…'}updSb()}
+const invite=()=>innerWidth<400?'Message…':'Écris à NEXUS…';
+function chip(){const c=$('#fchip');if(!pf){c.style.display='none';{const th=$('#fth');if(th)th.style.display='none'}$('#focr').style.display='none';{const fe=$('#fed');if(fe)fe.style.display='none'}$('#bar').classList.remove('hf');$('#v-chat').classList.remove('hf');$('#in').placeholder=invite()}else{c.style.display='flex';{const th=$('#fth');if(th){if(pf.kind==='image'||pf.kind==='video'){th.src=pf.img;th.style.display='block'}else th.style.display='none'}}$('#focr').style.display=pf.kind==='image'?'inline-block':'none';{const fe=$('#fed');if(fe)fe.style.display=pf.kind==='image'?'inline-block':'none'}$('#bar').classList.add('hf');$('#v-chat').classList.add('hf');$('#fname').innerHTML=(pf.kind==='image'?'':ic(pf.kind==='video'?'video':pf.src==='audio'?'journalAudio':'document',15,'enligne')+' ')+esc(pf.name)+' · '+kb(pf.size)+(pf.trunc?' · coupé':'');$('#in').placeholder=innerWidth<400?'Ta question…':'Pose ta question sur ce fichier…'}updSb()}
 function shrink(f){return new Promise((ok,ko)=>{const u=URL.createObjectURL(f),im=new Image();im.onload=()=>{try{const w=im.naturalWidth,h=im.naturalHeight;if(!w||!h)throw new Error('vide');const go=(mx,q)=>{const k=Math.min(1,mx/Math.max(w,h)),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(w*k));cv.height=Math.max(1,Math.round(h*k));const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(im,0,0,cv.width,cv.height);return cv.toDataURL('image/jpeg',q)};let d=go(1024,.75);if(d.length>900000)d=go(768,.6);URL.revokeObjectURL(u);ok(d)}catch(e){URL.revokeObjectURL(u);ko(e)}};im.onerror=()=>{URL.revokeObjectURL(u);ko(new Error('image illisible'))};im.src=u})}
 $('#attfile').onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;try{
 if(f.type.startsWith('image/')||IMGEXT.test(f.name)){const d=await shrink(f);pf={name:f.name,size:f.size,kind:'image',img:d,file:f}}
-else if(PDOC.test(f.name)||/pdf|officedocument/.test(f.type)){toast('Lecture du document…');const T=await needTools();const r=await T.readDoc(f,p=>toast(p));if(!r.text||r.text.length<3)throw new Error('aucun texte');pf={name:f.name,size:f.size,kind:'text',text:r.text.slice(0,20000),trunc:!!r.trunc||r.text.length>20000,src:r.src}}
-else if(f.type.startsWith('text/')||TXT.test(f.name)||['application/json','application/xml'].includes(f.type)){const raw=await f.slice(0,200000).text();if(raw.includes('\u0000'))throw new Error('binaire');pf={name:f.name,size:f.size,kind:'text',text:raw.slice(0,20000),trunc:f.size>200000||raw.length>20000}}
+else if(PDOC.test(f.name)||/pdf|officedocument|opendocument/.test(f.type)){toast('Lecture du document…');const T=await needTools();const r=await T.readDoc(f,p=>toast(p));if(!r.text||r.text.length<3)throw new Error('aucun texte');pf={name:f.name,size:f.size,kind:'text',text:r.text.slice(0,150000),trunc:!!r.trunc||r.text.length>150000,src:r.src}}
+else if(f.type.startsWith('text/')||TXT.test(f.name)||['application/json','application/xml'].includes(f.type)){const raw=await f.slice(0,200000).text();if(raw.includes('\u0000'))throw new Error('binaire');pf={name:f.name,size:f.size,kind:'text',text:raw.slice(0,150000),trunc:f.size>200000||raw.length>150000}}
+else if(f.type.startsWith('video/')||/\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i.test(f.name)){
+  toast('Préparation de la vidéo (sur ton appareil)…');const mo=await MED.mosaiqueVideo(f);let tr='';
+  if(audioDispo()&&navigator.onLine){try{const t=await MED.transcrire(f,WORKER_URL,{onProgress:p=>toast(p)});tr=t.texte}catch(x){JN.log('video_son',{msg:String(x&&x.message||x).slice(0,80)})}}
+  pf={name:f.name,size:f.size,kind:'video',img:mo.image,text:tr,duree:mo.duree}}
+else if(f.type.startsWith('audio/')||/\.(mp3|m4a|wav|ogg|oga|opus|aac|flac|weba|amr)$/i.test(f.name)){
+  if(!audioDispo())throw new Error('transcription indisponible pour le moment');if(!navigator.onLine)throw new Error('pas de connexion');
+  toast('Transcription de l\'audio…');const t=await MED.transcrire(f,WORKER_URL,{onProgress:p=>toast(p)});if(!t.texte)throw new Error('aucune parole détectée');
+  const d=t.duree?' ('+Math.floor(t.duree/60)+' min '+String(Math.round(t.duree%60)).padStart(2,'0')+' s)':'';
+  pf={name:f.name,size:f.size,kind:'text',src:'audio',text:'Transcription de « '+f.name+' »'+d+' :\n'+t.texte,trunc:!!t.tronque};JN.log('audio_transcrit',{s:Math.round(t.duree||0)})}
 else{toast('Format non pris en charge');return}
+if(DATAEXT.test(f.name)&&f.size<=25e6&&pf.kind==='text')pf.donnee=await f.arrayBuffer();
 st.card=null;chip();render();$('#in').focus();toast(pf.trunc?'Fichier coupé':'Fichier prêt')}catch(x){L('file_error',{name:f.name,msg:String(x&&x.message||x).slice(0,120)});toast('Impossible de lire : '+String(x&&x.message||x).slice(0,60))}finally{e.target.value=''}};
 $('#fx').onclick=()=>{pf=null;st.card=null;chip();render()};
 $('#focr').onclick=()=>runOcr();
+{const fe=$('#fed');if(fe)fe.onclick=()=>{if(!pf||pf.kind!=='image')return;MED.ouvrirEditeur(pf.img,{onValider:url=>{pf.img=url;pf.file=null;pf.size=Math.round(url.length*.75);chip();toast('Photo retouchée');JN.log('photo_editee',{})}})}}
 $('#in').addEventListener('input',updSb);
 $('#in').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,120)+'px'});
-$('#in').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();send()}});
+$('#in').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();if(!st.busy)send()}});
 async function regenImage(q){if(st.busy)return;const c=cur();const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Génération…';updSb();render();try{await genImage(c,q,tok)}finally{if(tok===st.req){st.busy=0;st.msg='';updSb();render()}}}
-$('#msgs').onclick=async e=>{const cpy=e.target.closest('[data-cpy]');if(cpy){const cd=cpy.closest('.code'),code=cd&&cd.querySelector('code');if(code){const ok=await copy(code.innerText);cpy.textContent=ok?'Copié ✓':'Échec';setTimeout(()=>{cpy.textContent='Copier'},1600)}return}const lbi=e.target.closest('img[data-lb]');if(lbi){openLb(lbi.dataset.lb);return}const pc=e.target.closest('[data-a="pcn"]');if(pc){puterConnexion();return}const ip=e.target.closest('[data-a="instpill"]');if(ip){FR.hidden=false;FR.innerHTML='<div class="frb"><h2>Installer Nexus</h2>'+installHtml()+'<button class="b2" data-a="frclose">Fermer</button><button class="b2" data-a="instoff">Ne plus me le proposer</button></div>';return}const sg=e.target.closest('.sug');if(sg){send(sg.dataset.q);return}
+$('#msgs').onclick=async e=>{const rn=e.target.closest('[data-run]');if(rn){const cd=rn.closest('.code');if(cd&&!st.busy)executerBloc(cur0(),+cd.dataset.i,+cd.dataset.b);return}const ip2=e.target.closest('[data-a="interp"]');if(ip2){if(st.busy)return;const cc=cur0(),m=cc&&cc.m[+ip2.dataset.i],r=m&&m.exe&&m.exe[+ip2.dataset.b];if(!r)return;send(r.ok?'Voici le résultat de l\'exécution du code. Interprète-le clairement (chiffres clés, tendances, conclusion) :\n```\n'+(r.sortie||'(pas de sortie texte)').slice(0,3000)+'\n```'+(r.imgs&&r.imgs.length?'\n('+r.imgs.length+' graphique(s) produit(s).)':''):'Le code a échoué avec cette erreur. Corrige-le et redonne le code complet :\n```\n'+String(r.erreur).slice(0,2000)+'\n```');return}const cpy=e.target.closest('[data-cpy]');if(cpy){const cd=cpy.closest('.code'),code=cd&&cd.querySelector('code');if(code){const ok=await copy(code.innerText);cpy.innerHTML=ok?ic('ok',13)+'<span>Copié</span>':'<span>Échec</span>';setTimeout(()=>{cpy.innerHTML=ic('copier',13)+'<span>Copier</span>'},1600)}return}const lbi=e.target.closest('img[data-lb]');if(lbi){openLb(lbi.dataset.lb);return}const pc=e.target.closest('[data-a="pcn"]');if(pc){puterConnexion();return}const am=e.target.closest('[data-a="asmenu"]');if(am){choisirAssistant();return}const ip=e.target.closest('[data-a="instpill"]');if(ip){FR.hidden=false;FR.innerHTML='<div class="frb"><h2>Installer Nexus</h2>'+installHtml()+'<button class="b2" data-a="frclose">Fermer</button><button class="b2" data-a="instoff">Ne plus me le proposer</button></div>';return}const sg=e.target.closest('.carte');if(sg){if(sg.dataset.q)send(sg.dataset.q);else if(/Fichiers/.test(sg.textContent))$('#attfile').click();else $('#mic').click();return}
 const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
+if(a==='plus'){basculerMenu(b);return}
+fermerMenus();
 if(a==='cardok'){await cardOk();return}if(a==='cardalt'){if(st.card){st.card.open=!st.card.open;render()}return}if(a==='cardpick'){cardPick(b.dataset.id);return}if(a==='cardno'){st.card=null;render();return}
 const c=cur0(),m=c&&c.m[b.dataset.i];if(!m)return;
 if(a==='tts')lire(m.c);else if(a==='gd'){m.good=!m.good;if(m.good)m.bad=false;L('feedback',{bon:m.good,via:m.via||m.p,qtxt:(c.m[b.dataset.i-1]||{}).c?.slice(0,200),atxt:m.c.slice(0,300)});save();render()}else if(a==='re'){await reask(+b.dataset.i)}else if(a==='cp')toast(await copy(m.c)?'Copié':'Copie impossible');
-else if(a==='sv'){const ex=(st.saved||[]).find(s=>s.c===m.c&&s.conv===c.id);if(ex){toast('Déjà sauvegardé');return}st.saved=[...(st.saved||[]),{id:Date.now(),d:Date.now(),t:(c.t||m.c.slice(0,40)),c:m.c,p:m.p,conv:c.id}];S.s('saved',st.saved);toast('Sauvegardé')}
+else if(a==='sv'){const ex=(st.saved||[]).find(s=>s.c===m.c&&s.conv===c.id);if(ex){toast('Déjà dans « Sauvegardés » (historique)');return}st.saved=[...(st.saved||[]),{id:Date.now(),d:Date.now(),t:(c.t||m.c.slice(0,40)),c:m.c,p:m.p,conv:c.id}];S.s('saved',st.saved);toast('Sauvegardé : retrouve-le dans l\'historique')}
 else if(a==='dl')showDl(+b.dataset.i);
+else if(a==='doc')ouvrirDocument(m.c);
 else if(a==='imgsave'){const T=await needTools();toast('Enregistrement…');await T.saveRemoteImage(m.img,'nexus-image.jpg')}
 else if(a==='imgnew'){if(m.prompt&&!st.busy)await regenImage(m.prompt)}
 else if(a==='edit'){if(st.busy)return;const i=+b.dataset.i,apres=c.m.length-i-1;if(apres>1&&!confirm('Modifier ce message efface les '+apres+' messages qui suivent. Continuer ?'))return;IMG.supprimer(idsImages({m:c.m.slice(i)}));c.m.splice(i);nx.chargerConversation(paires(c));save();render();const inp=$('#in');inp.value=m.c;inp.dispatchEvent(new Event('input'));inp.focus();try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch{}JN.log('message_modifie',{})}
 else{m.bad=!m.bad;if(m.bad)m.good=false;L('feedback',{bad:m.bad,p:m.p,via:m.via,qtxt:(c.m[b.dataset.i-1]||{}).c?.slice(0,200),atxt:m.c.slice(0,300)});save();render()}};
 g('dlmenu').addEventListener('click',async e=>{const b=e.target.closest('button');if(e.target.id==='dlmenu'||(b&&!b.dataset.fmt)){g('dlmenu').style.display='none';return}if(b&&b.dataset.fmt){g('dlmenu').style.display='none';await exportMsg(b.dataset.fmt)}});
-$('#hl').onclick=e=>{const sh=e.target.closest('[data-sh]');if(sh){partager(st.convs.find(c=>c.id==sh.dataset.sh));return}const d=e.target.closest('[data-del]');if(d){const gone=st.convs.find(c=>c.id==d.dataset.del);if(gone)IMG.supprimer(idsImages(gone));st.convs=st.convs.filter(c=>c.id!=d.dataset.del);if(st.cur==d.dataset.del)st.cur=null;save();rhist();return}const o=e.target.closest('[data-o]');if(o){pf=null;chip();st.cur=+o.dataset.o;nx.chargerConversation(paires(cur0()));save();render();view('chat');rehydrater(cur0())}};
+$('#hl').onclick=e=>{const pl=e.target.closest('[data-a="plus"]');if(pl){e.stopPropagation();basculerMenu(pl);return}fermerMenus();if(LARGE.matches)setTimeout(rhist,0);const pn=e.target.closest('[data-pin]');if(pn){const c=st.convs.find(x=>x.id==pn.dataset.pin);if(c){c.pin=!c.pin||undefined;save();rhist();toast(c.pin?'📌 Conversation épinglée':'Conversation désépinglée')}return}const rn=e.target.closest('[data-ren]');if(rn){const c=st.convs.find(x=>x.id==rn.dataset.ren);if(c){const t=prompt('Nouveau nom de la conversation :',c.t||'');if(t!==null&&t.trim()){c.t=t.trim().slice(0,80);save();rhist()}}return}const sh=e.target.closest('[data-sh]');if(sh){partager(st.convs.find(c=>c.id==sh.dataset.sh));return}const d=e.target.closest('[data-del]');if(d){if(!confirm('Supprimer cette conversation ? Elle sera effacée de cet appareil.'))return;const gone=st.convs.find(c=>c.id==d.dataset.del);if(gone)IMG.supprimer(idsImages(gone));st.convs=st.convs.filter(c=>c.id!=d.dataset.del);if(st.cur==d.dataset.del)st.cur=null;save();rhist();return}const o=e.target.closest('[data-o]');if(o){pf=null;chip();st.cur=+o.dataset.o;nx.chargerConversation(paires(cur0()));setTimeout(majModes,0);save();render();view('chat');rehydrater(cur0())}};
 $('#stock').onclick=async e=>{const del=e.target.closest('[data-svdel]');if(del){st.saved=(st.saved||[]).filter(s=>s.id!=del.dataset.svdel);S.s('saved',st.saved);rhist();toast('Supprimé');return}const cp=e.target.closest('[data-svcp]');if(cp){const s=(st.saved||[]).find(x=>x.id==cp.dataset.svcp);if(s)toast(await copy(s.c)?'Copié':'Copie impossible')}};
 addEventListener('online',upd);addEventListener('offline',upd);
 if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(e=>L('sw_error',{msg:e.message})));
 // ---------- Mise en page : on mesure l'en-tête et la barre de saisie réels (toutes tailles d'écran, clavier, pièce jointe) ----------
 const racine=document.documentElement;
+// #app ne doit jamais défiler (le décor dépasse un peu) : certains navigateurs le font défiler en donnant le focus à un élément
+{const ap=$('#app');if(ap)ap.addEventListener('scroll',()=>{if(ap.scrollLeft||ap.scrollTop){ap.scrollLeft=0;ap.scrollTop=0}},{passive:true})}
 function mesures(){const bar=document.getElementById('bar'),hd=document.querySelector('header');if(bar&&bar.offsetHeight)racine.style.setProperty('--barh',Math.ceil(document.getElementById('app').getBoundingClientRect().bottom-bar.getBoundingClientRect().top)+'px');if(hd)racine.style.setProperty('--headh',Math.ceil(hd.getBoundingClientRect().bottom)+'px')}
+// Clavier de l'iPhone : la fenêtre visible rétrécit sans que la page le fasse ; on remonte l'app au-dessus du clavier.
+function clavier(){const vv=window.visualViewport;if(!vv)return;const kb=Math.max(0,Math.round(innerHeight-vv.height-vv.offsetTop)),ouvert=kb>120;racine.classList.toggle('kb',ouvert);racine.style.setProperty('--kb',(ouvert?kb:0)+'px');mesures()}
+try{visualViewport.addEventListener('resize',clavier);visualViewport.addEventListener('scroll',clavier)}catch{}
 try{const ro=new ResizeObserver(mesures);ro.observe(document.getElementById('bar'));ro.observe(document.querySelector('header'))}catch{}
 mesures();addEventListener('resize',mesures);addEventListener('orientationchange',()=>setTimeout(mesures,250));addEventListener('pageshow',mesures);
 function viewportDiag(tag){try{const sa=document.getElementById('sa'),r=x=>Math.round(x),ap=document.querySelector('#app').getBoundingClientRect(),bar=document.querySelector('#bar').getBoundingClientRect(),vv=window.visualViewport;JN.log('ecran',{tag,innerH:innerHeight,vvH:vv&&r(vv.height),appH:r(ap.height),safeBottom:sa?r(sa.getBoundingClientRect().height):null,standalone:isStandalone(),navStandalone:navigator.standalone})}catch{}}
@@ -564,11 +801,12 @@ if(FR)FR.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
  else if(k==='frleg'){const p=PAGES[b.dataset.p];FR.innerHTML='<div class="frb"><button class="b2" data-a="frback">← Retour</button><h2>'+p[0]+'</h2>'+p[1]()+'</div>'}
  else if(k==='frback')frEtape()
  else if(k==='frclose')FR.hidden=true
+ else if(k==='aschoix'){FR.hidden=true;changerAssistant(b.dataset.id)}
  else if(k==='instnow'){try{promptInstall.prompt();const r=await promptInstall.userChoice;JN.log('install_choix',{etat:r&&r.outcome});promptInstall=null;FR.hidden=true}catch{}}
  else if(k==='instoff'){S.s('inst_off',true);frEtape()}});
 // L'écran d'accueil (information + consentement) s'affiche immédiatement, sans attendre la connexion aux IA.
 frEtape();pret.then(()=>{pbadge();setTimeout(envoyerRapport,6000)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)envoyerRapport()});
-nx.chargerConversation(paires(cur0()));render();rehydrater(cur0());upd();view('chat');viewportDiag('start');setTimeout(()=>viewportDiag('1s'),1000);addEventListener('resize',()=>viewportDiag('resize'));addEventListener('pageshow',()=>view('chat'));setTimeout(upd,1500);setInterval(()=>{upd();pbadge()},60000);
+nx.chargerConversation(paires(cur0()));$('#in').placeholder=invite();render();rehydrater(cur0());upd();view('chat');viewportDiag('start');setTimeout(()=>viewportDiag('1s'),1000);addEventListener('resize',()=>viewportDiag('resize'));addEventListener('pageshow',()=>view('chat'));setTimeout(upd,1500);setInterval(()=>{upd();pbadge()},60000);
 JN.instrumenter({version:V,standalone:isStandalone()});
 L('start',{v:V});
