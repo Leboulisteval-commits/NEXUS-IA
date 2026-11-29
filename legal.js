@@ -27,11 +27,14 @@ export const PAGES = {
 
 <h3>2. Ce qui part vers des services tiers pour te répondre</h3>
 <p>Pour répondre, Nexus envoie ta demande (et, si tu en joins, une version <b>condensée</b> de ta pièce jointe ou de ton image) à un ou plusieurs services d'IA, choisis automatiquement selon la demande. Base légale : exécution du service que tu demandes. Selon le cas :</p>
-<ul><li><b>Cloudflare</b> (Workers AI et relais de l'éditeur), qui peut transmettre la demande à <b>Groq</b> ou <b>OpenRouter</b> (et aux modèles qu'ils hébergent). Le relais ne conserve pas le contenu de tes demandes ;</li>
+<ul><li><b>Cloudflare</b> (Workers AI et relais de l'éditeur), qui peut transmettre la demande à <b>Groq</b> ou <b>OpenRouter</b> (et aux modèles qu'ils hébergent). Le relais ne conserve pas le contenu de tes demandes ; il compte seulement, de façon globale et anonyme, le nombre de demandes réussies ou échouées de chaque modèle et leur temps de réponse. Cloudflare indique ne pas utiliser ces contenus pour entraîner des modèles d'IA. Certains modèles <b>gratuits</b> accessibles via OpenRouter sont servis par des hébergeurs dont la politique permet d'utiliser les demandes pour améliorer leurs modèles : c'est une raison de plus de ne jamais envoyer de données personnelles ou sensibles ;</li>
 <li><b>Puter</b>, avec <b>ton propre compte</b> Puter (tes échanges relèvent alors de la politique de Puter). Le script de Puter est chargé au démarrage de l'application, ce qui lui permet de voir ton adresse IP même sans connexion ;</li>
 <li><b>tes IA personnelles</b>, si tu en ajoutes : le fournisseur choisi par toi reçoit ta demande avec ta clé ;</li>
 <li><b>Wikipédia (Wikimedia)</b>, <b>DuckDuckGo</b> et un moteur de recherche web (via le relais) : les mots de ta question peuvent leur être envoyés pour une recherche ;</li>
-<li><b>cdnjs (Cloudflare)</b> et <b>jsDelivr</b> : chargement de bibliothèques de lecture de fichiers (PDF, Word, Excel, images) lorsque tu joins un fichier.</li></ul>
+<li><b>Open-Meteo</b> : le nom de la ville, quand tu demandes la météo ;</li>
+<li><b>Frankfurter</b> (taux de la Banque centrale européenne) : les deux devises, quand tu demandes une conversion de devises ;</li>
+<li><b>cdnjs (Cloudflare)</b> et <b>jsDelivr</b> : chargement de bibliothèques de lecture de fichiers (PDF, Word, Excel, images) lorsque tu joins un fichier, et de coloration du code lorsqu'une réponse contient du code ; pour lire le texte d'une image, les données de langue de Tesseract sont aussi téléchargées depuis son serveur public (projectnaptha.com). Le contenu de tes fichiers n'est pas envoyé à ces services : il est lu sur ton appareil.</li></ul>
+<p><b>Protection contre les abus :</b> le relais refuse les rafales de demandes anormales (plus de 120 par minute depuis une même connexion), sans rien enregistrer. En cas d'abus avéré, l'éditeur peut activer un comptage des demandes par jour et par connexion : ton adresse IP n'est alors <b>jamais conservée en clair</b>, seule une empreinte qui change chaque jour est gardée, puis effacée au bout de 48 heures. Base légale : intérêt légitime de l'éditeur à assurer la sécurité et la disponibilité du service.</p>
 <p>Ces services peuvent être situés hors de l'Union européenne, notamment aux États-Unis, avec les garanties prévues par le RGPD (clauses contractuelles types, cadre de protection des données UE–États-Unis, selon les fournisseurs). <b>N'envoie jamais de données sensibles</b> (santé, mots de passe, numéros de carte, pièces d'identité, informations sur des tiers sans leur accord).</p>
 
 <h3>3. Mesure d'audience anonyme</h3>
@@ -61,6 +64,7 @@ export const PAGES = {
 <p>Le service est réservé aux personnes de 15 ans et plus.</p>
 <h3>Usage</h3>
 <p>Tu t'engages à ne pas utiliser le service pour des contenus illégaux, haineux, harcelants, ou portant atteinte aux droits d'autrui, ni pour tenter de contourner ses protections ou d'épuiser ses ressources partagées. Tu restes responsable des contenus que tu envoies et de l'usage que tu fais des réponses, y compris des images générées.</p>
+<p><b>Politiques d'utilisation des modèles d'IA.</b> Les réponses sont produites par des modèles tiers dont les licences imposent des règles d'usage. En utilisant NEXUS AI, tu t'engages aussi à respecter ces règles, qui font partie des présentes conditions, notamment : la <a href="https://www.llama.com/llama3_3/use-policy/" target="_blank" rel="noopener">politique d'utilisation acceptable de Llama</a> (Meta) et la <a href="https://ai.google.dev/gemma/prohibited_use_policy" target="_blank" rel="noopener">politique d'utilisation interdite de Gemma</a> (Google). Le service peut refuser ou interrompre une demande contraire à ces règles.</p>
 <h3>Disponibilité et limites</h3>
 <p>Le service s'appuie sur des offres gratuites de tiers : il peut être limité, interrompu ou modifié à tout moment, sans préavis. Des plafonds quotidiens peuvent s'appliquer. L'éditeur ne peut être tenu responsable des dommages résultant de l'usage du service, dans les limites permises par la loi.</p>
 <h3>Données personnelles</h3>
@@ -74,11 +78,15 @@ export const PAGES = {
 <ul><li><b>Puter.js</b> (puter.com) : comptes et accès à des IA ;</li>
 <li><b>Cloudflare Workers AI</b> et <b>Cloudflare Workers</b> : modèles d'IA et relais ;</li>
 <li><b>Groq</b> et <b>OpenRouter</b> : accès à des modèles d'IA ;</li>
-<li><b>Wikipédia</b> (CC BY-SA) et <b>Wiktionnaire</b> : extraits cités avec leur source ;</li>
+<li><b>Wikipédia</b> (CC BY-SA) : extraits cités avec leur source ;</li>
+<li><b>Open-Meteo</b> (données sous licence CC BY 4.0) : météo ;</li>
+<li><b>Frankfurter</b> : taux de change de référence de la Banque centrale européenne ;</li>
 <li><b>DuckDuckGo</b> : réponses instantanées ;</li>
 <li><b>Tesseract.js</b> (Apache-2.0) : lecture du texte des images ;</li>
 <li><b>PDF.js</b> (Apache-2.0), <b>Mammoth</b> (BSD-2), <b>SheetJS</b> (Apache-2.0), <b>JSZip</b> (MIT/GPLv3), <b>jsPDF</b> (MIT) : lecture et création de fichiers ;</li>
-<li>Les modèles d'IA appartiennent à leurs auteurs respectifs (Meta, Google, OpenAI, Mistral, Qwen, Z.ai, DeepSeek, etc.) et sont soumis à leurs licences.</li></ul>
+<li><b>highlight.js</b> (BSD-3-Clause) : coloration du code ;</li>
+<li>Les modèles d'IA appartiennent à leurs auteurs respectifs et sont soumis à leurs licences : <b>Llama 3.1 et Llama 3.3</b> (Llama Community License, Meta) ; <b>Gemma</b> (conditions d'utilisation de Gemma, Google) ; <b>gpt-oss</b> (OpenAI), <b>Qwen</b> (Alibaba), <b>Mistral Small</b> (Mistral AI), <b>Granite</b> (IBM), <b>Moondream</b>, <b>FLUX.1 [schnell]</b> et <b>FLUX.2 [klein] 4B</b> (Black Forest Labs) : licence Apache 2.0 ; <b>GLM</b> (Z.ai) : licence MIT ; modèles gratuits proposés via OpenRouter : licences de leurs auteurs respectifs.</li></ul>
+<p><b>Built with Llama.</b> NEXUS AI utilise des modèles Llama de Meta. Llama 3.3 est sous licence Llama 3.3 Community License, Copyright © Meta Platforms, Inc. Tous droits réservés (<a href="https://developer.meta.com/ai/llama3_3/license/" target="_blank" rel="noopener">texte de la licence</a>). Les modèles Gemma sont fournis selon les <a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener">conditions d'utilisation de Gemma</a>.</p>
 <p>Les marques citées appartiennent à leurs propriétaires. Contact : ${CT()}.</p>`],
 };
 
