@@ -42,16 +42,16 @@ export async function readDoc(f, onProgress = () => {}) {
     const pdfjs = await loadLib('pdfjs');
     pdfjs.GlobalWorkerOptions.workerSrc = LIBS.pdfjs.worker;
     const doc = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
-    const n = Math.min(doc.numPages, 40);
+    const n = Math.min(doc.numPages, 100);
     let out = '';
     for (let i = 1; i <= n; i++) {
       onProgress('Lecture de la page ' + i + '/' + n + '…');
       const pg = await doc.getPage(i);
       const tc = await pg.getTextContent();
       out += tc.items.map(x => x.str).join(' ') + '\n\n';
-      if (out.length > 60000) break;
+      if (out.length > 150000) break;
     }
-    let trunc = doc.numPages > n || out.length > 60000;
+    let trunc = doc.numPages > n || out.length > 150000;
     if (out.replace(/\s/g, '').length < 40) {
       // PDF scanné : le texte est une image, on le lit par OCR (3 premières pages)
       onProgress('PDF scanné : lecture du texte (OCR)…');
@@ -77,6 +77,28 @@ export async function readDoc(f, onProgress = () => {}) {
     const mm = await loadLib('mammoth');
     const r = await mm.extractRawText({ arrayBuffer: buf });
     return { text: (r.value || '').trim(), trunc: false, src: 'docx' };
+  }
+  // PowerPoint (.pptx) et OpenDocument (.odt, .odp) : ce sont des archives ZIP de XML, lues sur l'appareil avec JSZip.
+  if (['pptx', 'odt', 'odp'].includes(ext)) {
+    onProgress(ext === 'pptx' ? 'Lecture de la présentation…' : 'Lecture du document…');
+    const JSZip = await loadLib('jszip');
+    const zip = await JSZip.loadAsync(buf);
+    const texteXml = (xml, balise) => { const d = new DOMParser().parseFromString(xml, 'application/xml'); return [...d.getElementsByTagName(balise)].map((p) => p.textContent.trim()).filter(Boolean).join('\n'); };
+    if (ext === 'pptx') {
+      const diapos = Object.keys(zip.files).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f)).sort((a, b) => +a.match(/\d+/)[0] - +b.match(/\d+/)[0]);
+      let out = '';
+      for (const [i, f] of diapos.entries()) {
+        const d = new DOMParser().parseFromString(await zip.file(f).async('string'), 'application/xml');
+        const paras = [...d.getElementsByTagName('a:p')].map((p) => [...p.getElementsByTagName('a:t')].map((x) => x.textContent).join('').trim()).filter(Boolean);
+        const notes = zip.file(f.replace('slides/slide', 'notesSlides/notesSlide'));
+        const n = notes ? [...new DOMParser().parseFromString(await notes.async('string'), 'application/xml').getElementsByTagName('a:t')].map((x) => x.textContent.trim()).filter((x) => x && !/^\d+$/.test(x)).join(' ') : '';
+        out += '## Diapositive ' + (i + 1) + '\n' + paras.join('\n') + (n ? '\nNotes : ' + n : '') + '\n\n';
+      }
+      return { text: out.trim(), trunc: false, src: 'pptx', pages: diapos.length };
+    }
+    const contenu = zip.file('content.xml');
+    if (!contenu) throw new Error('document illisible');
+    return { text: texteXml(await contenu.async('string'), 'text:p'), trunc: false, src: ext };
   }
   if (['xlsx', 'xls', 'ods'].includes(ext)) {
     onProgress('Lecture du tableur…');
@@ -108,10 +130,26 @@ const EN = /\b(the|and|of|to|is|are|with|for|that|this|from|you|your|have|will|n
 const FR = /\b(le|la|les|des|et|est|une|un|pour|que|dans|avec|pas|sur|vous|nous|qui|sont)\b/gi;
 
 export function analyzeDoc(pf) {
+  if (pf.kind === 'video') {
+    return { type: 'video', label: 'une vidéo' + (pf.duree ? ' de ' + Math.max(1, Math.round(pf.duree / 60)) + ' min' : ''), best: 0, actions: [
+      { id: 'resume', label: 'Résumer la vidéo', prompt: 'Résume cette vidéo : ce qu\'on y voit et ce qui s\'y dit, en quelques points clés.' },
+      { id: 'decrire', label: 'Décrire ce qu\'on voit', prompt: 'Décris précisément ce qu\'on voit dans cette vidéo, scène par scène.' },
+      ...(pf.text ? [{ id: 'transcription', label: 'Afficher la transcription (déjà faite)', local: true }] : [])
+    ] };
+  }
+  if (pf.src === 'audio') {
+    return { type: 'audio', label: 'un enregistrement audio transcrit', best: 0, actions: [
+      { id: 'resume', label: 'Résumer', prompt: 'Résume cet enregistrement en points clés.' },
+      { id: 'actions', label: 'Décisions et tâches à retenir', prompt: 'Liste les décisions prises, les tâches à faire (avec qui et quand si c\'est dit) et les points importants de cet enregistrement.' },
+      { id: 'transcription', label: 'Afficher la transcription', local: true },
+      { id: 'proof', label: 'Remettre au propre (ponctuation, paragraphes)', prompt: 'Remets cette transcription au propre : ponctuation, paragraphes, sans changer le sens ni rien ajouter.' }
+    ] };
+  }
   if (pf.kind === 'image') {
     return { type: 'image', label: 'une image', best: 0, actions: [
       { id: 'describe', label: "Décrire l'image", prompt: "Décris précisément cette image, puis indique ce qu'elle montre d'important.", intent: 'general' },
       { id: 'ocr', label: "Lire le texte de l'image (sur le téléphone, gratuit)", local: true },
+      { id: 'retouche', label: "Transformer l'image avec l'IA (décris le changement)", local: true },
       { id: 'explain', label: "Expliquer ce que montre l'image", prompt: "Explique ce que montre cette image et son contexte probable.", intent: 'general' }
     ] };
   }
