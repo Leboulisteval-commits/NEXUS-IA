@@ -1,7 +1,7 @@
 import { NexusCorpsV12, NexusRate, ajouterMemoire, CATALOGUES } from "./nexus-corps.mjs";
 import * as JN from "./journal.js";
 import { GUIDE_HTML } from "./guide.js";
-import { VERSION, WORKER_URL, SITE_URL, LIMITES_JOUR, MODELES_PERSO } from "./config.js";
+import { VERSION, WORKER_URL, MODELES_PERSO } from "./config.js";
 import { PAGES, ORDRE, ACCUEIL, LEGAL } from "./legal.js";
 import { compresser, texteLisible, normaliserReponse } from "./compression.js";
 import * as IMG from "./stockage.js";
@@ -19,15 +19,45 @@ addEventListener('error',e=>L('js_error',{msg:e.message,at:(e.filename||'').spli
 addEventListener('unhandledrejection',e=>{const msg=String(e.reason&&e.reason.message||e.reason).slice(0,200);L('js_rejection',{msg});if(/popErrorScope|device.*lost/i.test(msg))JN.log('webgpu_perdu',{msg:msg.slice(0,100)})});
 const U={km:['l',1000],m:['l',1],cm:['l',.01],mm:['l',.001],mi:['l',1609.344],miles:['l',1609.344],ft:['l',.3048],pieds:['l',.3048],kg:['m',1],g:['m',.001],lb:['m',.45359237],livres:['m',.45359237],l:['v',1],ml:['v',.001],gal:['v',3.785411784],c:['t'],celsius:['t'],f:['t'],fahrenheit:['t'],kmh:['s',1],mph:['s',1.609344]};
 const CITY={paris:'Europe/Paris',londres:'Europe/London',berlin:'Europe/Berlin',madrid:'Europe/Madrid',rome:'Europe/Rome',moscou:'Europe/Moscow',istanbul:'Europe/Istanbul',casablanca:'Africa/Casablanca',alger:'Africa/Algiers',tunis:'Africa/Tunis',dakar:'Africa/Dakar',abidjan:'Africa/Abidjan',lagos:'Africa/Lagos',"le caire":'Africa/Cairo',dubai:'Asia/Dubai',tokyo:'Asia/Tokyo',pekin:'Asia/Shanghai',shanghai:'Asia/Shanghai',seoul:'Asia/Seoul',bangkok:'Asia/Bangkok',delhi:'Asia/Kolkata',sydney:'Australia/Sydney',"new york":'America/New_York',montreal:'America/Toronto',chicago:'America/Chicago',"los angeles":'America/Los_Angeles',"sao paulo":'America/Sao_Paulo',"mexico":'America/Mexico_City'};
-const CUR=x=>/^euro/.test(x)?'EUR':/^dollar/.test(x)?'USD':x.toUpperCase();
-const wc=c=>c===0?'ciel dégagé':c<4?'nuageux':c<50?'brouillard':c<60?'bruine':c<70?'pluie':c<80?'neige':c<85?'averses':c<95?'averses de neige':'orage';
+const wc=c=>c==null?'conditions inconnues':c===0?'ciel dégagé':c===1?'plutôt dégagé':c===2?'partiellement nuageux':c===3?'couvert':c<50?'brouillard':c<60?'bruine':c<70?'pluie':c<80?'neige':c<85?'averses':c<95?'averses de neige':'orage';
 const fd=d=>d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
-const J=async u=>{const r=await fetch(u);if(!r.ok)throw new Error(r.status);return r.json()};
+const J=async(u,ms=6000)=>{const a=new AbortController(),t=setTimeout(()=>a.abort(),ms);try{const r=await fetch(u,{signal:a.signal});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}finally{clearTimeout(t)}};
+// Devises (taux de la Banque centrale européenne via Frankfurter, gratuit, sans clé)
+const DEV={euro:'EUR',euros:'EUR',eur:'EUR','€':'EUR',dollar:'USD',dollars:'USD',usd:'USD','$':'USD',gbp:'GBP','£':'GBP',yen:'JPY',yens:'JPY',jpy:'JPY',chf:'CHF',cad:'CAD',aud:'AUD',cny:'CNY',yuan:'CNY',yuans:'CNY',inr:'INR',roupie:'INR',roupies:'INR',brl:'BRL',real:'BRL',reais:'BRL',mxn:'MXN',sek:'SEK',nok:'NOK',dkk:'DKK',pln:'PLN',zloty:'PLN',zlotys:'PLN',czk:'CZK',huf:'HUF',forint:'HUF',forints:'HUF',ron:'RON',try:'TRY',krw:'KRW',won:'KRW',wons:'KRW',zar:'ZAR',rand:'ZAR',sgd:'SGD',hkd:'HKD',nzd:'NZD',ils:'ILS',shekel:'ILS',shekels:'ILS',thb:'THB',baht:'THB',idr:'IDR',php:'PHP',myr:'MYR',isk:'ISK'};
+const devise=s=>{s=String(s||'').trim().replace(/^(?:l |le |la |les |des |en )/,'');if(/^livres? sterling$/.test(s))return'GBP';if(/^francs? suisses?$/.test(s))return'CHF';if(/^dollars? canadiens?$/.test(s))return'CAD';if(/^dollars? australiens?$/.test(s))return'AUD';return DEV[s]||null};
+const nbFr=x=>x.toLocaleString('fr-FR',{maximumFractionDigits:2});
+async function meteo(ville,demain=false){
+  if(!navigator.onLine)return'🌤️ Pas de connexion : je ne peux pas consulter la météo pour le moment.';
+  try{const g=await J('https://geocoding-api.open-meteo.com/v1/search?count=1&language=fr&format=json&name='+encodeURIComponent(ville));const p=g&&g.results&&g.results[0];if(!p)return'🌤️ Je ne trouve pas la ville « '+ville+' ». Vérifie l\'orthographe.';
+    const d=await J('https://api.open-meteo.com/v1/forecast?latitude='+p.latitude+'&longitude='+p.longitude+'&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m&daily=weather_code,temperature_2m_min,temperature_2m_max,precipitation_probability_max&forecast_days=2&timezone=auto');const c=d&&d.current,dy=d&&d.daily;if(!c)throw new Error('vide');
+    const lieu=p.name+(p.admin1&&p.admin1!==p.name?', '+p.admin1:'')+(p.country?' ('+p.country+')':'');
+    const jour=(i,nom)=>dy&&dy.temperature_2m_min&&dy.temperature_2m_min[i]!=null?nom+' : '+(i?wc(dy.weather_code[i])+', ':'')+'de '+Math.round(dy.temperature_2m_min[i])+' à '+Math.round(dy.temperature_2m_max[i])+' °C'+(dy.precipitation_probability_max&&dy.precipitation_probability_max[i]!=null?', risque de pluie '+dy.precipitation_probability_max[i]+' %':'')+'.':'';
+    let t='🌤️ **Météo à '+lieu+'** : '+wc(c.weather_code)+', **'+Math.round(c.temperature_2m)+' °C** (ressenti '+Math.round(c.apparent_temperature)+' °C), vent '+Math.round(c.wind_speed_10m)+' km/h, humidité '+Math.round(c.relative_humidity_2m)+' %.';
+    const a=jour(0,'Aujourd\'hui'),b=jour(1,'**Demain**');if(a)t+='\n'+a;if(demain&&b)t+='\n'+b;
+    return t+'\n\n_Source : Open-Meteo._'}
+  catch(e){JN.log('meteo_erreur',{msg:String(e&&e.message||e).slice(0,80)});return'🌤️ Je n\'arrive pas à obtenir la météo pour le moment. Réessaie dans quelques instants.'}}
+async function change(x,de,vers){
+  if(!navigator.onLine)return'💱 Pas de connexion : je ne peux pas consulter les taux de change pour le moment.';
+  if(de===vers)return'💱 **'+nbFr(x)+' '+de+' = '+nbFr(x)+' '+vers+'**';
+  try{const d=await J('https://api.frankfurter.app/latest?from='+de+'&to='+vers);const r=d&&d.rates&&d.rates[vers];if(typeof r!=='number')throw new Error('taux absent');
+    return'💱 **'+nbFr(x)+' '+de+' = '+nbFr(x*r)+' '+vers+'**\n_Taux de la Banque centrale européenne du '+new Date(d.date+'T12:00:00').toLocaleDateString('fr-FR')+' (Frankfurter). Les banques appliquent souvent un taux un peu moins favorable._'}
+  catch(e){JN.log('change_erreur',{msg:String(e&&e.message||e).slice(0,80)});return'💱 Je n\'arrive pas à obtenir ce taux de change pour le moment (devise non prise en charge ou service indisponible).'}}
+function joursAvant(nom,mois,jour){const now=new Date(),a=new Date(now.getFullYear(),now.getMonth(),now.getDate());let c=new Date(now.getFullYear(),mois,jour);if(c<a)c=new Date(now.getFullYear()+1,mois,jour);const k=Math.round((c-a)/864e5);return k===0?'🎉 C\'est aujourd\'hui, '+nom+' !':'⏳ Il reste **'+k+' jour'+(k>1?'s':'')+'** avant '+nom+' ('+fd(c)+').'}
 async function local(raw){const n=norm(raw),now=new Date();let m;
-if(m=n.match(/^(bonjour|salut|hello|coucou|bonsoir|hey|cc)( nexus)?\s*[!.?]*$/))return(now.getHours()<18?'Bonjour':'Bonsoir')+' ! Je suis NEXUS 👋 Posez-moi une question ou tapez **aide**.';
+if(m=n.match(/^(bonjour|salut|hello|coucou|bonsoir|hey|cc)( nexus)?\s*[!.?]*$/))return(now.getHours()<18?'Bonjour':'Bonsoir')+' ! Je suis NEXUS 👋 Pose-moi une question ou écris **aide**.';
 if(/^(merci|merci beaucoup|thanks)( nexus)?\s*[!.]*$/.test(n))return'Avec plaisir ! 😊';
 if(/^(qui es[- ]tu|tu es qui|presente[- ]toi)\??$/.test(n))return'Je suis **NEXUS**, un assistant qui répond seul aux demandes simples et choisit une IA gratuite quand c\'est nécessaire.';
-if(/^(aide|help|commandes|que (sais|peux)[- ]tu faire)\??$/.test(n))return'**En local (0 crédit)** : calculs, pourcentages, conversions (`10 km en mi`), devises, dates, heure, météo, Wikipédia, dés, pile ou face, mot de passe, `compte mots : texte`.\n**Forcer une IA** : `/groq`, `/gemini`, `/local` + votre question.';
+if(/^(aide|help|commandes|que (sais|peux)[- ]tu faire)\s*\??$/.test(n))return'**Ce que je fais seul (gratuit)** : calculs et pourcentages (`15 % de 240`), conversions (`10 km en miles`, `25 °C en °F`), devises (`100 euros en dollars`), météo (`météo Paris`), heure (`quelle heure est-il à Tokyo ?`), dates (`dans 3 semaines`, `combien de jours avant Noël ?`), dés, pile ou face, mot de passe, `compte mots : ton texte`.\n**Avec une IA** : questions, explications, rédaction, code, traduction, résumés, analyse de fichiers et de photos (📎), création d\'images (`génère une image d\'un chat sur une plage`), lecture d\'une page web (colle son adresse).\nÉcris « que sais-tu de moi » pour voir ce que je retiens.';
+if(m=n.match(/^(?:(?:quelle est |donne(?:[- ]moi)? |c est quoi )?la meteo|meteo|quel temps (?:fait[- ]il|il fait|va[- ]t[- ]il faire|fera[- ]t[- ]il)|il fait quel temps)((?: (?:a|au|aux|en|pour|sur|de|dans|du|des|d))? .*)?\s*[?!.]*$/)){
+  const TEMPS=/\b(?:aujourd hui|maintenant|actuellement|en ce moment|ce matin|cet apres[- ]midi|ce soir|demain)\b/g;const dem=/\bdemain\b/.test(m[1]||'');
+  let v=String(m[1]||'').replace(TEMPS,' ').replace(/[?!.]/g,' ').replace(/\s+/g,' ').trim().replace(/^(?:a|au|aux|en|pour|sur|de|dans|du|des|d)\s+/,'').trim();
+  if(!v){const k=(nx.memoires||[]).find(x=>/habite|vis /i.test(x.texte||''));const mv=k&&String(k.texte).match(/(?:habite|vis)\s+(?:à|a|au|en|aux|dans)\s+([^.,;!?]+)/i);if(mv)v=mv[1].trim()}
+  if(!v)return'🌤️ Pour quelle ville ? Écris par exemple « météo Lyon ».';
+  if(v.split(' ').length<=4&&!/\b(?:semaine|mois|annee|week[- ]end|pour|cuisson|jours?)\b/.test(v))return await meteo(v,dem)}
+if(m=n.match(/^(?:convertis(?:[- ]moi)?|convertir|combien (?:font|fait|vaut|valent))?\s*(\d+(?:[.,]\d+)?)\s*(euros?|eur|€|dollars?(?: canadiens?| australiens?)?|usd|\$|livres? sterling|gbp|£|yens?|jpy|francs? suisses?|chf|[a-z]{3}|yuans?|roupies?|wons?|forints?|zlotys?|shekels?|baht|rand|reais|real)\s+(?:en|to|vers|=)\s+(?:l |le |la |les |des )?(euros?|eur|€|dollars?(?: canadiens?| australiens?)?|usd|\$|livres? sterling|gbp|£|yens?|jpy|francs? suisses?|chf|[a-z]{3}|yuans?|roupies?|wons?|forints?|zlotys?|shekels?|baht|rand|reais|real)\s*\??$/)){const de=devise(m[2]),vers=devise(m[3]);if(de&&vers)return await change(num(m[1]),de,vers)}
+if(m=raw.trim().match(/^compte(?:r)? (?:les )?mots\s*:?\s*([\s\S]+)$/i)){const t=m[1].trim(),mots=(t.match(/[^\s]+/g)||[]).length;return'📝 **'+mots+' mot'+(mots>1?'s':'')+'**, '+t.length+' caractères ('+t.replace(/\s/g,'').length+' sans les espaces).'}
+if(/^combien (?:de jours |de temps )?(?:reste[- ]t[- ]il |il reste |jusqu )?(?:avant|a|jusqu a) noel\s*\??$/.test(n)||/^(?:dans )?combien de jours (?:avant |jusqu a )?noel\s*\??$/.test(n))return joursAvant('Noël',11,25);
+if(/^combien (?:de jours |de temps )?(?:reste[- ]t[- ]il |il reste )?(?:avant|jusqu a) (?:le )?(?:nouvel an|jour de l an|1er janvier)\s*\??$/.test(n))return joursAvant('le Nouvel An',0,1);
 if(/^(quelle heure est[- ]il|il est quelle heure)\??$/.test(n))return'Il est **'+now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+'** ('+fd(now)+').';
 if(m=n.match(/^(?:quelle heure est[- ]il|il est quelle heure) (?:a|au|en) (.+?)\??$/)){const z=CITY[m[1].trim()];if(z)return'À **'+m[1].trim()+'** il est **'+now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',timeZone:z})+'**.'}
 if(/^(quel jour (sommes|est)[- ]nous|on est quel jour|quelle est la date( d aujourd hui)?|date d aujourd hui|quelle date sommes[- ]nous)\??$/.test(n))return'Nous sommes le **'+fd(now)+'**.';
@@ -36,10 +66,15 @@ if(/^(pile ou face|lance une piece)\??$/.test(n))return'🪙 **'+(Math.random()<
 if(m=n.match(/^(?:lance|jette|roule) (?:un )?des? ?(?:a )?(\d+)? ?(?:faces)?\??$/)){const f=Math.max(2,+m[1]||6);return'🎲 Dé à '+f+' faces : **'+(1+Math.floor(Math.random()*f))+'**'}
 if(m=n.match(/^(?:genere|cree|creer|donne)(?:[- ]moi)? un (?:mot de passe|mdp)(?: de (\d+) caracteres)?\??$/)){const L2=Math.min(64,Math.max(8,+m[1]||16)),cs='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%&*';let p='';for(const v of crypto.getRandomValues(new Uint32Array(L2)))p+=cs[v%cs.length];return'🔐 Mot de passe :\n\n`'+p+'`'}
 if(m=n.match(/^(\d+(?:[.,]\d+)?)\s*%\s*de\s*(\d+(?:[.,]\d+)?)\??$/))return'**'+m[1]+' % de '+m[2]+' = '+fx(num(m[1])*num(m[2])/100)+'**';
-if(/^[\d\s+\-*/().,^%x×÷]+$/.test(n)&&/\d/.test(n)&&/[+\-*/^x×÷]/.test(n)&&!/^\d{4}-\d{2}-\d{2}$/.test(n)){const e=n.replace(/,/g,'.').replace(/[x×]/g,'*').replace(/÷/g,'/').replace(/\^/g,'**').replace(/%/g,'/100');if(/^[\d\s+\-*/().]+$/.test(e))try{const v=Function('"use strict";return('+e+')')();if(typeof v==='number'&&isFinite(v))return'**'+raw.trim()+' = '+fx(v)+'**'}catch{}}
-if(m=n.replace(/km\/h/g,'kmh').match(/^(-?\d+(?:[.,]\d+)?)\s*([a-z]+)\s+(?:en|to|vers)\s+([a-z]+)\??$/)){const A=U[m[2]],B=U[m[3]],x=num(m[1]);if(A&&B&&A[0]===B[0]){let r;if(A[0]==='t'){const f=/^f/.test(m[2]),g=/^f/.test(m[3]);r=f===g?x:f?(x-32)*5/9:x*9/5+32}else r=x*A[1]/B[1];return'📏 **'+x+' '+m[2]+' = '+fx(r)+' '+m[3]+'**'}}
+if(/^[\d\s+\-*/().,^%x×÷]+$/.test(n)&&/\d/.test(n)&&/[+\-*/^x×÷]/.test(n)&&!/^\d{4}-\d{2}-\d{2}$/.test(n)&&!/^\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{2,4}$/.test(n.trim())&&!/^0\d[\d\s.-]{6,}$/.test(n.trim())){const e=n.replace(/,/g,'.').replace(/[x×]/g,'*').replace(/÷/g,'/').replace(/\^/g,'**').replace(/%/g,'/100');if(/^[\d\s+\-*/().]+$/.test(e))try{const v=Function('"use strict";return('+e+')')();if(typeof v==='number'&&isFinite(v))return'**'+raw.trim()+' = '+fx(v)+'**'}catch{}}
+if(m=n.replace(/km\/h/g,'kmh').replace(/^(?:convertis(?:[- ]moi)?|convertir|combien (?:font|fait))\s+/,'').replace(/\s*°\s*/g,' ').replace(/\bdegres?\s+/g,'').replace(/\s+/g,' ').trim().match(/^(-?\d+(?:[.,]\d+)?)\s*([a-z]+)\s+(?:en|to|vers)\s+([a-z]+)\s*\??$/)){const A=U[m[2]],B=U[m[3]],x=num(m[1]);if(A&&B&&A[0]===B[0]){let r;if(A[0]==='t'){const f=/^f/.test(m[2]),g=/^f/.test(m[3]);r=f===g?x:f?(x-32)*5/9:x*9/5+32}else r=x*A[1]/B[1];const lu=u=>A[0]==='t'?(/^f/.test(u)?'°F':'°C'):u;return(A[0]==='t'?'🌡️ **':'📏 **')+String(x).replace('.',',')+' '+lu(m[2])+' = '+String(fx(r)).replace('.',',')+' '+lu(m[3])+'**'}}
 return null}
-function wait(m){st.msg=m;const e=document.getElementById('typ');if(e)e.textContent=m}
+function wait(m){st.msg=m;if(st.flux)return;const e=document.getElementById('typ');if(e)e.textContent=m}
+// ---------- Affichage en direct (streaming) : seule la bulle en cours est redessinée, au rythme de l'écran ----------
+let fluxRaf=0;
+const presDuBas=el=>el.scrollHeight-el.scrollTop-el.clientHeight<160;
+function fluxPeindre(){fluxRaf=0;const e=document.getElementById('typ');if(!e||!st.flux)return;const box=$('#msgs'),colle=presDuBas(box);e.classList.add('flux');e.innerHTML=md(st.flux)+'<span class="caret" aria-hidden="true"></span>';if(colle)box.scrollTop=box.scrollHeight}
+const fluxRecevoir=tok=>t=>{if(!vivant(tok))return;st.flux=t;if(!fluxRaf)fluxRaf=requestAnimationFrame(fluxPeindre)};
 const SUG=[{i:'👋',t:'Bonjour !'},{i:'🌤️',t:'Météo à Paris',q:'Météo Paris'},{i:'💱',t:'100 euros en dollars'},{i:'📅',t:'Dans 3 semaines'},{i:'🕐',t:'Quelle heure est-il à Tokyo ?'},{i:'🎲',t:'Lance un dé'},{i:'🔐',t:'Génère-moi un mot de passe'},{i:'📖',t:'Qui est Marie Curie ?'},{i:'🧮',t:'15 % de 240'},{i:'📏',t:'10 km en miles'},{i:'🧠',t:'Explique-moi ce qu\'est une étoile simplement'},{i:'⚡',t:'Écris-moi une fonction JavaScript'},{i:'✍️',t:'Raconte-moi une histoire drôle'},{i:'🌍',t:'Traduis « bonjour » en anglais'},{i:'🍳',t:'Une idée de dîner rapide ?'}];
 function pick3(){const a=[...SUG];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,3)}
 const SUG2=[{i:'🎨',t:'Génère-moi une image de coucher de soleil'},{i:'🌡️',t:'Convertis 25 °C en °F'},{i:'⏳',t:'Combien de jours avant Noël ?'},{i:'🐍',t:'Écris un script Python pour trier une liste'},{i:'💡',t:'Donne-moi une idée de cadeau'},{i:'🧘',t:'Un exercice de respiration de 2 minutes'},{i:'🗺️',t:'Idées de week-end en France'},{i:'🔤',t:'Corrige : je suis aller au marché'},{i:'📝',t:'Aide-moi à écrire un message poli'},{i:'🎵',t:'Une idée de playlist pour travailler'}];SUG.push(...SUG2);
@@ -56,11 +91,15 @@ let TL=null;
 const TP=import('./nexus-tools.js').then(m=>{TL=m;return m}).catch(e=>{L('tools_error',{msg:String(e&&e.message||e).slice(0,160)});return null});
 const needTools=async()=>{const m=TL||await TP;if(!m)throw new Error('Module outils indisponible');return m};
 const g=id=>document.getElementById(id);
-const IMGQ=0;
-async function runOcr(){if(!pf||pf.kind!=='image')return;st.card=null;st.busy=1;st.msg='Lecture du texte de l\'image (sur le téléphone, gratuit)…';updSb();render();let again=false;try{const T=await needTools();const txt=await T.ocrImage(pf.file||pf.img,p=>wait('Lecture du texte… '+p));if(!txt||txt.length<3){toast('Aucun texte détecté dans l\'image');return}pf={name:pf.name+' (texte lu)',size:txt.length,kind:'text',text:txt.slice(0,20000),trunc:txt.length>20000,src:'ocr'};chip();again=true}catch(e){L('ocr_error',{msg:String(e&&e.message||e).slice(0,120)});toast('Lecture impossible : '+(e&&e.message||'erreur'))}finally{st.busy=0;st.msg='';updSb();render()}if(again)await proposeCard()}
+// Chaque demande a un numéro : « Stop » rend la main tout de suite et la réponse d'une demande arrêtée est ignorée.
+const vivant=tok=>tok===st.req&&!st.stop;
+function arreter(){st.stop=1;st.req=(st.req||0)+1;st.busy=0;st.msg='';const partiel=st.flux;st.flux='';const b=$('#sb');if(b)b.innerHTML=IC_SEND;updSb();const c=cur0();if(c&&c.m.length&&c.m[c.m.length-1].r==='user')say(c,partiel?{p:'nexus',c:partiel+'\n\n_⏹️ Réponse arrêtée._'}:{p:'local',err:1,c:'⏹️ Réponse arrêtée.'});else render();JN.log('arret_demande',{})}
+async function runOcr(){if(!pf||pf.kind!=='image'||st.busy)return;st.card=null;const tok=st.req=(st.req||0)+1;st.stop=0;st.busy=1;st.msg='Lecture du texte de l\'image (sur le téléphone, gratuit)…';updSb();render();let again=false;try{const T=await needTools();const txt=await T.ocrImage(pf.file||pf.img,p=>wait('Lecture du texte… '+p));if(!txt||txt.length<3){toast('Aucun texte détecté dans l\'image');return}pf={name:pf.name+' (texte lu)',size:txt.length,kind:'text',text:txt.slice(0,20000),trunc:txt.length>20000,src:'ocr'};chip();again=true}catch(e){L('ocr_error',{msg:String(e&&e.message||e).slice(0,120)});toast('Lecture impossible : '+(e&&e.message||'erreur'))}finally{if(tok===st.req){st.busy=0;st.msg='';updSb();render()}}if(again&&vivant(tok))await proposeCard()}
 async function showDl(i){const c=cur0(),m=c&&c.m[i];if(!m)return;let T;try{T=await needTools()}catch(e){toast(e.message);return}st.dlm=m;g('dlbox').innerHTML='<div class="set-title" style="margin-bottom:8px">Télécharger la réponse</div>'+T.exportFormats(m.c).map(f=>'<button class="b2" data-fmt="'+f.fmt+'">'+esc(f.label)+'</button>').join('')+'<button class="b2" data-fmt="">Fermer</button>';g('dlmenu').style.display='flex'}
 async function exportMsg(fmt){toast('Création du fichier…');try{const T=await needTools(),r=await T.makeFile(fmt,st.dlm.c,(cur0()&&cur0().t)||'nexus'),res=await T.saveBlob(r.blob,r.name);toast(res==='cancel'?'Annulé':'Fichier prêt : '+r.name)}catch(e){L('export_error',{msg:String(e&&e.message||e).slice(0,120)});toast('Création impossible : '+(e&&e.message||'erreur'))}}
 const cur0=()=>st.convs.find(c=>c.id===st.cur);
+// Paires question / réponse d'une conversation (pour rendre à Nexus le contexte d'une conversation rouverte)
+function paires(c){const out=[];if(!c)return out;for(let i=0;i<c.m.length;i++){const m=c.m[i];if(m.r!=='user')continue;const a=c.m[i+1];if(a&&a.r==='ai'&&!a.err&&!a.img)out.push({q:m.c,a:a.c})}return out}
 const idsImages=c=>(c.m||[]).flatMap(m=>[m.imgId,m.file&&m.file.fullId]).filter(Boolean);
 const persistable=c=>({...c,m:c.m.map(m=>{let o=m;if(o.img&&(o.imgId||!/^https?:/.test(o.img))){o={...o,img:null};if(!o.imgId)o={...o,c:o.c+' (image non conservée)'}}if(o.file&&o.file.full)o={...o,file:{...o.file,full:undefined}};return o})});
 function save(){if(st.convs.length>50){IMG.supprimer(st.convs.slice(0,-50).flatMap(idsImages));st.convs=st.convs.slice(-50)}
@@ -70,21 +109,31 @@ function save(){if(st.convs.length>50){IMG.supprimer(st.convs.slice(0,-50).flatM
 // Rend leurs images aux messages d'une conversation (elles vivent dans IndexedDB, pas dans la conversation).
 async function rehydrater(c){if(!c)return;let change=false;for(const m of c.m){if(m.imgId&&!m.img){const u=await IMG.lire(m.imgId);if(u){m.img=u;change=true}}if(m.file&&m.file.fullId&&!m.file.full){const u=await IMG.lire(m.file.fullId);if(u){m.file.full=u;change=true}}}if(change&&cur0()===c)render()}
 function cur(){let c=cur0();if(!c){c={id:Date.now(),t:'',d:Date.now(),m:[]};st.convs.push(c);st.cur=c.id}return c}
-function md(t){const sp=[],k=h=>{sp.push(h);return'\u0001'+(sp.length-1)+'\u0001'};let h=String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-h=h.replace(/```\w*\n?([\s\S]*?)```/g,(m,c)=>k('<pre><code>'+c.replace(/\n$/,'')+'</code></pre>')).replace(/`([^`\n]+)`/g,(m,c)=>k('<code>'+c+'</code>'));
+function md(t){const sp=[],k=h=>{sp.push(h);return'\u0001'+(sp.length-1)+'\u0001'};let src=String(t);if(((src.match(/```/g)||[]).length)%2)src+='\n```';// bloc de code encore ouvert (réponse en cours) : on le ferme pour l'affichage
+let h=src.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+h=h.replace(/```([\w#+.-]*)[^\n]*\n?([\s\S]*?)```/g,(m,lg,c)=>k('<div class="code"><div class="code-h"><span>'+(lg||'code')+'</span><button type="button" class="cpy" data-cpy="1">Copier</button></div><pre><code'+(lg?' class="language-'+lg.toLowerCase().replace(/[^a-z0-9#+-]/g,'')+'"':'')+'>'+c.replace(/\n$/,'')+'</code></pre></div>')).replace(/`([^`\n]+)`/g,(m,c)=>k('<code>'+c+'</code>'));
 const inl=x=>x.replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<i>$2</i>').replace(/(^|[\s(])_([^_\n]+)_(?=[\s.,;:!?)]|$)/g,'$1<i>$2</i>').replace(/\[([^\]]+)\]\((https?:[^)"\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
 const ls=h.split('\n'),o=[],isR=x=>/^\s*\|.*\|\s*$/.test(x);
 for(let i=0;i<ls.length;){if(isR(ls[i])){let j=i;while(j<ls.length&&isR(ls[j]))j++;const rows=ls.slice(i,j).filter(r=>!/^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/.test(r)).map(r=>r.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim()));if(j-i>=2&&rows.length){o.push(k('<div class="tb"><table>'+rows.map((r,ri)=>'<tr>'+r.map(x=>(ri===0?'<th>':'<td>')+inl(x)+(ri===0?'</th>':'</td>')).join('')+'</tr>').join('')+'</table></div>'));i=j;continue}}o.push(ls[i]);i++}
 h=o.join('\n');
-h=h.replace(/^#{1,6}\s*(.+)$/gm,'<b>$1</b>').replace(/^\s*[-*]\s+/gm,'• ').replace(/^&gt;\s?(.+)$/gm,'<span class="bq">$1</span>').replace(/^\s*(?:-{3,}|\*{3,})\s*$/gm,'<hr>');
-h=inl(h);
-return h.replace(/\n/g,'<br>').replace(/\u0001(\d+)\u0001/g,(m,i)=>sp[i]).replace(/<\/table><\/div><br>/g,'</table></div>').replace(/<hr><br>/g,'<hr>')}
+h=h.replace(/^(#{1,6})\s*(.+)$/gm,(m,n,x)=>'<b class="mh mh'+Math.min(n.length,3)+'">'+x+'</b>').replace(/^ {2,}[-*+]\s+/gm,'&nbsp;&nbsp;&nbsp;◦ ').replace(/^\s*[-*+]\s+/gm,'• ').replace(/^&gt;\s?(.+)$/gm,'<span class="bq">$1</span>').replace(/^\s*(?:-{3,}|\*{3,})\s*$/gm,'<hr>');
+h=inl(h).replace(/(^|[\s(])(https?:\/\/[^\s<"']+[^\s<"'.,;:!?)])/g,'$1<a href="$2" target="_blank" rel="noopener">$2</a>');
+return h.replace(/\n/g,'<br>').replace(/\u0001(\d+)\u0001/g,(m,i)=>sp[i]).replace(/<\/table><\/div><br>/g,'</table></div>').replace(/(<\/pre><\/div>)<br>/g,'$1').replace(/<hr><br>/g,'<hr>')}
 function fileThumb(f){if(!f)return'';if(f.kind==='image'&&(f.thumb||f.full))return'<div class="ath"><img class="th" data-lb="'+esc(f.full||f.thumb)+'" src="'+esc(f.thumb||f.full)+'" alt="'+esc(f.name)+'"><span>'+esc(f.name)+'</span></div>';return'<div class="ath"><div class="fi">'+(f.kind==='image'?'🖼️':'📄')+'</div><span>'+esc(f.name)+(f.size?' · '+kb(f.size):'')+'</span></div>'}
 function render(){const c=cur0(),e=$('#msgs');if(!c||!c.m.length){e.innerHTML=welcome()+cardHtml();syncAv();return}
-e.innerHTML=c.m.map((m,i)=>{if(m.r==='user')return`<div class="m user"><div class="bb">${fileThumb(m.file)}${esc(m.c)}</div></div>`;
+e.innerHTML=c.m.map((m,i)=>{if(m.r==='user')return`<div class="m user"><div class="bb">${fileThumb(m.file)}${esc(m.c)}</div>${st.busy||m.file?'':`<div class="mt mtu"><button data-a="edit" data-i="${i}" title="Modifier et renvoyer" aria-label="Modifier ce message">✏️</button></div>`}</div>`;
 const body=m.img?'<div>'+md(m.c)+'</div><img class="gimg" data-lb="'+esc(m.img)+'" src="'+esc(m.img)+'" alt="'+esc(m.prompt||'image')+'">':md(m.c);
 const srcs=(m.src&&m.src.length)?'<div class="srcs">🔎 Sources : '+m.src.filter(x=>/^https?:/i.test(x.u)).map(x=>'<a href="'+esc(x.u)+'" target="_blank" rel="noopener">'+esc(x.t)+'</a>').join(' · ')+'</div>':'';
-return`<div class="m ai"><div class="bb">${body}</div>${srcs}<div class="mt"><span class="who"><img src="avatar.png" class="av" alt="">NEXUS</span><button data-a="cp" data-i="${i}" title="Copier">📋</button><button data-a="tts" data-i="${i}" title="Écouter">🔊</button>${m.img?`<button data-a="imgsave" data-i="${i}">💾</button><button data-a="imgnew" data-i="${i}">🔄</button>`:(m.err?'':`<button data-a="dl" data-i="${i}">⬇️</button>`)}<button data-a="sv" data-i="${i}">Sauvegarder</button><button data-a="gd" data-i="${i}" class="${m.good?'on':''}" title="Bonne réponse">👍</button><button data-a="bd" data-i="${i}" class="${m.bad?'on bad':''}" title="Mauvaise réponse">👎</button>${m.pbtn?'<button class="b2 pcn" data-a="pcn">🔌 Se connecter à Puter (gratuit)</button>':''}${(m.via&&!m.err&&!m.img)?`<button data-a="re" data-i="${i}">🔁 Redemander à une autre IA</button>`:''}</div></div>`}).join('')+(st.busy?'<div class="m ai"><div class="bb" id="typ">'+esc(st.msg||'…')+'</div></div>':'')+cardHtml();e.scrollTop=e.scrollHeight;syncAv()}
+return`<div class="m ai"><div class="bb">${body}</div>${srcs}<div class="mt"><span class="who"><img src="avatar.png" class="av" alt="">NEXUS</span><button data-a="cp" data-i="${i}" title="Copier">📋</button><button data-a="tts" data-i="${i}" title="Écouter">🔊</button>${m.img?`<button data-a="imgsave" data-i="${i}">💾</button><button data-a="imgnew" data-i="${i}">🔄</button>`:(m.err?'':`<button data-a="dl" data-i="${i}">⬇️</button>`)}<button data-a="sv" data-i="${i}">Sauvegarder</button><button data-a="gd" data-i="${i}" class="${m.good?'on':''}" title="Bonne réponse">👍</button><button data-a="bd" data-i="${i}" class="${m.bad?'on bad':''}" title="Mauvaise réponse">👎</button>${m.pbtn?'<button class="b2 pcn" data-a="pcn">🔌 Se connecter à Puter (gratuit)</button>':''}${(m.via&&!m.err&&!m.img)?`<button data-a="re" data-i="${i}">🔁 Redemander à une autre IA</button>`:''}</div></div>`}).join('')+(st.busy?(st.flux?'<div class="m ai"><div class="bb flux" id="typ" aria-live="polite">'+md(st.flux)+'<span class="caret" aria-hidden="true"></span></div></div>':'<div class="m ai"><div class="bb" id="typ" aria-live="polite"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> '+esc(st.msg||'…')+'</div></div>'):'')+cardHtml();e.scrollTop=e.scrollHeight;syncAv();colorer()}
+// ---------- Coloration du code : la bibliothèque n'est téléchargée que lorsqu'une réponse contient du code ----------
+let HL=null;
+function chargerHL(){return HL??=new Promise((ok,ko)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js';sc.async=true;sc.onload=()=>window.hljs?ok(window.hljs):ko(new Error('hljs'));sc.onerror=()=>{HL=null;ko(new Error('hljs indisponible'))};document.head.appendChild(sc)})}
+function colorer(){if(st.flux)return;const els=[...document.querySelectorAll('#msgs .code code:not([data-hl])')].filter(e=>e.textContent.length<30000);if(!els.length)return;chargerHL().then(h=>{for(const e of els){if(e.dataset.hl||!e.isConnected)continue;e.dataset.hl='1';try{h.highlightElement(e)}catch{}}}).catch(()=>{})}
+// ---------- Partager une conversation (texte, ou fichier .md si le partage n'est pas disponible) ----------
+const texteConv=c=>'# '+(c.t||'Conversation NEXUS')+'\n\n'+c.m.map(m=>(m.r==='user'?'**Toi :** ':'**NEXUS :** ')+m.c).join('\n\n')+'\n\n— Partagé depuis NEXUS AI';
+async function partager(c){if(!c||!c.m.length)return toast('Conversation vide');const txt=texteConv(c);JN.log('partage',{n:c.m.length});
+  try{if(navigator.share){await navigator.share({title:c.t||'Conversation NEXUS',text:txt});return}}catch(e){if(e&&e.name==='AbortError')return}
+  try{const T=await needTools(),r=await T.makeFile('md',txt,c.t||'conversation');const res=await T.saveBlob(r.blob,r.name);if(res!=='cancel')toast('Conversation exportée')}catch{toast(await copy(txt)?'Conversation copiée':'Partage impossible')}}
 function openLb(s){const l=$('#lb');if(!l)return;l.querySelector('img').src=s;l.hidden=false;JN.log('plein_ecran',{})}
 $('#lb').onclick=()=>{$('#lb').hidden=true};
 // une image qui finit de charger ne doit pas se cacher derrière la barre de saisie
@@ -97,14 +146,13 @@ const entrees=()=>[...nx.annuaire.entrees.values()];
 const groupe=e=>{const t=e.tags||[];return t.includes('perso')?'perso':t.includes('groq')?'groq':t.includes('openrouter')?'openrouter':t.includes('cloudflare')?'cloudflare':t.includes('puter')?'puter':'autre'};
 const actifs=()=>entrees().filter(e=>e.actif!==false);
 let puterOK=false,LASTVIA=null,cfV=1,cfCaps={};
-const GJ=()=>{const d=new Date().toISOString().slice(0,10);let c=S.g('cnt',{});if(!c||c.d!==d)c={d};return c};
-const incr=g=>{const c=GJ();c[g]=(c[g]||0)+1;S.s('cnt',c)};
 // ---------- Puter : aucune fenêtre d'erreur, aucune attente ----------
 // Toute erreur Puter est écrite dans le journal, jamais montrée. Un appel Puter ne dure jamais plus de 15 s,
 // et dès que Puter n'a plus de crédit ou de connexion, Nexus l'écarte (voir annuaire.signalerEchec) au lieu de le réessayer.
 const WO=window.open.bind(window);let puterBg=0,puterSignIn=false;
 const limite=(p,ms)=>{let t;return Promise.race([p,new Promise((_,ko)=>{t=setTimeout(()=>ko(Object.assign(new Error('délai dépassé'),{status:408,kind:'timeout'})),ms)})]).finally(()=>clearTimeout(t))};
-function puterSilence(){const cache=n=>{if(puterSignIn||!n||n.nodeType!==1)return;const tag=(n.tagName||'').toLowerCase(),cls=String(n.className&&n.className.baseVal!==undefined?n.className.baseVal:n.className||''),id=n.id||'',src=n.src||'';if(/^puter-/.test(tag)||/puter/i.test(cls)||/^puter/i.test(id)||(tag==='iframe'&&/puter\.(com|site)/i.test(src))){n.style.setProperty('display','none','important');JN.log('puter_popup_masque',{tag})}};
+const puterCaches=new Set();
+function puterSilence(){const cache=n=>{if(puterSignIn||!n||n.nodeType!==1)return;const tag=(n.tagName||'').toLowerCase(),cls=String(n.className&&n.className.baseVal!==undefined?n.className.baseVal:n.className||''),id=n.id||'',src=n.src||'';if(/^puter-/.test(tag)||/puter/i.test(cls)||/^puter/i.test(id)||(tag==='iframe'&&/puter\.(com|site)/i.test(src))){n.style.setProperty('display','none','important');puterCaches.add(n);JN.log('puter_popup_masque',{tag})}};
   const ob=new MutationObserver(ms=>{for(const m of ms)m.addedNodes.forEach(cache)});const go=()=>{ob.observe(document.documentElement,{childList:true});document.body&&ob.observe(document.body,{childList:true})};document.body?go():addEventListener('DOMContentLoaded',go)}
 puterSilence();
 const erreurPuter=(kind,msg)=>Object.assign(new Error(msg||('Puter '+kind)),{kind,status:kind==='auth'?401:kind==='quota'?429:kind==='timeout'?408:500});
@@ -119,12 +167,11 @@ async function puterChat(...args){
   finally{puterBg--;if(!puterBg)window.open=WO}}
 // Crédit restant du compte Puter (si Puter le dit) : on évite d'appeler Puter quand il est vide.
 async function puterCredit(){try{if(!puterOK||!window.puter.auth.getMonthlyUsage)return null;const u=await limite(Promise.resolve(window.puter.auth.getMonthlyUsage()),4000),r=u&&u.allowanceInfo&&u.allowanceInfo.remaining;JN.log('puter_credit',{ok:typeof r==='number'?r>0:null});return typeof r==='number'?r>0:null}catch(e){JN.log('puter_credit',{ok:null,msg:String(e&&e.message||e).slice(0,80)});return null}}
-// Journal de chaque appel + plafond quotidien sur les crédits partagés de Nexus (Cloudflare).
-function enrober(){for(const en of nx.annuaire.entrees.values()){if(en._w)continue;const o=en.transport,g=groupe(en);en.transport=async(arg)=>{const t0=Date.now(),lim=LIMITES_JOUR[g],test=!!(arg&&arg.test);
-  if(lim&&!test&&(GJ()[g]||0)>=lim){JN.log('plafond_jour',{ia:en.id,groupe:g,limite:lim});const e=new Error('plafond quotidien');e.status=429;e.kind='quota';throw e}
-  JN.log('ia_appel',{id:en.id,groupe:g,test,fonctionnalite:arg&&arg.fonctionnalite,nb_messages:arg&&arg.messages&&arg.messages.length,taille:JSON.stringify(arg&&arg.messages||'').length});if(lim&&!test)incr(g);
+// Journal de chaque appel d'IA (identifiant, durée, statut). Le transport d'origine est conservé tel quel (streaming compris).
+function enrober(){for(const en of nx.annuaire.entrees.values()){if(en._w)continue;const o=en.transport,g=groupe(en);en.transport=async(arg)=>{const t0=Date.now(),test=!!(arg&&arg.test);
+  JN.log('ia_appel',{id:en.id,groupe:g,test,fonctionnalite:arg&&arg.fonctionnalite,nb_messages:arg&&arg.messages&&arg.messages.length,taille:JSON.stringify(arg&&arg.messages||'').length,flux:!!(arg&&arg.onToken&&o.stream)});
   try{const r=await o(arg);JN.log('ia_ok',{id:en.id,ms:Date.now()-t0,texte:String(r&&r.texte||'').slice(0,4000)});if(!test)LASTVIA=en.id;return r}
-  catch(e){JN.log('ia_erreur',{id:en.id,fournisseur:nx.annuaire.fournisseurDe(en),ms:Date.now()-t0,statut:e&&e.status,type:e&&e.kind,msg:String(e&&(e.message||e.error?.message)||e).slice(0,300)});throw e}};en._w=1}}
+  catch(e){JN.log('ia_erreur',{id:en.id,fournisseur:nx.annuaire.fournisseurDe(en),ms:Date.now()-t0,statut:e&&e.status,type:e&&e.kind,msg:String(e&&(e.message||e.error?.message)||e).slice(0,300)});throw e}};en.transport.stream=o.stream;en._w=1}}
 const NR=Object.values(nx).find(v=>v instanceof NexusRate);let nrT='';
 function syncRate(){if(!NR)return;for(const e of (NR.entries||[]).filter(x=>x.date>nrT)){JN.log('corps_'+e.type,e);nrT=e.date}}
 const nm=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/['’\-]/g,' ').replace(/\s+/g,' ').trim();
@@ -147,21 +194,34 @@ function smallTalk(t){const n=nm(t);if(n.length>48||/\d/.test(n))return null;con
  else if(/^(lol|mdr|haha+|hihi|ptdr|xd)[ !.]*$/.test(n))pool=['Content que ça te fasse sourire !','Haha ! 😄','Ça fait plaisir de te voir de bonne humeur.'];
  else if(/^(ok|d accord|ca marche|entendu|compris|oui|non|ok d accord)[ !.]*$/.test(n))pool=['Parfait !','Très bien. Dis-moi si tu as besoin de quelque chose.','D\'accord !'];
  if(!pool)return null;const ch=pool.filter(x=>x!==dernierTalk);dernierTalk=ch[Math.floor(Math.random()*ch.length)]||pool[0];return dernierTalk}
-async function workerInfo(){const c=S.g('cfi',null);if(c&&c.v&&c.app===V&&Date.now()-c.t<1800e3)return c;try{const a=new AbortController(),to=setTimeout(()=>a.abort(),4000);const r=await fetch(WORKER_URL,{signal:a.signal});clearTimeout(to);const j=await r.json();if(!j||!j.ok)throw new Error('worker '+(j&&j.error||r.status));const o={v:+j.v||1,caps:j.caps||{},t:Date.now(),app:V};S.s('cfi',o);return o}catch(e){JN.log('worker_info_erreur',{msg:String(e&&e.message||e).slice(0,100)});return c||{v:1,caps:{},t:0}}}
+// État du relais : la dernière valeur connue sert tout de suite (démarrage instantané), puis elle est rafraîchie en arrière-plan.
+async function workerFrais(){try{const a=new AbortController(),to=setTimeout(()=>a.abort(),5000);const r=await fetch(WORKER_URL,{signal:a.signal});clearTimeout(to);const j=await r.json();if(!j||!j.ok)throw new Error('worker '+(j&&j.error||r.status));const o={v:+j.v||1,caps:j.caps||{},t:Date.now(),app:V};S.s('cfi',o);return o}catch(e){JN.log('worker_info_erreur',{msg:String(e&&e.message||e).slice(0,100)});return null}}
+async function workerInfo(){const c=S.g('cfi',null);if(c&&c.v&&c.app===V)return c;return(await workerFrais())||{v:1,caps:{},t:0}}
 function restaurerPannes(){const A=nx.annuaire,now=Date.now(),pn=S.g('pannes',{});for(const [f,o] of Object.entries(pn||{})){if(o&&o.j>now)A.poserPanneFournisseur(f,{kind:o.k,raison:o.r,dureeMs:o.j-now})}}
+// Mesures de chaque IA (réussite, rapidité) : gardées sur l'appareil pour que Nexus choisisse mieux à chaque lancement.
+let statsT=0;nx.annuaire.statsInit=S.g('iastats',{});nx.annuaire.surStats=()=>{clearTimeout(statsT);statsT=setTimeout(()=>{const o={};for(const e of nx.annuaire.entrees.values())if(e.st&&e.st.n>0.05)o[e.id]={n:+e.st.n.toFixed(3),ok:+e.st.ok.toFixed(3),lat:e.st.lat||0};S.s('iastats',o);nx.annuaire.statsInit=o},1500)};
+// Catalogue vérifié par le relais (v6) : les modèles retirés par leur fournisseur ne sont plus appelés. Rafraîchi toutes les 6 h.
+async function catalogue(){if(cfV<6||!navigator.onLine)return;const c=S.g('cat',null);if(c&&Date.now()-c.t<6*3600e3)return;try{const r=await limite(fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'catalogue'})}),12000);if(!r.ok)return;const j=await r.json();if(!j||!j.dispo)return;S.s('cat',{t:Date.now(),d:j.dispo});const ret=nx.annuaire.appliquerCatalogue(j.dispo);JN.log('catalogue',{retires:ret.length,ids:ret.slice(0,20)})}catch(e){JN.log('catalogue_erreur',{msg:String(e&&e.message||e).slice(0,80)})}}
+function configurer(){try{const r=nx.configurerNexus({workerUrl:WORKER_URL,workerVersion:cfV,workerCaps:cfCaps,puterChat:puterOK?puterChat:null,perso:st.perso,fetchFn:(...x)=>fetch(...x)});L('config',{ajoutes:r.ajoutes.length,refuses:r.refuses.map(x=>x.id)})}catch(e){L('config_error',{msg:String(e&&e.message||e)})}const cat=S.g('cat',null);if(cat&&cat.d)nx.annuaire.appliquerCatalogue(cat.d);enrober();upd();pbadge()}
+// Démarrage : rien n'attend Puter. Les IA du relais sont prêtes tout de suite ; Puter s'ajoute dès qu'il est chargé et connecté.
 async function demarrer(){
   nx.annuaire.surPanne=ev=>{L('panne_'+ev.niveau,{fournisseur:ev.fournisseur,id:ev.id,kind:ev.kind,raison:ev.raison,ms:ev.jusqua-Date.now()});if(ev.niveau==='fournisseur'&&ev.jusqua-Date.now()>300e3){const pn=S.g('pannes',{});pn[ev.fournisseur]={j:ev.jusqua,k:ev.kind,r:ev.raison};S.s('pannes',pn)}};
-  for(let i=0;i<20&&!window.puter;i++)await new Promise(r=>setTimeout(r,100));
-  try{puterOK=!!(window.puter&&await limite(Promise.resolve(window.puter.auth.isSignedIn()),3000))}catch{puterOK=false}
   const wi=await workerInfo();cfV=wi.v;cfCaps=wi.caps||{};
-  try{const r=nx.configurerNexus({workerUrl:WORKER_URL,workerVersion:cfV,workerCaps:cfCaps,puterChat:puterOK?puterChat:null,perso:st.perso,fetchFn:(...x)=>fetch(...x)});L('config',{ajoutes:r.ajoutes.length,refuses:r.refuses.map(x=>x.id)})}catch(e){L('config_error',{msg:String(e&&e.message||e)})}
-  restaurerPannes();enrober();upd();pbadge();audDemarrer();JN.log('config_finale',{actifs:actifs().length,puter:puterOK,worker_v:cfV,perso:st.perso.length});
-  if(puterOK)puterCredit().then(ok=>{if(ok===false)nx.annuaire.poserPanneFournisseur('puter',{kind:'quota',raison:'crédit Puter épuisé',dureeMs:3*3600e3})});
+  configurer();restaurerPannes();audDemarrer();catalogue();JN.log('config_finale',{actifs:actifs().length,puter:puterOK,worker_v:cfV,perso:st.perso.length});
+  // Relais : rafraîchi en arrière-plan ; s'il a changé (mise à jour, nouvelles capacités), les IA sont reconfigurées.
+  if(wi.t&&navigator.onLine)workerFrais().then(o=>{if(o&&(o.v!==cfV||JSON.stringify(o.caps)!==JSON.stringify(cfCaps))){cfV=o.v;cfCaps=o.caps||{};configurer();catalogue();JN.log('worker_maj',{v:cfV})}});
+  // Puter : chargé en parallèle, ajouté dès qu'il est prêt (jusqu'à 15 s), sans jamais faire attendre une question.
+  (async()=>{for(let i=0;i<150&&!window.puter;i++)await new Promise(r=>setTimeout(r,100));if(!window.puter)return;
+    try{puterOK=!!(await limite(Promise.resolve(window.puter.auth.isSignedIn()),3000))}catch{puterOK=false}
+    if(puterOK){configurer();JN.log('puter_pret',{});puterCredit().then(ok=>{if(ok===false)nx.annuaire.poserPanneFournisseur('puter',{kind:'quota',raison:'crédit Puter épuisé',dureeMs:3*3600e3})})}else pbadge()})();
 }
-const pret=demarrer();
+// Le démarrage ne doit jamais bloquer l'app : en cas d'erreur, Nexus continue avec ce qui a pu être configuré.
+const pret=demarrer().catch(e=>{L('demarrage_erreur',{msg:String(e&&e.message||e).slice(0,200)});try{enrober();upd()}catch{}});
 function upd(){pbadge();$('#stt').textContent=navigator.onLine?(actifs().length?'Prêt':'Aucune IA connectée'):'Hors ligne — fonctions locales seulement'}
 function pbadge(){const b=$('#pbadge');if(!b)return;b.style.display=puterVisible()?'inline-flex':'none'}
-async function puterConnexion(){puterSignIn=true;try{if(!window.puter)throw new Error('Puter n\'a pas pu se charger (réseau ?)');JN.log('puter_connexion',{etat:'demande'});await window.puter.auth.signIn();JN.log('puter_connexion',{etat:'ok'});const pn=S.g('pannes',{});delete pn.puter;S.s('pannes',pn);location.reload()}catch(x){JN.log('puter_connexion',{etat:'echec',msg:String(x&&x.message||x)});toast('Puter : '+(x&&x.message||'connexion annulée'))}finally{puterSignIn=false}}
+// Connexion voulue par l'utilisateur : les fenêtres de Puter redeviennent visibles le temps de la connexion.
+function puterMontrer(on){try{document.documentElement.classList.toggle('puter-connexion',on);if(on){for(const n of puterCaches){try{n.style.removeProperty('display')}catch{}}puterCaches.clear()}}catch{}}
+async function puterConnexion(){if(puterSignIn)return;puterSignIn=true;puterMontrer(true);try{if(!window.puter)throw new Error('Puter n\'a pas pu se charger (réseau ?)');JN.log('puter_connexion',{etat:'demande'});await window.puter.auth.signIn();JN.log('puter_connexion',{etat:'ok'});const pn=S.g('pannes',{});delete pn.puter;S.s('pannes',pn);location.reload()}catch(x){JN.log('puter_connexion',{etat:'echec',msg:String(x&&x.message||x)});toast('Puter : '+(x&&x.message||'connexion annulée'))}finally{puterSignIn=false;puterMontrer(false)}}
 
 // ---------- Fichier joint -> carte d'action (sans nom d'IA) ----------
 async function proposeCard(){let T;try{T=await needTools()}catch(e){toast('Module outils indisponible');return}const an=T.analyzeDoc(pf);let acts=an.actions;if(pf.kind==='image'){const lo=acts.filter(x=>x.local);if(lo.length)acts=lo}const a0=acts[0];st.card={label:an.label,actions:acts,sel:a0.id,open:false,size:kb(pf.size),vis:pf.kind==='image'};render()}
@@ -182,23 +242,23 @@ async function enAnglais(prompt){
     if(t&&t.length<=Math.max(300,prompt.length*4)){promptEn.set(prompt,t);JN.log('image_traduction',{ok:true,via:r.transportId});return t}
   }catch(e){JN.log('image_traduction',{ok:false,msg:String(e&&e.message||e).slice(0,100)})}
   return prompt}
-async function genImage(c,prompt){
-  wait('Génération de l\'image… (10 à 30 s)');let url=null,last='';const seed=Math.floor(Math.random()*1e6);let T=null;try{T=await needTools()}catch{}
-  const pEn=await enAnglais(prompt);if(st.stop)return;
+async function genImage(c,prompt,tok=st.req){
+  wait('Génération de l\'image… (10 à 30 s)');let url=null,last='';let T=null;try{T=await needTools()}catch{}
+  const pEn=await enAnglais(prompt);if(!vivant(tok))return;
   const voies=[];
   const dejaEn=pEn!==prompt||!FR_RE.test(prompt);
   if(puterOK&&!nx.annuaire.fournisseurEnPause('puter'))voies.push(['puter',async()=>{const im=await puterGuardImg(pEn);if(!im||!im.src)throw new Error('image vide');return im.src}]);
-  if(cfV>=2&&(GJ().cloudflare||0)<LIMITES_JOUR.cloudflare&&!nx.annuaire.fournisseurEnPause('cloudflare'))voies.push(['cloudflare',async()=>{incr('cloudflare');const r=await limite(fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:true,prompt:pEn,traduit:dejaEn})}),60000);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(!j.image)throw new Error('image vide');return j.image}]);
-  for(const [nom,f] of voies){const t0=Date.now();try{url=await f();JN.log('image_ok',{voie:nom,ms:Date.now()-t0,prompt,prompt_en:pEn!==prompt});break}catch(e){last=String(e&&e.message||e);JN.log('image_echec',{voie:nom,ms:Date.now()-t0,msg:last.slice(0,160)});if(nom==='puter')nx.annuaire.poserPanneFournisseur('puter',{kind:/credit|quota|limit|insufficient|402|429/i.test(last)?'quota':'unknown',raison:last,dureeMs:/credit|quota|limit|insufficient|402|429/i.test(last)?3*3600e3:5*60e3})}if(st.stop)return}
-  if(st.stop)return;
+  if(cfV>=2&&!nx.annuaire.fournisseurEnPause('cloudflare'))voies.push(['cloudflare',async()=>{const r=await limite(fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:true,prompt:pEn,traduit:dejaEn})}),60000);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(!j.image)throw new Error('image vide');return j.image}]);
+  for(const [nom,f] of voies){const t0=Date.now();try{url=await f();JN.log('image_ok',{voie:nom,ms:Date.now()-t0,prompt,prompt_en:pEn!==prompt});break}catch(e){last=String(e&&e.message||e);JN.log('image_echec',{voie:nom,ms:Date.now()-t0,msg:last.slice(0,160)});if(nom==='puter')nx.annuaire.poserPanneFournisseur('puter',{kind:/credit|quota|limit|insufficient|402|429/i.test(last)?'quota':'unknown',raison:last,dureeMs:/credit|quota|limit|insufficient|402|429/i.test(last)?3*3600e3:5*60e3})}if(!vivant(tok))return}
+  if(!vivant(tok))return;
   if(url){audCompte('images');const blob=url instanceof Blob?url:null,src=blob?URL.createObjectURL(blob):url,id=await IMG.garder(blob||url);say(c,{p:'local',c:'Voici ton image.',img:src,imgId:id,prompt})}
-  else say(c,{p:'local',err:1,c:'⚠️ Impossible de générer l\'image pour le moment. Réessaie dans quelques instants.'});
+  else say(c,{p:'local',err:1,pbtn:!puterOK?1:0,c:'⚠️ Impossible de générer l\'image pour le moment. Réessaie dans quelques instants.'});
 }
 async function puterGuardImg(prompt){if(!puterOK||!window.puter)throw new Error('Puter non connecté');puterBg++;if(puterBg===1)window.open=function(...a){if(puterSignIn)return WO(...a);return null};try{const pr=window.puter.ai.txt2img(prompt);pr.catch&&pr.catch(()=>{});return await limite(pr,45000)}finally{puterBg--;if(!puterBg)window.open=WO}}
 
 // ---------- Envoi d'un message ----------
 async function send(t0){
-  if(st.busy){st.stop=1;JN.log('arret_demande',{});return}
+  if(st.busy){if(typeof t0==='string')return;arreter();return}
   const raw=(t0??$('#in').value).trim();
   if(!raw){if(pf)await proposeCard();return}
   stopMic();st.card=null;$('#in').value='';$('#in').style.height='auto';
@@ -207,25 +267,26 @@ async function send(t0){
   const fm=att?{name:att.name,size:att.size,kind:att.kind}:null;
   if(fm&&att.kind==='image'){fm.thumb=await mkThumb(att.img);fm.full=att.img;fm.fullId=await IMG.garder(att.img)}
   c.m.push({r:'user',c:raw,...(fm?{file:fm}:{})});audCompte('messages');if(att&&att.kind==='image')audCompte('vision');
-  if(!c.t)c.t=raw.slice(0,40);save();st.busy=1;st.stop=0;st.msg='Nexus réfléchit...';$('#sb').innerHTML=IC_STOP;updSb();render();
+  if(!c.t)c.t=raw.slice(0,40);save();const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Nexus réfléchit...';$('#sb').innerHTML=IC_STOP;updSb();render();
+  const dire=(cc,o)=>{if(vivant(tok))say(cc,o)};
   JN.log('message_utilisateur',{texte:raw,fichier:att?{name:att.name,kind:att.kind,size:att.size,trunc:att.trunc,src:att.src}:null,hors_ligne:!navigator.onLine});
   try{
     let web='',webInfo=null,srcs=null,pageUrl=null,pageInfo=null;
     await pret;apprendre(raw);
     if(!att){
-      const mr=memRepondre(raw);if(mr){JN.log('reponse',{via:'memoire',texte:mr});say(c,{p:'local',c:mr});return}
-      const stk=smallTalk(raw);if(stk){JN.log('reponse',{via:'petite-phrase',texte:stk});nx.noterEchange(raw,stk);say(c,{p:'local',c:stk});return}
+      const mr=memRepondre(raw);if(mr){JN.log('reponse',{via:'memoire',texte:mr});dire(c,{p:'local',c:mr});return}
+      const stk=smallTalk(raw);if(stk){JN.log('reponse',{via:'petite-phrase',texte:stk});nx.noterEchange(raw,stk);dire(c,{p:'local',c:stk});return}
       const T0=await needTools().catch(()=>null);
-      if(T0&&/image|photo|illustration|dessin|logo|affiche|portrait|paysage|visuel/i.test(raw)){const gp=T0.parseImageRequest(raw);if(gp){JN.log('route',{via:'image',prompt:gp});await genImage(c,gp);return}}
+      if(T0&&/image|photo|illustration|dessin|logo|affiche|portrait|paysage|visuel/i.test(raw)){const gp=T0.parseImageRequest(raw);if(gp){JN.log('route',{via:'image',prompt:gp});await genImage(c,gp,tok);return}}
       const l=await local(raw);
-      if(l){JN.log('reponse',{via:'local',texte:l});say(c,{p:'local',c:l});return}
+      if(l){JN.log('reponse',{via:'local',texte:l});dire(c,{p:'local',c:l});return}
       pageUrl=T0&&navigator.onLine&&cfV>=3?T0.urlDans(raw):null;
-      if(pageUrl){wait('Nexus lit la page…');pageInfo=await T0.readPage(WORKER_URL,pageUrl);JN.log('lecture_page',{ok:!pageInfo.erreur,h:(()=>{try{return new URL(pageUrl).host}catch{return ''}})(),msg:pageInfo.erreur||''});if(pageInfo.erreur){say(c,{p:'local',err:1,c:'Je n\'ai pas pu lire cette page ('+pageInfo.erreur+'). Vérifie l\'adresse ou copie-colle le texte qui t\'intéresse.'});return}srcs=[{t:pageInfo.titre||pageUrl,u:pageInfo.url||pageUrl}]}
+      if(pageUrl){wait('Nexus lit la page…');pageInfo=await T0.readPage(WORKER_URL,pageUrl);JN.log('lecture_page',{ok:!pageInfo.erreur,h:(()=>{try{return new URL(pageUrl).host}catch{return ''}})(),msg:pageInfo.erreur||''});if(pageInfo.erreur){dire(c,{p:'local',err:1,c:'Je n\'ai pas pu lire cette page ('+pageInfo.erreur+'). Vérifie l\'adresse ou copie-colle le texte qui t\'intéresse.'});return}srcs=[{t:pageInfo.titre||pageUrl,u:pageInfo.url||pageUrl}]}
       const calc=/(\d\s*[x×*+\/÷-]\s*\d)|combien (font|fait|ca fait)|^calcul/.test(nm(raw));
-      const webOk=!!cfCaps.web&&(GJ().web||0)<LIMITES_JOUR.web;
+      const webOk=!!cfCaps.web;
       if(!pageInfo&&navigator.onLine&&T0&&!calc&&(T0.isFactual(raw)||(webOk&&T0.needsWeb(raw)))){
         wait('Nexus cherche sur Internet…');
-        try{if(webOk){incr('web');audCompte('web')}webInfo=await T0.searchWeb(raw,{timeout:6000,workerUrl:WORKER_URL,workerWebOk:webOk});if(webInfo.found&&webInfo.sources.length)srcs=webInfo.sources;JN.log('recherche_web',{q:raw,wikipedia:!!webInfo.wiki,web:webInfo.web.length,duckduckgo:!!webInfo.ddg,erreurs:webInfo.erreurs,wiki:webInfo.wiki&&webInfo.wiki.title});if(webInfo.found)web=webInfo.context;const defQ=/^(qui est|qui etait|qui sont|qu est ce que|qu est ce qu|c est quoi|que signifie|definition de|definition du|parle moi de|dis moi qui est)\b/.test(nm(raw));const wt=webInfo.wiki?webInfo.wiki.text:'',dt=webInfo.ddg?webInfo.ddg.text:'',best=dt.length>wt.length?dt:wt;if(defQ&&best.length>=140){const rep2='**'+(webInfo.wiki?webInfo.wiki.title:raw.replace(/\?/g,'').trim())+'**\n\n'+best+'\n\n_Source : '+(best===wt?'Wikipédia':(webInfo.ddg&&webInfo.ddg.source||'DuckDuckGo'))+'._';JN.log('reponse',{via:'web-direct',texte:rep2});nx.noterEchange(raw,best);say(c,{p:'local',c:rep2});return}}catch(e){JN.log('recherche_web_erreur',{msg:String(e&&e.message||e)})}
+        try{if(webOk)audCompte('web');webInfo=await T0.searchWeb(raw,{timeout:6000,workerUrl:WORKER_URL,workerWebOk:webOk});if(webInfo.found&&webInfo.sources.length)srcs=webInfo.sources;JN.log('recherche_web',{q:raw,wikipedia:!!webInfo.wiki,web:webInfo.web.length,duckduckgo:!!webInfo.ddg,erreurs:webInfo.erreurs,wiki:webInfo.wiki&&webInfo.wiki.title});if(webInfo.found)web=webInfo.context;const defQ=/^(qui est|qui etait|qui sont|qu est ce que|qu est ce qu|c est quoi|que signifie|definition de|definition du|parle moi de|dis moi qui est)\b/.test(nm(raw));const wt=webInfo.wiki?webInfo.wiki.text:'',dt=webInfo.ddg?webInfo.ddg.text:'',best=dt.length>wt.length?dt:wt;if(defQ&&best.length>=140){const rep2='**'+(webInfo.wiki?webInfo.wiki.title:raw.replace(/\?/g,'').trim())+'**\n\n'+best+'\n\n_Source : '+(best===wt?'Wikipédia':(webInfo.ddg&&webInfo.ddg.source||'DuckDuckGo'))+'._';JN.log('reponse',{via:'web-direct',texte:rep2});nx.noterEchange(raw,best);dire(c,{p:'local',c:rep2});return}}catch(e){JN.log('recherche_web_erreur',{msg:String(e&&e.message||e)})}
       }
     }
     let fichier=null,texte=raw;
@@ -233,40 +294,40 @@ async function send(t0){
     if(att&&att.kind!=='image'){const cp=compresser({name:att.name,text:String(att.text||''),question:raw,budget:2800});fichier={name:att.name,text:cp.text};JN.log('compression',{fichier:att.name,avant:cp.avant,apres:cp.apres,methode:cp.methode})}
     if(att&&att.kind==='image'){wait('Nexus regarde l\'image…');fichier={name:att.name,kind:'image',text:'',img:att.img}}
     const t1=Date.now();LASTVIA=null;
-    let r=await nx.recevoirAutonome({texte,fichier,enLigne:navigator.onLine,contexteWeb:web});
-    if(att&&att.kind==='image'&&r.panne&&!st.stop){
+    st.flux='';let r=await nx.recevoirAutonome({texte,fichier,enLigne:navigator.onLine,contexteWeb:web,onToken:fluxRecevoir(tok)});st.flux='';
+    if(att&&att.kind==='image'&&r.panne&&vivant(tok)){
       // Aucune IA ne peut voir l'image : on lit le texte qu'elle contient (gratuit, local), sans jamais inventer.
       let txt='';try{const T=await needTools();wait('Lecture du texte de l\'image…');txt=await T.ocrImage(att.file||att.img,p=>wait('Lecture du texte… '+p))}catch(e){L('ocr_error',{msg:String(e&&e.message||e).slice(0,120)})}
-      if(!texteLisible(txt)){say(c,{p:'local',err:1,pbtn:!puterOK?1:0,c:'Je n\'arrive pas à analyser cette image pour le moment : aucune IA de vision n\'est disponible'+(puterOK?'':' (connecte-toi à Puter pour en débloquer)')+' et je n\'y trouve pas de texte lisible. Réessaie plus tard.'});return}
+      if(!texteLisible(txt)){dire(c,{p:'local',err:1,pbtn:!puterOK?1:0,c:'Je n\'arrive pas à analyser cette image pour le moment : aucune IA de vision n\'est disponible'+(puterOK?'':' (connecte-toi à Puter pour en débloquer)')+' et je n\'y trouve pas de texte lisible. Réessaie plus tard.'});return}
       r=await nx.recevoirAutonome({texte:raw+'\n\n(Je ne peux pas voir l\'image, seulement le texte qu\'elle contient.)',fichier:{name:att.name+' (texte lu)',text:compresser({name:att.name,text:txt,question:raw,budget:2000}).text},enLigne:navigator.onLine})
     }
-    if(r.panne&&webInfo&&webInfo.found&&!st.stop){
+    if(r.panne&&webInfo&&webInfo.found&&vivant(tok)){
       // Plus aucune IA : on répond honnêtement avec ce que Wikipédia / DuckDuckGo ont trouvé, sans rien inventer.
       const p=[];if(webInfo.wiki)p.push('**'+webInfo.wiki.title+'** (Wikipédia) : '+webInfo.wiki.text);if(webInfo.ddg)p.push(webInfo.ddg.text+(webInfo.ddg.source?' (Source : '+webInfo.ddg.source+')':' (Source : DuckDuckGo)'));
       r={...r,texte:'Aucune IA n\'est disponible pour reformuler, mais voici ce que j\'ai trouvé :\n\n'+p.join('\n\n'),panne:false,chemin:'web-sources'};JN.log('reponse',{via:'web-sources'})
     }
     syncRate();S.s('memoires',nx.memoires);
     JN.log('resultat_corps',{chemin:r.chemin,intent:r.intent,bloque:r.bloque,champs:Object.keys(r),ms:Date.now()-t1,texte:r.texte});
-    if(st.stop)return;
+    if(!vivant(tok))return;
     const loc=r.chemin==='pharmacie-local',err=!!r.bloque||/panne|quota|hors-ligne|refuse|invalide|nez-|fermee|vide/.test(r.chemin||'');
-    say(c,{p:loc?'local':'nexus',c:r.texte,err:err?1:0,...(err&&!puterOK&&!loc?{pbtn:1}:{}),...(!loc&&!err&&LASTVIA?{via:LASTVIA}:{}),...(!err&&srcs&&srcs.length?{src:srcs.slice(0,6)}:{})});
-  }catch(e){L('send_error',{msg:String(e&&e.message||e),pile:String(e&&e.stack||'').slice(0,600)});say(c,{p:'local',err:1,c:'❌ Erreur : '+(e&&e.message||e)})}
-  finally{st.busy=0;st.msg='';st.sug=null;$('#sb').innerHTML=IC_SEND;updSb();render()}
+    dire(c,{p:loc?'local':'nexus',c:r.texte,err:err?1:0,...(err&&!puterOK&&!loc?{pbtn:1}:{}),...(!loc&&!err&&LASTVIA?{via:LASTVIA}:{}),...(!err&&srcs&&srcs.length?{src:srcs.slice(0,6)}:{})});
+  }catch(e){L('send_error',{msg:String(e&&e.message||e),pile:String(e&&e.stack||'').slice(0,600)});dire(c,{p:'local',err:1,c:'❌ Erreur : '+(e&&e.message||e)})}
+  finally{if(tok===st.req){st.busy=0;st.msg='';st.flux='';st.sug=null;$('#sb').innerHTML=IC_SEND;updSb();render()}}
 }
 // « Redemander à une autre IA » : on écarte l'IA qui vient de répondre, puis on repose la question.
 async function reask(i){
   if(st.busy)return;const c=cur0(),m=c&&c.m[i];if(!m||!m.via)return;let q=i-1;while(q>=0&&c.m[q].r!=='user')q--;if(q<0)return;
-  const prev=m.via,question=c.m[q].c;st.busy=1;st.stop=0;st.msg='Nexus cherche une autre réponse…';render();JN.log('redemander',{ecarte:prev,question});
+  const prev=m.via,question=c.m[q].c;const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Nexus cherche une autre réponse…';render();JN.log('redemander',{ecarte:prev,question});
   const off=entrees().filter(e=>e.id===prev);off.forEach(e=>nx.desactiverTransport(e.id));
   try{
     try{nx.cache&&nx.cache.clear&&nx.cache.clear()}catch{}
-    if(!actifs().length){say(c,{p:'local',err:1,c:'Aucune autre IA n\'est disponible pour le moment.'});return}
-    LASTVIA=null;const r=await nx.recevoirAutonome({texte:question,fichier:null,enLigne:navigator.onLine});syncRate();
+    if(!actifs().length){(vivant(tok)?say:()=>{})(c,{p:'local',err:1,c:'Aucune autre IA n\'est disponible pour le moment.'});return}
+    LASTVIA=null;st.flux='';const r=await nx.recevoirAutonome({texte:question,fichier:null,enLigne:navigator.onLine,onToken:fluxRecevoir(tok)});st.flux='';syncRate();
     JN.log('resultat_corps',{chemin:r.chemin,redemande:true,texte:r.texte});
     const err=!!r.bloque||/panne|quota|hors-ligne|refuse|invalide|nez-|fermee|vide/.test(r.chemin||'');
-    say(c,{p:'nexus',c:r.texte,err:err?1:0,...(!err&&LASTVIA&&LASTVIA!==prev?{via:LASTVIA}:{})});
-  }catch(e){say(c,{p:'local',err:1,c:'❌ Erreur : '+(e&&e.message||e)})}
-  finally{off.forEach(e=>nx.activerTransport(e.id));st.busy=0;st.msg='';render()}
+    (vivant(tok)?say:()=>{})(c,{p:'nexus',c:r.texte,err:err?1:0,...(!err&&LASTVIA&&LASTVIA!==prev?{via:LASTVIA}:{})});
+  }catch(e){(vivant(tok)?say:()=>{})(c,{p:'local',err:1,c:'❌ Erreur : '+(e&&e.message||e)})}
+  finally{off.forEach(e=>nx.activerTransport(e.id));if(tok===st.req){st.busy=0;st.msg='';st.flux='';render()}}
 }
 
 // ---------- Réglages ----------
@@ -371,7 +432,7 @@ h+=acc('priv','🔒','Confidentialité et données','Mesure d\'audience, rapport
 // 6. Journal
 b='<div class="set-note" id="jcount">…</div><div class="set-note">Tout ce qui se passe dans l\'app est enregistré sur ton appareil (y compris tes messages). Les clés sont masquées.</div><div class="j-row" data-a="vj"><span>👁️</span><b>Voir le journal</b><span>›</span></div><textarea id="rep" readonly placeholder="Le journal apparaît ici" style="display:none"></textarea><button class="b2" data-a="jdl">📥 Télécharger le journal complet</button><button class="b2" data-a="jcp">📋 Copier les 300 dernières lignes</button><button class="b2" data-a="jclr">🗑️ Vider le journal</button>';
 h+=acc('jrn','📋','Journal technique','Enregistrement local, export',b);
-h+='<div class="legal-bas">NEXUS AI v'+V+(mail?'<br><a href="mailto:'+esc(mail)+'">'+esc(mail)+'</a>':'')+'</div>';
+h+='<div class="legal-bas">NEXUS AI v'+V+'<br>Built with Llama'+(mail?'<br><a href="mailto:'+esc(mail)+'">'+esc(mail)+'</a>':'')+'</div>';
 $('#v-set').innerHTML=h;JN.count().then(n=>{const e=$('#jcount');if(e)e.textContent=n+' entrées enregistrées'});
 }
 $('#v-set').addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.acc)st.acc[d.dataset.acc]=d.open},true);
@@ -421,7 +482,7 @@ else if(a==='voxt'){lire('Bonjour, je suis Nexus. Voici ma voix. Que puis-je fai
 else if(a==='memdel'){nx.memoires.splice(+el.dataset.i,1);S.s('memoires',nx.memoires);rset()}
 else if(a==='memclr'){nx.memoires=[];S.s('memoires',[]);rset()}
 else if(a==='all'&&confirm('Tout effacer ? Cette action est définitive.')){await JN.clear();await IMG.toutEffacer();Object.keys(localStorage).filter(k=>k.startsWith('nexus_')).forEach(k=>localStorage.removeItem(k));location.reload()}});
-function rhist(){const q=norm($('#q').value||''),l=[...st.convs].reverse().filter(c=>!q||norm(c.t+' '+c.m.map(m=>m.c).join(' ')).includes(q));$('#hl').innerHTML=l.length?l.map(c=>`<div class="hi" data-o="${c.id}"><div><b>${esc(c.t||'(vide)')}</b><br><small>${new Date(c.d).toLocaleString('fr-FR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})} · ${c.m.length} messages</small></div><button class="ib" data-del="${c.id}">🗑</button></div>`).join(''):'<div class="h">Aucune conversation.</div>';const sv=(st.saved||[]).filter(s=>!q||norm((s.t||'')+' '+(s.c||'')).includes(q));const se=$('#stock');if(se)se.innerHTML='<div class="stock-title">Stockage</div><div class="h" style="margin-top:0">'+sv.length+' élément'+(sv.length>1?'s':'')+' sauvegardé'+(sv.length>1?'s':'')+'</div>'+(sv.length?sv.slice().reverse().map(s=>`<div class="stock-card"><b>${esc(s.t||'Réponse sauvegardée')}</b><br><small>${new Date(s.d).toLocaleString('fr-FR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})} · ${'NEXUS'}</small><div class="h">${esc((s.c||'').slice(0,160))}${(s.c||'').length>160?'…':''}</div><div class="stock-actions"><button data-svcp="${s.id}">Copier</button><button data-svdel="${s.id}">Supprimer</button></div></div>`).join(''):'<div class="h">Aucun élément sauvegardé.</div>')}
+function rhist(){const q=norm($('#q').value||''),l=[...st.convs].reverse().filter(c=>!q||norm(c.t+' '+c.m.map(m=>m.c).join(' ')).includes(q));$('#hl').innerHTML=l.length?l.map(c=>`<div class="hi" data-o="${c.id}"><div><b>${esc(c.t||'(vide)')}</b><br><small>${new Date(c.d).toLocaleString('fr-FR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})} · ${c.m.length} messages</small></div><button class="ib" data-sh="${c.id}" title="Partager" aria-label="Partager cette conversation">📤</button><button class="ib" data-del="${c.id}" title="Supprimer" aria-label="Supprimer cette conversation">🗑</button></div>`).join(''):'<div class="h">Aucune conversation.</div>';const sv=(st.saved||[]).filter(s=>!q||norm((s.t||'')+' '+(s.c||'')).includes(q));const se=$('#stock');if(se)se.innerHTML='<div class="stock-title">Stockage</div><div class="h" style="margin-top:0">'+sv.length+' élément'+(sv.length>1?'s':'')+' sauvegardé'+(sv.length>1?'s':'')+'</div>'+(sv.length?sv.slice().reverse().map(s=>`<div class="stock-card"><b>${esc(s.t||'Réponse sauvegardée')}</b><br><small>${new Date(s.d).toLocaleString('fr-FR',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})} · ${'NEXUS'}</small><div class="h">${esc((s.c||'').slice(0,160))}${(s.c||'').length>160?'…':''}</div><div class="stock-actions"><button data-svcp="${s.id}">Copier</button><button data-svdel="${s.id}">Supprimer</button></div></div>`).join(''):'<div class="h">Aucun élément sauvegardé.</div>')}
 async function copy(t){try{await navigator.clipboard.writeText(t);return 1}catch{const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);a.select();let ok=0;try{ok=document.execCommand('copy')}catch{}a.remove();return ok}}
 function view(v){const bar=document.getElementById('bar');if(bar)bar.style.display=(v==='chat'?'flex':'none');document.querySelectorAll('.v').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));document.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v));if(v==='set')rset();if(v==='hist')rhist();if(v==='guide')rguide();syncAv()}
 function rguide(){const p=st.legal&&PAGES[st.legal];$('#v-guide').innerHTML='<button class="b2" data-v="set" style="margin-bottom:12px">← Retour aux paramètres</button><div class="guide">'+(p?'<h2>'+p[0]+'</h2>'+p[1]():GUIDE_HTML)+'</div>'}
@@ -469,8 +530,8 @@ $('#focr').onclick=()=>runOcr();
 $('#in').addEventListener('input',updSb);
 $('#in').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,120)+'px'});
 $('#in').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();send()}});
-async function regenImage(q){const c=cur();st.busy=1;st.stop=0;st.msg='Génération…';updSb();render();try{await genImage(c,q)}finally{st.busy=0;st.msg='';updSb();render()}}
-$('#msgs').onclick=async e=>{const lbi=e.target.closest('img[data-lb]');if(lbi){openLb(lbi.dataset.lb);return}const pc=e.target.closest('[data-a="pcn"]');if(pc){puterConnexion();return}const ip=e.target.closest('[data-a="instpill"]');if(ip){FR.hidden=false;FR.innerHTML='<div class="frb"><h2>Installer Nexus</h2>'+installHtml()+'<button class="b2" data-a="frclose">Fermer</button><button class="b2" data-a="instoff">Ne plus me le proposer</button></div>';return}const sg=e.target.closest('.sug');if(sg){send(sg.dataset.q);return}
+async function regenImage(q){if(st.busy)return;const c=cur();const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Génération…';updSb();render();try{await genImage(c,q,tok)}finally{if(tok===st.req){st.busy=0;st.msg='';updSb();render()}}}
+$('#msgs').onclick=async e=>{const cpy=e.target.closest('[data-cpy]');if(cpy){const cd=cpy.closest('.code'),code=cd&&cd.querySelector('code');if(code){const ok=await copy(code.innerText);cpy.textContent=ok?'Copié ✓':'Échec';setTimeout(()=>{cpy.textContent='Copier'},1600)}return}const lbi=e.target.closest('img[data-lb]');if(lbi){openLb(lbi.dataset.lb);return}const pc=e.target.closest('[data-a="pcn"]');if(pc){puterConnexion();return}const ip=e.target.closest('[data-a="instpill"]');if(ip){FR.hidden=false;FR.innerHTML='<div class="frb"><h2>Installer Nexus</h2>'+installHtml()+'<button class="b2" data-a="frclose">Fermer</button><button class="b2" data-a="instoff">Ne plus me le proposer</button></div>';return}const sg=e.target.closest('.sug');if(sg){send(sg.dataset.q);return}
 const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
 if(a==='cardok'){await cardOk();return}if(a==='cardalt'){if(st.card){st.card.open=!st.card.open;render()}return}if(a==='cardpick'){cardPick(b.dataset.id);return}if(a==='cardno'){st.card=null;render();return}
 const c=cur0(),m=c&&c.m[b.dataset.i];if(!m)return;
@@ -479,9 +540,10 @@ else if(a==='sv'){const ex=(st.saved||[]).find(s=>s.c===m.c&&s.conv===c.id);if(e
 else if(a==='dl')showDl(+b.dataset.i);
 else if(a==='imgsave'){const T=await needTools();toast('Enregistrement…');await T.saveRemoteImage(m.img,'nexus-image.jpg')}
 else if(a==='imgnew'){if(m.prompt&&!st.busy)await regenImage(m.prompt)}
+else if(a==='edit'){if(st.busy)return;const i=+b.dataset.i,apres=c.m.length-i-1;if(apres>1&&!confirm('Modifier ce message efface les '+apres+' messages qui suivent. Continuer ?'))return;IMG.supprimer(idsImages({m:c.m.slice(i)}));c.m.splice(i);nx.chargerConversation(paires(c));save();render();const inp=$('#in');inp.value=m.c;inp.dispatchEvent(new Event('input'));inp.focus();try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch{}JN.log('message_modifie',{})}
 else{m.bad=!m.bad;if(m.bad)m.good=false;L('feedback',{bad:m.bad,p:m.p,via:m.via,qtxt:(c.m[b.dataset.i-1]||{}).c?.slice(0,200),atxt:m.c.slice(0,300)});save();render()}};
 g('dlmenu').addEventListener('click',async e=>{const b=e.target.closest('button');if(e.target.id==='dlmenu'||(b&&!b.dataset.fmt)){g('dlmenu').style.display='none';return}if(b&&b.dataset.fmt){g('dlmenu').style.display='none';await exportMsg(b.dataset.fmt)}});
-$('#hl').onclick=e=>{const d=e.target.closest('[data-del]');if(d){const gone=st.convs.find(c=>c.id==d.dataset.del);if(gone)IMG.supprimer(idsImages(gone));st.convs=st.convs.filter(c=>c.id!=d.dataset.del);if(st.cur==d.dataset.del)st.cur=null;save();rhist();return}const o=e.target.closest('[data-o]');if(o){pf=null;chip();st.cur=+o.dataset.o;save();render();view('chat');rehydrater(cur0())}};
+$('#hl').onclick=e=>{const sh=e.target.closest('[data-sh]');if(sh){partager(st.convs.find(c=>c.id==sh.dataset.sh));return}const d=e.target.closest('[data-del]');if(d){const gone=st.convs.find(c=>c.id==d.dataset.del);if(gone)IMG.supprimer(idsImages(gone));st.convs=st.convs.filter(c=>c.id!=d.dataset.del);if(st.cur==d.dataset.del)st.cur=null;save();rhist();return}const o=e.target.closest('[data-o]');if(o){pf=null;chip();st.cur=+o.dataset.o;nx.chargerConversation(paires(cur0()));save();render();view('chat');rehydrater(cur0())}};
 $('#stock').onclick=async e=>{const del=e.target.closest('[data-svdel]');if(del){st.saved=(st.saved||[]).filter(s=>s.id!=del.dataset.svdel);S.s('saved',st.saved);rhist();toast('Supprimé');return}const cp=e.target.closest('[data-svcp]');if(cp){const s=(st.saved||[]).find(x=>x.id==cp.dataset.svcp);if(s)toast(await copy(s.c)?'Copié':'Copie impossible')}};
 addEventListener('online',upd);addEventListener('offline',upd);
 if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(e=>L('sw_error',{msg:e.message})));
@@ -504,8 +566,9 @@ if(FR)FR.addEventListener('click',async e=>{const b=e.target.closest('[data-a]')
  else if(k==='frclose')FR.hidden=true
  else if(k==='instnow'){try{promptInstall.prompt();const r=await promptInstall.userChoice;JN.log('install_choix',{etat:r&&r.outcome});promptInstall=null;FR.hidden=true}catch{}}
  else if(k==='instoff'){S.s('inst_off',true);frEtape()}});
-pret.then(()=>{frEtape();setTimeout(envoyerRapport,6000)});
+// L'écran d'accueil (information + consentement) s'affiche immédiatement, sans attendre la connexion aux IA.
+frEtape();pret.then(()=>{pbadge();setTimeout(envoyerRapport,6000)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)envoyerRapport()});
-render();rehydrater(cur0());upd();view('chat');viewportDiag('start');setTimeout(()=>viewportDiag('1s'),1000);addEventListener('resize',()=>viewportDiag('resize'));addEventListener('pageshow',()=>view('chat'));setTimeout(upd,1500);setInterval(()=>{upd();pbadge()},60000);
+nx.chargerConversation(paires(cur0()));render();rehydrater(cur0());upd();view('chat');viewportDiag('start');setTimeout(()=>viewportDiag('1s'),1000);addEventListener('resize',()=>viewportDiag('resize'));addEventListener('pageshow',()=>view('chat'));setTimeout(upd,1500);setInterval(()=>{upd();pbadge()},60000);
 JN.instrumenter({version:V,standalone:isStandalone()});
 L('start',{v:V});
