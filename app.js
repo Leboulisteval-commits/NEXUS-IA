@@ -2,12 +2,12 @@ import { NexusCorpsV12, NexusRate, ajouterMemoire, CATALOGUES } from "./nexus-co
 import * as JN from "./journal.js";
 import { GUIDE_HTML } from "./guide.js";
 import { VERSION, WORKER_URL, SITE_URL, LIMITES_JOUR, MODELES_PERSO } from "./config.js";
-import { PAGES, ORDRE, ACCUEIL } from "./legal.js";
+import { PAGES, ORDRE, ACCUEIL, LEGAL } from "./legal.js";
 import { compresser, texteLisible, normaliserReponse } from "./compression.js";
 import * as IMG from "./stockage.js";
 const $=s=>document.querySelector(s),V=VERSION;
 const S={g(k,d){try{const v=localStorage.getItem('nexus_'+k);return v===null?d:JSON.parse(v)}catch{return d}},s(k,v){try{localStorage.setItem('nexus_'+k,JSON.stringify(v));return true}catch(e){return false}}};
-const st={perso:S.g('perso',[]),legal:null,card:null,on:S.g('on',{}),convs:S.g('convs',[]),cur:S.g('cur',null),saved:S.g('saved',[]),busy:0,tests:[],sug:null,msg:''};
+const st={acc:{},perso:S.g('perso',[]),legal:null,card:null,on:S.g('on',{}),convs:S.g('convs',[]),cur:S.g('cur',null),saved:S.g('saved',[]),busy:0,tests:[],sug:null,msg:''};
 let pf=null;
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const norm=t=>t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/['’]/g,' ').replace(/\s+/g,' ').trim();
@@ -44,8 +44,10 @@ const SUG=[{i:'👋',t:'Bonjour !'},{i:'🌤️',t:'Météo à Paris',q:'Météo
 function pick3(){const a=[...SUG];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,3)}
 const SUG2=[{i:'🎨',t:'Génère-moi une image de coucher de soleil'},{i:'🌡️',t:'Convertis 25 °C en °F'},{i:'⏳',t:'Combien de jours avant Noël ?'},{i:'🐍',t:'Écris un script Python pour trier une liste'},{i:'💡',t:'Donne-moi une idée de cadeau'},{i:'🧘',t:'Un exercice de respiration de 2 minutes'},{i:'🗺️',t:'Idées de week-end en France'},{i:'🔤',t:'Corrige : je suis aller au marché'},{i:'📝',t:'Aide-moi à écrire un message poli'},{i:'🎵',t:'Une idée de playlist pour travailler'}];SUG.push(...SUG2);
 function sugHtml(){const x=st.sug[0];return'<button class="sug fl" data-q="'+esc(x.q||x.t)+'">'+x.i+' '+esc(x.t)+'</button>'}
-function welcome(){if(!st.sug)st.sug=pick3();return'<div class="wel"><div class="sugs">'+sugHtml()+'</div></div>'}
-function syncAv(){const b=document.getElementById('bgav');if(!b)return;const c=cur0(),v=document.querySelector('.v.on'),chat=!v||v.id==='v-chat';b.className=chat?((!c||!c.m.length)?'home':'chat'):'off'}
+const puterVisible=()=>!puterOK&&!!window.puter&&S.g('fr_ok',false);
+function pillsHtml(){let inst=false;try{inst=installVisible()}catch{}return'<div class="pills"><button id="pbadge" class="pbadge" data-a="pcn" type="button" style="display:'+(puterVisible()?'inline-flex':'none')+'">🔌 Connecter Puter</button>'+(inst?'<button class="pbadge" data-a="instpill" type="button">📲 Installer Nexus</button>':'')+'</div>'}
+function welcome(){if(!st.sug)st.sug=pick3();return'<div class="wel"><div class="sugs">'+sugHtml()+'</div>'+pillsHtml()+'</div>'}
+function syncAv(){const b=document.getElementById('bgav');if(!b)return;const c=cur0(),v=document.querySelector('.v.on'),chat=!v||v.id==='v-chat';const k=chat?((!c||!c.m.length)?'home':'chat'):'off';if(b.className!==k)b.className=k}
 const avw=document.querySelector('#bgav .avw');let dernierAv='';
 function animAv(){if(document.hidden||!avw)return;const c=cur0();if(c&&c.m.length&&Math.random()<.5)return;const k=['doWave','doWink','doSpin','doHop'].filter(x=>x!==dernierAv)[Math.floor(Math.random()*3)];dernierAv=k;avw.classList.add(k);setTimeout(()=>avw.classList.remove(k),2400)}
 setInterval(animAv,5200);setTimeout(animAv,1200);
@@ -70,7 +72,7 @@ async function rehydrater(c){if(!c)return;let change=false;for(const m of c.m){i
 function cur(){let c=cur0();if(!c){c={id:Date.now(),t:'',d:Date.now(),m:[]};st.convs.push(c);st.cur=c.id}return c}
 function md(t){const sp=[],k=h=>{sp.push(h);return'\u0001'+(sp.length-1)+'\u0001'};let h=String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 h=h.replace(/```\w*\n?([\s\S]*?)```/g,(m,c)=>k('<pre><code>'+c.replace(/\n$/,'')+'</code></pre>')).replace(/`([^`\n]+)`/g,(m,c)=>k('<code>'+c+'</code>'));
-const inl=x=>x.replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<i>$2</i>').replace(/\[([^\]]+)\]\((https?:[^)"\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
+const inl=x=>x.replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<i>$2</i>').replace(/(^|[\s(])_([^_\n]+)_(?=[\s.,;:!?)]|$)/g,'$1<i>$2</i>').replace(/\[([^\]]+)\]\((https?:[^)"\s]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>');
 const ls=h.split('\n'),o=[],isR=x=>/^\s*\|.*\|\s*$/.test(x);
 for(let i=0;i<ls.length;){if(isR(ls[i])){let j=i;while(j<ls.length&&isR(ls[j]))j++;const rows=ls.slice(i,j).filter(r=>!/^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/.test(r)).map(r=>r.trim().replace(/^\||\|$/g,'').split('|').map(x=>x.trim()));if(j-i>=2&&rows.length){o.push(k('<div class="tb"><table>'+rows.map((r,ri)=>'<tr>'+r.map(x=>(ri===0?'<th>':'<td>')+inl(x)+(ri===0?'</th>':'</td>')).join('')+'</tr>').join('')+'</table></div>'));i=j;continue}}o.push(ls[i]);i++}
 h=o.join('\n');
@@ -80,11 +82,13 @@ return h.replace(/\n/g,'<br>').replace(/\u0001(\d+)\u0001/g,(m,i)=>sp[i]).replac
 function fileThumb(f){if(!f)return'';if(f.kind==='image'&&(f.thumb||f.full))return'<div class="ath"><img class="th" data-lb="'+esc(f.full||f.thumb)+'" src="'+esc(f.thumb||f.full)+'" alt="'+esc(f.name)+'"><span>'+esc(f.name)+'</span></div>';return'<div class="ath"><div class="fi">'+(f.kind==='image'?'🖼️':'📄')+'</div><span>'+esc(f.name)+(f.size?' · '+kb(f.size):'')+'</span></div>'}
 function render(){const c=cur0(),e=$('#msgs');if(!c||!c.m.length){e.innerHTML=welcome()+cardHtml();syncAv();return}
 e.innerHTML=c.m.map((m,i)=>{if(m.r==='user')return`<div class="m user"><div class="bb">${fileThumb(m.file)}${esc(m.c)}</div></div>`;
-const body=m.img?'<div>'+md(m.c)+'</div><img class="gimg" loading="lazy" data-lb="'+esc(m.img)+'" src="'+esc(m.img)+'" alt="'+esc(m.prompt||'image')+'">':md(m.c);
+const body=m.img?'<div>'+md(m.c)+'</div><img class="gimg" data-lb="'+esc(m.img)+'" src="'+esc(m.img)+'" alt="'+esc(m.prompt||'image')+'">':md(m.c);
 const srcs=(m.src&&m.src.length)?'<div class="srcs">🔎 Sources : '+m.src.filter(x=>/^https?:/i.test(x.u)).map(x=>'<a href="'+esc(x.u)+'" target="_blank" rel="noopener">'+esc(x.t)+'</a>').join(' · ')+'</div>':'';
 return`<div class="m ai"><div class="bb">${body}</div>${srcs}<div class="mt"><span class="who"><img src="avatar.png" class="av" alt="">NEXUS</span><button data-a="cp" data-i="${i}" title="Copier">📋</button><button data-a="tts" data-i="${i}" title="Écouter">🔊</button>${m.img?`<button data-a="imgsave" data-i="${i}">💾</button><button data-a="imgnew" data-i="${i}">🔄</button>`:(m.err?'':`<button data-a="dl" data-i="${i}">⬇️</button>`)}<button data-a="sv" data-i="${i}">Sauvegarder</button><button data-a="gd" data-i="${i}" class="${m.good?'on':''}" title="Bonne réponse">👍</button><button data-a="bd" data-i="${i}" class="${m.bad?'on bad':''}" title="Mauvaise réponse">👎</button>${m.pbtn?'<button class="b2 pcn" data-a="pcn">🔌 Se connecter à Puter (gratuit)</button>':''}${(m.via&&!m.err&&!m.img)?`<button data-a="re" data-i="${i}">🔁 Redemander à une autre IA</button>`:''}</div></div>`}).join('')+(st.busy?'<div class="m ai"><div class="bb" id="typ">'+esc(st.msg||'…')+'</div></div>':'')+cardHtml();e.scrollTop=e.scrollHeight;syncAv()}
 function openLb(s){const l=$('#lb');if(!l)return;l.querySelector('img').src=s;l.hidden=false;JN.log('plein_ecran',{})}
 $('#lb').onclick=()=>{$('#lb').hidden=true};
+// une image qui finit de charger ne doit pas se cacher derrière la barre de saisie
+$('#msgs').addEventListener('load',ev=>{const t=ev.target;if(t&&t.classList&&t.classList.contains('gimg')){const m=$('#msgs');m.scrollTop=m.scrollHeight}},true);
 function say(c,o){if(typeof o.c==='string'&&!o.err)o.c=normaliserReponse(o.c);c.m.push({r:'ai',...o});save();render()}
 // ---------- Nexus : créé UNE seule fois ----------
 const nx=new NexusCorpsV12();
@@ -156,7 +160,7 @@ async function demarrer(){
 }
 const pret=demarrer();
 function upd(){pbadge();$('#stt').textContent=navigator.onLine?(actifs().length?'Prêt':'Aucune IA connectée'):'Hors ligne — fonctions locales seulement'}
-function pbadge(){const b=$('#pbadge');if(!b)return;b.style.display=(!puterOK&&window.puter&&S.g('fr_ok',false))?'inline-flex':'none'}
+function pbadge(){const b=$('#pbadge');if(!b)return;b.style.display=puterVisible()?'inline-flex':'none'}
 async function puterConnexion(){puterSignIn=true;try{if(!window.puter)throw new Error('Puter n\'a pas pu se charger (réseau ?)');JN.log('puter_connexion',{etat:'demande'});await window.puter.auth.signIn();JN.log('puter_connexion',{etat:'ok'});const pn=S.g('pannes',{});delete pn.puter;S.s('pannes',pn);location.reload()}catch(x){JN.log('puter_connexion',{etat:'echec',msg:String(x&&x.message||x)});toast('Puter : '+(x&&x.message||'connexion annulée'))}finally{puterSignIn=false}}
 
 // ---------- Fichier joint -> carte d'action (sans nom d'IA) ----------
@@ -269,7 +273,7 @@ async function reask(i){
 const memHtml=()=>nx.memoires.length?nx.memoires.map((x,i)=>'<div class="set-line"><b style="font-weight:400">'+esc(x.texte||x.t||'')+'</b><button class="ib" data-a="memdel" data-i="'+i+'">✕</button></div>').join('')+'<button class="b2 r" data-a="memclr">Tout oublier</button>':'<div class="set-note">Rien de retenu pour l\'instant.</div>';
 const slugp=m=>String(m).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
 const persoId=p=>'perso-'+slugp(p.nom||p.model);
-const INP='style="width:100%;margin-top:6px;padding:10px;border-radius:10px;border:1px solid var(--line);font:inherit;background:#fff"';
+const INP='style="width:100%;margin-top:6px;padding:10px;border-radius:10px;border:1px solid var(--line);font:inherit;background:var(--card);color:var(--tx)"';
 const NOMS={cloudflare:'Cloudflare',puter:'Puter',groq:'Groq',openrouter:'OpenRouter'};
 const nomFourn=f=>NOMS[f]||(String(f).startsWith('perso-')?((st.perso.find(p=>persoId(p)===f)||{}).nom||f.slice(6)):f);
 function testHtml(){return st.tests.length?st.tests.map(t=>'<div class="set-line"><b style="font-weight:600">'+esc(t.nom)+'</b><span class="h">'+(t.ok?'✅ répond · '+esc(t.d):(t.ok===null?'— '+esc(t.d):'❌ '+esc(t.d)))+'</span></div>').join(''):''}
@@ -284,13 +288,13 @@ function appliquerApparence(){
 }
 try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{if(S.g('mode','auto')==='auto')appliquerApparence()})}catch{}
 function apparenceHtml(){const th=S.g('theme','nexus'),mode=S.g('mode','auto');
-  return '<div class="set-card"><div class="set-title">Apparence</div><div class="set-sub" style="margin-top:8px">Thème</div><div class="seg">'+THEMES.map(([k,n,g])=>'<button class="b2'+(th===k?' pri':'')+'" data-a="theme" data-k="'+k+'"><span class="dot" style="background:'+g+'"></span>'+n+'</button>').join('')+'</div><div class="set-sub">Mode</div><div class="seg">'+[['light','☀️ Clair'],['dark','🌙 Sombre'],['auto','Auto']].map(([k,n])=>'<button class="b2'+(mode===k?' pri':'')+'" data-a="modeset" data-k="'+k+'">'+n+'</button>').join('')+'</div><div class="set-note">« Auto » suit le réglage de ton téléphone. Le bouton ☀️/🌙 en haut à droite change aussi de mode.</div></div>'}
-// ---- Mesure d'audience anonyme : seulement des compteurs, sans contenu ni identifiant conservé (désactivable dans Paramètres → Confidentialité) ----
+  return '<div class="set-sub" style="margin-top:12px">Thème</div><div class="seg">'+THEMES.map(([k,n,g])=>'<button class="b2'+(th===k?' pri':'')+'" data-a="theme" data-k="'+k+'"><span class="dot" style="background:'+g+'"></span>'+n+'</button>').join('')+'</div><div class="set-sub">Mode</div><div class="seg">'+[['light','☀️ Clair'],['dark','🌙 Sombre'],['auto','Auto']].map(([k,n])=>'<button class="b2'+(mode===k?' pri':'')+'" data-a="modeset" data-k="'+k+'">'+n+'</button>').join('')+'</div><div class="set-note">« Auto » suit le réglage de ton téléphone. Le bouton ☀️/🌙 en haut à droite change aussi de mode.</div>'}
+// ---- Mesure d'audience anonyme : seulement des compteurs, sans contenu ni identifiant conservé (désactivable dans Réglages → Confidentialité et données) ----
 const AUD={n:S.g('aud_n',{})};let audEnCours=false;
 const audActif=()=>S.g('aud',true)!==false;
 function audCompte(k,n=1){if(!audActif())return;AUD.n[k]=(AUD.n[k]||0)+n;S.s('aud_n',AUD.n)}
 async function audPing(ouverture=false){
-  if(!audActif()||audEnCours||!navigator.onLine||cfV<4||!cfCaps.audience)return;
+  if(!audActif()||!S.g('fr_ok',false)||audEnCours||!navigator.onLine||cfV<4||!cfCaps.audience)return;
   const n={...AUD.n},app=isStandalone(),inst=!S.g('inst_sent',false)&&(app||S.g('inst_evt',false));
   if(!ouverture&&!inst){if(!Object.values(n).some(v=>v>0))return;if(Date.now()-S.g('aud_t',0)<600e3)return}
   audEnCours=true;
@@ -311,7 +315,7 @@ function installHtml(){const u=navigator.userAgent||'',p=plat();
   if(p==='ios'){const safari=!/CriOS|FxiOS|EdgiOS|OPiOS/.test(u);return '<ol class="steps"><li>Touche le bouton <b>Partager</b> <span class="ico">⬆️</span> (le carré avec une flèche vers le haut), en bas de l\'écran'+(/iPad/.test(u)?' ou en haut':'')+'.</li><li>Fais défiler le menu et touche <b>« Sur l\'écran d\'accueil »</b>.</li><li>Touche <b>Ajouter</b>. Nexus apparaît alors comme une application : ouvre-le depuis son icône.</li></ol>'+(safari?'':'<p class="note">Tu utilises un autre navigateur que Safari : si « Sur l\'écran d\'accueil » n\'apparaît pas, ouvre cette page dans <b>Safari</b> et recommence.</p>')}
   return (promptInstall?'<button class="b2 pri" data-a="instnow">📲 Installer Nexus maintenant</button><p class="note">ou à la main :</p>':'')+'<ol class="steps"><li>Touche le menu du navigateur <b>⋮</b> (trois points, en haut à droite'+(/SamsungBrowser/.test(u)?' ; sur Samsung Internet : le menu ≡ en bas':'')+').</li><li>Touche <b>« Installer l\'application »</b> (ou <b>« Ajouter à l\'écran d\'accueil »</b>).</li><li>Confirme. Nexus apparaît sur ton écran d\'accueil : ouvre-le depuis son icône.</li></ol>'}
 // ---- Rapport technique anonyme (accord de l'utilisateur obligatoire) ----
-function deviceId(){let d=S.g('did','');if(!d){d=(crypto.randomUUID?crypto.randomUUID():'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,12));S.s('did',d)}return d}
+function deviceId(){let d=S.g('did',''),t=S.g('did_t',0);if(d&&!t){t=Date.now();S.s('did_t',t)}if(d&&Date.now()-t>365*864e5)d='';if(!d){d=(crypto.randomUUID?crypto.randomUUID():'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,12));S.s('did',d);S.s('did_t',Date.now())}return d}
 function envInfo(){const u=navigator.userAgent||'',os=/iPhone|iPad|iPod/.test(u)?'iOS':/Android/.test(u)?'Android':/Windows/.test(u)?'Windows':/Mac OS X|Macintosh/.test(u)?'macOS':/Linux/.test(u)?'Linux':'?',ver=((u.match(/(?:OS|Android|Windows NT|Mac OS X) ([\d._]+)/)||[])[1]||'').replace(/_/g,'.').split('.').slice(0,2).join('.'),nav=/EdgA?\/|EdgiOS/.test(u)?'Edge':/SamsungBrowser/.test(u)?'Samsung':/OPR\//.test(u)?'Opera':/Firefox|FxiOS/.test(u)?'Firefox':/CriOS|Chrome/.test(u)?'Chrome':/Safari/.test(u)?'Safari':'?',nv=(u.match(/(?:Version|CriOS|Chrome|Firefox|FxiOS|EdgA?|EdgiOS)\/(\d+)/)||[])[1]||'';
   return{os,os_v:ver,nav,nav_v:nv,ecran:[screen.width,screen.height,+(devicePixelRatio||1).toFixed(2)],fenetre:[innerWidth,innerHeight],standalone:isStandalone(),langue:(navigator.language||'').slice(0,5),mem:navigator.deviceMemory||null,v:V}}
 let envoiEnCours=false;
@@ -335,28 +339,42 @@ async function envoyerAvis(){
   catch(e){toast('Envoi impossible : vérifie ta connexion')}finally{b.disabled=false}}
 function rset(){
 st.legal=null;
-const pu=nx.annuaire.fournisseurEnPause('puter');
+const pu=nx.annuaire.fournisseurEnPause('puter'),m0=MODELES_PERSO[0],mail=LEGAL.contact;
+const acc=(id,ic,t,s,b)=>'<details class="acc" data-acc="'+id+'"'+(st.acc[id]?' open':'')+'><summary><span class="acc-i">'+ic+'</span><span class="acc-t"><b>'+t+'</b><small>'+s+'</small></span><span class="acc-c" aria-hidden="true">›</span></summary><div class="acc-b">'+b+'</div></details>';
 let h='<button class="b2" data-v="chat" style="margin-bottom:12px">← Retour au chat</button>';
-h+='<div class="set-card"><div class="set-title">Guide</div><div class="set-note">Comment utiliser Nexus et ajouter ta propre IA.</div><button class="b2" data-v="guide">📖 Ouvrir le guide</button></div>';
-h+=apparenceHtml();
-if(!isStandalone()&&plat()!=='autre')h+='<div class="set-card"><div class="set-title">Installer Nexus</div><div class="set-note">Ajoute Nexus à ton écran d\'accueil : il s\'ouvre alors comme une vraie application, en plein écran.</div><button class="b2" data-a="inst">📲 Comment faire</button></div>';
-h+='<div class="set-card"><div class="set-title">Compte Puter</div><div class="set-note">'+(puterOK?(pu&&pu.kind==='quota'?'✅ Connecté. Ton crédit gratuit Puter semble épuisé pour le moment : Nexus utilise d\'autres IA en attendant.':'✅ Connecté. Nexus utilise en priorité les crédits de ton compte Puter, ce qui économise les crédits partagés.'):'Connecte-toi (gratuit, sans carte bancaire) pour utiliser en priorité les crédits de ton compte Puter.')+'</div><button class="b2" data-a="pl">'+(puterOK?'Se déconnecter de Puter':'🔌 Se connecter à Puter')+'</button></div>';
-const m0=MODELES_PERSO[0];
-h+='<div class="set-card"><details id="paBox"'+(st.perso.length?' open':'')+'><summary class="set-title" style="cursor:pointer">IA personnelles</summary><div class="set-note" style="margin-top:8px">Ajoute ta propre IA (clé API) : Nexus l\'utilisera <b>en premier</b>, ce qui économise les crédits communs. Si tu as une clé pour un fournisseur que Nexus utilise déjà (Groq, OpenRouter, Cloudflare), garde <b>*</b> comme modèle : tous les modèles de Nexus passeront par ta clé. Ta clé reste uniquement sur cet appareil.</div>';
-st.perso.forEach((p,k)=>{h+='<div class="set-line"><label class="sw"><input type="checkbox" data-pa-on="'+k+'"'+(p.actif===false?'':' checked')+'></label><b>'+esc(p.nom||p.model)+'</b><small class="h">'+esc(p.model==='*'?'tous les modèles Nexus':p.model)+'</small><button class="ib" data-a="padel" data-i="'+k+'" title="Supprimer">✕</button></div>'});
-h+='<div class="set-sub" style="margin-top:12px">Ajouter une IA</div><select id="pa-tpl" '+INP+'>'+MODELES_PERSO.map((m,k)=>'<option value="'+k+'">'+esc(m.nom)+'</option>').join('')+'</select>'
+// 1. Aide
+let b='<button class="b2" data-v="guide">📖 Ouvrir le guide</button>';
+if(!isStandalone()&&plat()!=='autre')b+='<button class="b2" data-a="inst">📲 Installer Nexus sur l\'écran d\'accueil</button>';
+b+='<div class="set-sub">Une remarque, une idée ?</div><div class="set-note">Dis-nous ce qui ne va pas ou ce que tu aimerais. Ton message est envoyé à l\'éditeur de Nexus. N\'y mets pas d\'information personnelle ou sensible.</div><select id="fb-cat" '+INP+'><option value="suggestion">💡 Suggestion</option><option value="probleme">🐞 Problème</option><option value="autre">💬 Autre</option></select><textarea id="fb-msg" maxlength="2000" rows="4" placeholder="Ton message…" '+INP+'></textarea><input id="fb-ct" type="text" maxlength="120" placeholder="E-mail pour te répondre (facultatif)" autocomplete="off" '+INP+'><button class="b2 pri" id="fb-go" data-a="fbgo">📨 Envoyer</button>';
+if(mail)b+='<div class="set-note">Tu peux aussi écrire à <a href="mailto:'+esc(mail)+'">'+esc(mail)+'</a>.</div>';
+h+=acc('aide','📖','Aide et contact','Guide, installation, remarque',b);
+// 2. Apparence
+h+=acc('app','🎨','Apparence','Thème et mode clair / sombre',apparenceHtml());
+// 3. Comptes et IA
+b='<div class="set-sub">Compte Puter</div><div class="set-note">'+(puterOK?(pu&&pu.kind==='quota'?'✅ Connecté. Ton crédit gratuit Puter semble épuisé pour le moment : Nexus utilise d\'autres IA en attendant.':'✅ Connecté. Nexus utilise en priorité les crédits de ton compte Puter, ce qui économise les crédits partagés.'):'Connecte-toi (gratuit, sans carte bancaire) pour utiliser en priorité les crédits de ton compte Puter.')+'</div><button class="b2" data-a="pl">'+(puterOK?'Se déconnecter de Puter':'🔌 Se connecter à Puter')+'</button>';
+b+='<div class="set-sub">IA personnelles</div><div class="set-note">Ajoute ta propre IA (clé API) : Nexus l\'utilisera <b>en premier</b>, ce qui économise les crédits communs. Si tu as une clé pour un fournisseur que Nexus utilise déjà (Groq, OpenRouter, Cloudflare), garde <b>*</b> comme modèle : tous les modèles de Nexus passeront par ta clé. Ta clé reste uniquement sur cet appareil.</div><div id="paBox">';
+st.perso.forEach((p,k)=>{b+='<div class="set-line"><label class="sw"><input type="checkbox" data-pa-on="'+k+'"'+(p.actif===false?'':' checked')+'></label><b>'+esc(p.nom||p.model)+'</b><small class="h">'+esc(p.model==='*'?'tous les modèles Nexus':p.model)+'</small><button class="ib" data-a="padel" data-i="'+k+'" title="Supprimer">✕</button></div>'});
+b+='<div class="set-sub" style="margin-top:12px">Ajouter une IA</div><select id="pa-tpl" '+INP+'>'+MODELES_PERSO.map((m,k)=>'<option value="'+k+'">'+esc(m.nom)+'</option>').join('')+'</select>'
  +'<input id="pa-nom" type="text" placeholder="Nom (ex. Mon Groq)" autocomplete="off" value="'+esc(m0.nom)+'" '+INP+'><input id="pa-url" type="url" placeholder="Adresse de l\'API (https://…)" autocomplete="off" value="'+esc(m0.url)+'" '+INP+'><input id="pa-key" type="password" placeholder="Clé API" autocomplete="off" '+INP+'><input id="pa-model" type="text" list="pa-dl" placeholder="Modèle" autocomplete="off" autocapitalize="off" value="'+esc(m0.model)+'" '+INP+'><datalist id="pa-dl">'+modelesDe(m0).map(x=>'<option value="'+esc(x)+'">').join('')+'</datalist>'
- +'<div class="set-note" id="pa-aide">Clé à créer sur : '+esc(m0.aide)+'</div><button class="b2" data-a="paadd">➕ Ajouter cette IA</button></details></div>';
-h+='<div class="set-card"><div class="set-title">Test</div><button class="b2" data-a="tt" id="tt">▶ Tester mes IA</button><div id="tres">'+testHtml()+'</div><div class="set-note">Envoie simplement « 1 » à un modèle de chaque fournisseur pour vérifier qu\'il répond (coût minimal). Une panne d\'un seul modèle n\'écarte pas son fournisseur.</div></div>';
-h+='<div class="set-card"><div class="set-title">Mémoire de Nexus</div><div class="set-note">Nexus retient, sur ce téléphone, ce que tu lui demandes de retenir (ex : « je m\'appelle … »).</div>'+memHtml()+'</div>';
-h+='<div class="set-card"><div class="set-title">Voix de Nexus</div><div class="set-note">Nexus lit les réponses avec la voix de ton appareil (gratuit, hors connexion).</div><select id="voxsel" '+INP+'><option value="">Voix de l\'appareil : automatique</option>'+voixFR().map(v=>'<option value="'+esc(v.name)+'"'+(v.name===voixNom?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'</select><button class="b2" data-a="voxt">🔊 Écouter un exemple</button></div>';
-h+='<div class="set-card"><div class="set-title">Une remarque, une idée ?</div><div class="set-note">Dis-nous ce qui ne va pas ou ce que tu aimerais. Ton message est envoyé à l\'éditeur de Nexus. N\'y mets pas d\'information personnelle ou sensible.</div><select id="fb-cat" '+INP+'><option value="suggestion">💡 Suggestion</option><option value="probleme">🐞 Problème</option><option value="autre">💬 Autre</option></select><textarea id="fb-msg" maxlength="2000" rows="4" placeholder="Ton message…" '+INP+'></textarea><input id="fb-ct" type="text" maxlength="120" placeholder="E-mail pour te répondre (facultatif)" autocomplete="off" '+INP+'><button class="b2 pri" id="fb-go" data-a="fbgo">📨 Envoyer</button></div>';
-h+='<div class="set-card"><div class="set-title">Journal</div><div class="set-note" id="jcount">…</div><div class="set-note">Tout ce qui se passe dans l\'app est enregistré sur ton appareil (y compris tes messages). Les clés sont masquées.</div><label class="set-line sw" style="gap:10px"><input type="checkbox" id="tel-on"'+(S.g('tel',null)===true?' checked':'')+'><span style="font-size:13px;flex:1">Envoyer chaque jour un <b>rapport technique anonyme</b> (erreurs, pannes d\'IA, type d\'appareil) pour aider à corriger Nexus. Jamais le contenu de tes messages.</span></label><div class="j-row" data-a="vj"><span>👁️</span><b>Voir le journal</b><span>›</span></div><textarea id="rep" readonly placeholder="Le journal apparaît ici" style="display:none"></textarea><button class="b2" data-a="jdl">📥 Télécharger le journal complet</button><button class="b2" data-a="jcp">📋 Copier les 300 dernières lignes</button><button class="b2" data-a="jclr">🗑️ Vider le journal</button></div>';
-h+='<div class="set-card"><div class="set-title">Confidentialité</div><label class="set-line sw" style="gap:10px"><input type="checkbox" id="aud-on"'+(audActif()?' checked':'')+'><span style="font-size:13px;flex:1">Mesure d\'audience <b>anonyme</b> : compter ma visite (aucun contenu, aucun identifiant conservé).</span></label></div>';
-h+='<div class="set-card"><div class="set-title">Mes données</div><div class="set-note">Tout est stocké sur cet appareil. Tu peux l\'exporter ou tout effacer à tout moment.</div><button class="b2" data-a="dexp">📦 Exporter mes données</button><button class="b2 r" data-a="all">Tout effacer (conversations, images, mémoire, IA perso, journal)</button></div>';
-h+='<div class="legal-bas">'+ORDRE.map(k=>'<a href="#" data-a="leg" data-p="'+k+'">'+PAGES[k][0]+'</a>').join(' · ')+'<br>NEXUS AI v'+V+'</div>';
+ +'<div class="set-note" id="pa-aide">Clé à créer sur : '+esc(m0.aide)+'</div><button class="b2" data-a="paadd">➕ Ajouter cette IA</button></div>';
+b+='<div class="set-sub">Test</div><button class="b2" data-a="tt" id="tt">▶ Tester mes IA</button><div id="tres">'+testHtml()+'</div><div class="set-note">Envoie simplement « 1 » à un modèle de chaque fournisseur pour vérifier qu\'il répond (coût minimal). Une panne d\'un seul modèle n\'écarte pas son fournisseur.</div>';
+h+=acc('ia','🤖','Comptes et IA','Puter, IA personnelles, test',b);
+// 4. Mémoire et voix
+b='<div class="set-note">Nexus retient, sur cet appareil, ce que tu lui demandes de retenir (ex : « je m\'appelle … »).</div>'+memHtml()+'<div class="set-sub">Voix de Nexus</div><div class="set-note">Nexus lit les réponses avec la voix de ton appareil (gratuit, hors connexion).</div><select id="voxsel" '+INP+'><option value="">Voix de l\'appareil : automatique</option>'+voixFR().map(v=>'<option value="'+esc(v.name)+'"'+(v.name===voixNom?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'</select><button class="b2" data-a="voxt">🔊 Écouter un exemple</button>';
+h+=acc('mem','🧠','Mémoire et voix','Ce que Nexus retient, voix de lecture',b);
+// 5. Confidentialité et données
+b='<label class="set-line sw" style="gap:10px"><input type="checkbox" id="aud-on"'+(audActif()?' checked':'')+'><span style="font-size:13px;flex:1">Mesure d\'audience <b>anonyme</b> : compter ma visite (aucun contenu, aucun identifiant conservé).</span></label>'
+ +'<label class="set-line sw" style="gap:10px"><input type="checkbox" id="tel-on"'+(S.g('tel',null)===true?' checked':'')+'><span style="font-size:13px;flex:1">Envoyer chaque jour un <b>rapport technique anonyme</b> (erreurs, pannes d\'IA, type d\'appareil) pour aider à corriger Nexus. Jamais le contenu de tes messages.</span></label>'
+ +'<div class="set-sub">Mes données</div><div class="set-note">Tout est stocké sur cet appareil. Tu peux l\'exporter ou tout effacer à tout moment.</div><button class="b2" data-a="dexp">📦 Exporter mes données</button><button class="b2 r" data-a="all">Tout effacer (conversations, images, mémoire, IA perso, journal)</button>'
+ +'<div class="legal-bas" style="margin:14px 0 0">'+ORDRE.map(k=>'<a href="#" data-a="leg" data-p="'+k+'">'+PAGES[k][0]+'</a>').join(' · ')+'</div>';
+h+=acc('priv','🔒','Confidentialité et données','Mesure d\'audience, rapport, export, effacement',b);
+// 6. Journal
+b='<div class="set-note" id="jcount">…</div><div class="set-note">Tout ce qui se passe dans l\'app est enregistré sur ton appareil (y compris tes messages). Les clés sont masquées.</div><div class="j-row" data-a="vj"><span>👁️</span><b>Voir le journal</b><span>›</span></div><textarea id="rep" readonly placeholder="Le journal apparaît ici" style="display:none"></textarea><button class="b2" data-a="jdl">📥 Télécharger le journal complet</button><button class="b2" data-a="jcp">📋 Copier les 300 dernières lignes</button><button class="b2" data-a="jclr">🗑️ Vider le journal</button>';
+h+=acc('jrn','📋','Journal technique','Enregistrement local, export',b);
+h+='<div class="legal-bas">NEXUS AI v'+V+(mail?'<br><a href="mailto:'+esc(mail)+'">'+esc(mail)+'</a>':'')+'</div>';
 $('#v-set').innerHTML=h;JN.count().then(n=>{const e=$('#jcount');if(e)e.textContent=n+' entrées enregistrées'});
 }
+$('#v-set').addEventListener('toggle',e=>{const d=e.target;if(d&&d.dataset&&d.dataset.acc)st.acc[d.dataset.acc]=d.open},true);
 const modelesDe=m=>m.cat&&CATALOGUES[m.cat]?['*',...CATALOGUES[m.cat].map(x=>x[0])]:[];
 async function tests(){const b=$('#tt');b.disabled=true;b.textContent='⏳ Test…';await pret;const t00=Date.now();JN.log('test_ias',{debut:true});const A=nx.annuaire;
   // un modèle (le moins cher) par fournisseur : on teste le fournisseur, pas chaque modèle
@@ -409,7 +427,8 @@ function view(v){const bar=document.getElementById('bar');if(bar)bar.style.displ
 function rguide(){const p=st.legal&&PAGES[st.legal];$('#v-guide').innerHTML='<button class="b2" data-v="set" style="margin-bottom:12px">← Retour aux paramètres</button><div class="guide">'+(p?'<h2>'+p[0]+'</h2>'+p[1]():GUIDE_HTML)+'</div>'}
 $('#thb').addEventListener('click',()=>{const dark=document.documentElement.getAttribute('data-dark')==='1';S.s('mode',dark?'light':'dark');appliquerApparence();if($('#v-set').classList.contains('on'))rset()});
 document.addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b)return;const v=b.dataset.v;const cur=document.querySelector('.v.on')?.id?.replace('v-','');if(b.classList&&b.classList.contains('head-center')){if(cur==='chat'){newChat();JN.log('nouveau_chat',{via:'logo'})}else view('chat');return}if(v===cur&&v!=='chat')view('chat');else view(v);});
-function newChat(){pf=null;chip();st.sug=null;st.cur=null;nx.effacerConversation();save();render();view('chat')}
+function reAv(){const w=document.querySelector('#bgav .avw');if(!w)return;w.style.animation='none';void w.offsetWidth;w.style.animation=''}
+function newChat(){pf=null;chip();st.sug=null;st.cur=null;nx.effacerConversation();save();render();view('chat');syncAv();reAv();requestAnimationFrame(syncAv);setTimeout(syncAv,120)}
 $('#sb').onclick=()=>send();$('#nw').onclick=newChat;$('#q').oninput=rhist;
 let rec=null,micOn=false,micBase='';
 const INTERRO=/^(qui|que|quoi|quand|où|ou|comment|pourquoi|combien|quel|quelle|quels|quelles|est[- ]ce|peux[- ]tu|peut[- ]on|as[- ]tu|es[- ]tu|tu peux|tu sais|sais[- ]tu|y a[- ]t[- ]il|c'est quoi)\b/i;
@@ -451,7 +470,7 @@ $('#in').addEventListener('input',updSb);
 $('#in').addEventListener('input',e=>{e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,120)+'px'});
 $('#in').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!matchMedia('(pointer:coarse)').matches){e.preventDefault();send()}});
 async function regenImage(q){const c=cur();st.busy=1;st.stop=0;st.msg='Génération…';updSb();render();try{await genImage(c,q)}finally{st.busy=0;st.msg='';updSb();render()}}
-$('#msgs').onclick=async e=>{const lbi=e.target.closest('img[data-lb]');if(lbi){openLb(lbi.dataset.lb);return}const pc=e.target.closest('[data-a="pcn"]');if(pc){puterConnexion();return}const sg=e.target.closest('.sug');if(sg){send(sg.dataset.q);return}
+$('#msgs').onclick=async e=>{const lbi=e.target.closest('img[data-lb]');if(lbi){openLb(lbi.dataset.lb);return}const pc=e.target.closest('[data-a="pcn"]');if(pc){puterConnexion();return}const ip=e.target.closest('[data-a="instpill"]');if(ip){FR.hidden=false;FR.innerHTML='<div class="frb"><h2>Installer Nexus</h2>'+installHtml()+'<button class="b2" data-a="frclose">Fermer</button><button class="b2" data-a="instoff">Ne plus me le proposer</button></div>';return}const sg=e.target.closest('.sug');if(sg){send(sg.dataset.q);return}
 const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
 if(a==='cardok'){await cardOk();return}if(a==='cardalt'){if(st.card){st.card.open=!st.card.open;render()}return}if(a==='cardpick'){cardPick(b.dataset.id);return}if(a==='cardno'){st.card=null;render();return}
 const c=cur0(),m=c&&c.m[b.dataset.i];if(!m)return;
@@ -476,26 +495,17 @@ function viewportDiag(tag){try{const sa=document.getElementById('sa'),r=x=>Math.
 const FR=$('#fr');
 const frShow=h=>{FR.hidden=false;FR.innerHTML='<div class="frb">'+h+'</div>'};
 function frEtape(){if(!FR)return;
-  if(!S.g('fr_ok',false)){frShow('<h2>Bienvenue sur NEXUS AI</h2>'+ACCUEIL+'<p class="note">Détails : <a href="#" data-a="frleg" data-p="confidentialite">confidentialité</a> · <a href="#" data-a="frleg" data-p="cgu">conditions d\'utilisation</a>.</p><button class="b2 pri" data-a="frok">J\'ai compris, continuer</button>');return}
-  if(S.g('tel',null)===null){frShow('<h2>Aider à améliorer Nexus ?</h2><p>Chaque jour, Nexus peut envoyer à son éditeur un <b>rapport technique anonyme</b> : erreurs, pannes d\'IA, type d\'appareil et de navigateur. Cela permet de corriger les problèmes dans les prochaines mises à jour.</p><p><b>Jamais</b> le contenu de tes messages, de tes réponses, de tes fichiers ni de ta mémoire.</p><p class="note">Tu peux changer d\'avis à tout moment dans Paramètres → Journal. <a href="#" data-a="frleg" data-p="confidentialite">En savoir plus</a></p><button class="b2 pri" data-a="telok">Oui, j\'accepte</button><button class="b2" data-a="telno">Non merci</button>');return}
-  if(!S.g('fr_puter',false)&&!puterOK){frShow('<h2>Utilise tes crédits Puter</h2><p>Connecte-toi à <b>Puter</b> (gratuit, sans carte bancaire) : Nexus utilisera en priorité les crédits de ton compte, ce qui économise les crédits partagés et te donne accès à plus de modèles.</p><button class="b2 pri" data-a="frpl">🔌 Se connecter à Puter</button><button class="b2" data-a="frlater">Plus tard</button><p class="note">Tu pourras le faire à tout moment avec le bouton « Connecter Puter » ou dans Paramètres.</p>');return}
-  if(installVisible()){frShow('<h2>Installe Nexus sur ton écran d\'accueil</h2><p>Nexus s\'ouvrira en plein écran, comme une vraie application.</p>'+installHtml()+'<button class="b2 pri" data-a="instok">J\'ai compris</button><button class="b2" data-a="instoff">Ne plus me le montrer</button>');return}
+  if(!S.g('fr_ok',false)){frShow('<h2>Bienvenue sur NEXUS AI</h2>'+ACCUEIL+'<label class="frchk"><input type="checkbox" id="fr-tel"><span><b>Facultatif :</b> j\'accepte l\'envoi quotidien d\'un <b>rapport technique anonyme</b> (erreurs, pannes, type d\'appareil) pour aider à corriger Nexus. Jamais le contenu de mes messages. Modifiable à tout moment dans les Réglages.</span></label><button class="b2 pri" data-a="frok">Accepter et continuer</button><p class="note">En continuant, tu confirmes avoir <b>15 ans ou plus</b> et accepter les <a href="#" data-a="frleg" data-p="cgu">conditions d\'utilisation</a> et la <a href="#" data-a="frleg" data-p="confidentialite">politique de confidentialité</a>.'+(LEGAL.contact?' Contact : <a href="mailto:'+esc(LEGAL.contact)+'">'+esc(LEGAL.contact)+'</a>':'')+'</p>');return}
   FR.hidden=true}
 if(FR)FR.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;e.preventDefault();const k=b.dataset.a;
- if(k==='frok'){S.s('fr_ok',true);JN.log('consentement',{ok:true,version:V});frEtape();pbadge()}
- else if(k==='telok'){S.s('tel',true);JN.log('telemetrie',{etat:'accepte'});frEtape();setTimeout(envoyerRapport,3000)}
- else if(k==='telno'){S.s('tel',false);JN.log('telemetrie',{etat:'refuse'});frEtape()}
- else if(k==='frpl'){S.s('fr_puter',true);FR.hidden=true;puterConnexion()}
- else if(k==='frlater'){S.s('fr_puter',true);frEtape();pbadge()}
+ if(k==='frok'){const t=document.getElementById('fr-tel'),tel=!!(t&&t.checked);S.s('fr_ok',true);S.s('fr_t',Date.now());S.s('tel',tel);S.s('fr_puter',true);JN.log('consentement',{ok:true,version:V,telemetrie:tel});FR.hidden=true;render();pbadge();audDemarrer();if(tel)setTimeout(envoyerRapport,3000)}
  else if(k==='frleg'){const p=PAGES[b.dataset.p];FR.innerHTML='<div class="frb"><button class="b2" data-a="frback">← Retour</button><h2>'+p[0]+'</h2>'+p[1]()+'</div>'}
  else if(k==='frback')frEtape()
  else if(k==='frclose')FR.hidden=true
  else if(k==='instnow'){try{promptInstall.prompt();const r=await promptInstall.userChoice;JN.log('install_choix',{etat:r&&r.outcome});promptInstall=null;FR.hidden=true}catch{}}
- else if(k==='instok'){S.s('inst_snooze',Date.now()+7*864e5);frEtape()}
  else if(k==='instoff'){S.s('inst_off',true);frEtape()}});
 pret.then(()=>{frEtape();setTimeout(envoyerRapport,6000)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)envoyerRapport()});
-const PB=$('#pbadge');if(PB)PB.onclick=puterConnexion;
 render();rehydrater(cur0());upd();view('chat');viewportDiag('start');setTimeout(()=>viewportDiag('1s'),1000);addEventListener('resize',()=>viewportDiag('resize'));addEventListener('pageshow',()=>view('chat'));setTimeout(upd,1500);setInterval(()=>{upd();pbadge()},60000);
 JN.instrumenter({version:V,standalone:isStandalone()});
 L('start',{v:V});
