@@ -298,15 +298,12 @@ export async function saveBlob(blob, name) {
   return 'download';
 }
 
-// ---------- CRÉER des images (Pollinations, adresse gratuite sans clé) ----------
+// ---------- CRÉER des images (reconnaissance de la demande ; la génération passe par Puter ou Cloudflare Flux) ----------
 const IMG_REQ = /^(?:(?:peux|pourrais)[- ]tu\s+|(?:tu peux|pouvez[- ]vous|peux[- ]tu)\s+)?(?:me\s+)?(?:g[ée]n[èe]re[rz]?|cr[ée]e[rz]?|dessine[rz]?|fais|faire|fabrique[rz]?|imagine[rz]?|produis|produire|r[ée]alise[rz]?)(?:[- ]moi)?\s+(?:une?|des)\s+(?:image|photo|illustration|dessin|logo|affiche|portrait|paysage|visuel)s?\s*(?:de la |de l['’]|de |du |des |d['’]|sur |avec |montrant |repr[ée]sentant )?(.*)$/i;
 export function parseImageRequest(text) {
   const m = String(text).trim().match(IMG_REQ);
   const p = m && m[1] ? m[1].replace(/[.!?\s]+$/, '').trim() : '';
   return p.length >= 3 ? p : null;
-}
-export function imageUrl(prompt, seed = 1) {
-  return 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) + '?width=1024&height=1024&model=flux&nologo=true&seed=' + seed;
 }
 export function loadImage(url, timeout = 70000) {
   return new Promise((ok, ko) => {
