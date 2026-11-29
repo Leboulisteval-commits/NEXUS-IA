@@ -1,5 +1,5 @@
 /**
- * NEXUS TOOLS - lire, analyser et créer des fichiers et des images ; recherche web ; mémoire.
+ * NEXUS TOOLS - lire, analyser et créer des fichiers ; reconnaître une demande d’image ; recherche web.
  * Les bibliothèques externes ne sont chargées que si on en a besoin, en versions FIXES.
  * Si l'une d'elles ne se charge pas, seule la fonction concernée affiche une erreur.
  */
@@ -300,19 +300,13 @@ export async function saveBlob(blob, name) {
 
 // ---------- CRÉER des images (reconnaissance de la demande ; la génération passe par Puter ou Cloudflare Flux) ----------
 const IMG_REQ = /^(?:(?:peux|pourrais)[- ]tu\s+|(?:tu peux|pouvez[- ]vous|peux[- ]tu)\s+)?(?:me\s+)?(?:g[ée]n[èe]re[rz]?|cr[ée]e[rz]?|dessine[rz]?|fais|faire|fabrique[rz]?|imagine[rz]?|produis|produire|r[ée]alise[rz]?)(?:[- ]moi)?\s+(?:une?|des)\s+(?:image|photo|illustration|dessin|logo|affiche|portrait|paysage|visuel)s?\s*(?:de la |de l['’]|de |du |des |d['’]|sur |avec |montrant |repr[ée]sentant )?(.*)$/i;
+// « Dessine-moi un chat » : le verbe dessiner suffit, même sans le mot « image ».
+const DESSIN_REQ = /^(?:(?:peux|pourrais)[- ]tu\s+|tu peux\s+|pouvez[- ]vous\s+)?(?:me\s+)?dessine[rz]?(?:[- ]moi)?\s+(.{3,})$/i;
 export function parseImageRequest(text) {
-  const m = String(text).trim().match(IMG_REQ);
+  const t = String(text).trim();
+  const m = t.match(IMG_REQ) || t.match(DESSIN_REQ);
   const p = m && m[1] ? m[1].replace(/[.!?\s]+$/, '').trim() : '';
   return p.length >= 3 ? p : null;
-}
-export function loadImage(url, timeout = 70000) {
-  return new Promise((ok, ko) => {
-    const im = new Image();
-    const t = setTimeout(() => ko(new Error('délai dépassé')), timeout);
-    im.onload = () => { clearTimeout(t); ok(url); };
-    im.onerror = () => { clearTimeout(t); ko(new Error('service indisponible')); };
-    im.src = url;
-  });
 }
 export async function saveRemoteImage(url, name = 'nexus-image.jpg') {
   try {
@@ -400,24 +394,4 @@ export function needsWeb(text) {
   if (n.length < 6 || n.length > 260) return false;
   if (/\b(cherche|recherche|trouve|va chercher|regarde)\b.*\b(web|internet|google|en ligne|sur le net)\b/.test(n) || /\bsur (le )?(web|internet|net)\b/.test(n)) return true;
   return /\b(actualite|actualites|news|dernieres nouvelles|aujourd hui|en ce moment|actuellement|cette semaine|ce mois|cette annee|derniere version|dernier(e)? (sorti|film|album|resultat)|prix (de|du|des)|cours (de|du)|resultat(s)? (du|de la|des)|score (du|de|des)|classement|sorti en 202\d)\b/.test(n);
-}
-
-// ---------- MÉMOIRE PERSONNELLE (règles simples, sur le téléphone) ----------
-const PRO = 'développeur|développeuse|infirmier|infirmière|médecin|professeur|enseignant|enseignante|étudiant|étudiante|ingénieur|avocat|avocate|comptable|électricien|plombier|cuisinier|cuisinière|chauffeur|commerçant|artisan|retraité|retraitée|photographe|designer|architecte|pharmacien|pharmacienne|mécanicien|mécanicienne|agriculteur|agricultrice|journaliste|musicien|musicienne';
-export function extractMemory(text) {
-  const t = String(text).trim();
-  let m = t.match(/^(?:retiens|souviens[- ]toi|n['’]oublie pas|note|m[ée]morise)(?: bien)?(?: que| :)?\s+(.{3,200})$/i);
-  if (m) return { items: ['Note de l\'utilisateur : ' + m[1].replace(/[.!\s]+$/, '')], explicit: true };
-  const items = [];
-  const pats = [
-    [/\bje m['’]appelle\s+([A-Za-zÀ-ÿ'’-]{2,30})/i, r => "L'utilisateur s'appelle " + r[1]],
-    [/\bmon pr[ée]nom est\s+([A-Za-zÀ-ÿ'’-]{2,30})/i, r => "L'utilisateur s'appelle " + r[1]],
-    [/\bj['’]habite\s+(?:à|a|au|en|aux|dans)\s+([^,.!?]{2,40})/i, r => "L'utilisateur habite " + r[0].replace(/^.*?habite\s+/i, '')],
-    [/\bje vis\s+(?:à|a|au|en|aux|dans)\s+([^,.!?]{2,40})/i, r => "L'utilisateur vit " + r[0].replace(/^.*?vis\s+/i, '')],
-    [/\bje travaille\s+(comme|chez|dans|à|a)\s+([^,.!?]{2,50})/i, r => "L'utilisateur travaille " + r[1] + ' ' + r[2]],
-    [new RegExp('\\bje suis\\s+(?:un |une )?(' + PRO + ')\\b', 'i'), r => "L'utilisateur est " + r[1]],
-    [/\bj['’]ai\s+(\d{1,2})\s+ans\b/i, r => "L'utilisateur a " + r[1] + ' ans']
-  ];
-  for (const [re, f] of pats) { const r = t.match(re); if (r) items.push(f(r).trim()); }
-  return { items, explicit: false };
 }
