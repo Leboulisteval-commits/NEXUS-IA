@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#e6e2ff"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="color-scheme" content="light dark"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="NEXUS AI">
-<link rel="manifest" href="manifest.json"><link rel="icon" type="image/png" sizes="192x192" href="icon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="icon-512.png"><link rel="apple-touch-icon" sizes="180x180" href="icon-180.png"><script>(function(){try{var g=function(k,d){var v=localStorage.getItem("nexus_"+k);return v===null?d:JSON.parse(v)};var t=g("theme","nexus"),m=g("mode","auto"),r=document.documentElement;var d=m==="dark"||(m==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);r.setAttribute("data-theme",t);r.setAttribute("data-dark",d?"1":"0")}catch(e){}})()</script><title>NEXUS AI</title>
+<link rel="manifest" href="manifest.json"><link rel="preconnect" href="https://worker-nexus-relais.leboulisteval.workers.dev" crossorigin><link rel="preconnect" href="https://js.puter.com"><link rel="modulepreload" href="app.js"><link rel="modulepreload" href="nexus-corps.mjs"><link rel="modulepreload" href="journal.js"><link rel="modulepreload" href="config.js"><link rel="modulepreload" href="legal.js"><link rel="modulepreload" href="guide.js"><link rel="modulepreload" href="compression.js"><link rel="modulepreload" href="stockage.js"><link rel="modulepreload" href="nexus-tools.js"><link rel="icon" type="image/png" sizes="192x192" href="icon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="icon-512.png"><link rel="apple-touch-icon" sizes="180x180" href="icon-180.png"><script>(function(){try{var g=function(k,d){var v=localStorage.getItem("nexus_"+k);return v===null?d:JSON.parse(v)};var t=g("theme","nexus"),m=g("mode","auto"),r=document.documentElement;var d=m==="dark"||(m==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);r.setAttribute("data-theme",t);r.setAttribute("data-dark",d?"1":"0")}catch(e){}})()</script><title>NEXUS AI</title>
 <style>
 :root{--tx:#2b2340;--dm:#8a7fb0;--dm2:#a8a0c8;--er:#e0445a;--brand:#7c5cff;--brand2:#c86bff;--g1:#8b5cff;--bg1:#e6e2ff;--soft:#f8f6ff;--line:rgba(120,90,220,.12);--lc:120,90,220;--bc:139,92,255;
   --fond:linear-gradient(180deg,#e6e2ff 0%,#f0efff 30%,#e6e2ff 60%,#e2e6ff 100%);
@@ -139,6 +139,20 @@ details.acc>summary::-webkit-details-marker{display:none}
 .pcn{margin-top:8px;font-size:13.5px}
 .pills{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:6px}
 .pbadge{align-items:center;gap:6px;padding:8px 14px;border-radius:999px;border:1px solid rgba(var(--bc),.28);background:var(--glass3);color:var(--brand);font:inherit;font-size:13px;font-weight:600;box-shadow:0 6px 18px rgba(90,60,200,.12);cursor:pointer;touch-action:manipulation;display:inline-flex}
+/* ===== RÉPONSES : code, titres, affichage en direct ===== */
+.code{margin:8px 0;border-radius:12px;overflow:hidden;background:var(--pre);max-width:100%}.code pre{margin:0;border-radius:0;padding:12px 14px}
+.code-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 14px;font:12px Menlo,Consolas,monospace;color:var(--pre-tx);opacity:.85;background:rgba(255,255,255,.07)}
+.cpy{border:0;border-radius:8px;padding:5px 10px;font:600 12px -apple-system,system-ui,sans-serif;background:rgba(255,255,255,.14);color:var(--pre-tx);cursor:pointer;touch-action:manipulation}
+.mh{display:inline-block;margin-top:6px}.mh1{font-size:1.2em}.mh2{font-size:1.1em}
+.caret{display:inline-block;width:.55em;height:1.05em;margin-left:2px;vertical-align:-.15em;border-radius:2px;background:var(--brand);animation:clign 1s steps(2,start) infinite}
+@keyframes clign{to{visibility:hidden}}
+.dots{display:inline-flex;gap:4px;vertical-align:middle;margin-right:6px}.dots i{width:7px;height:7px;border-radius:50%;background:var(--brand);opacity:.35;animation:pt 1.2s infinite ease-in-out}.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes pt{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1)}}
+/* coloration du code (fond toujours sombre) */
+.hljs-keyword,.hljs-selector-tag,.hljs-doctag{color:#c792ea}.hljs-string,.hljs-regexp,.hljs-template-string{color:#c3e88d}.hljs-number,.hljs-literal,.hljs-symbol{color:#f78c6c}.hljs-comment,.hljs-quote{color:#8a93b2;font-style:italic}.hljs-title,.hljs-title.function_,.hljs-section{color:#82aaff}.hljs-built_in,.hljs-type,.hljs-title.class_{color:#ffcb6b}.hljs-attr,.hljs-attribute,.hljs-property,.hljs-meta,.hljs-selector-class,.hljs-selector-id{color:#89ddff}.hljs-name,.hljs-tag{color:#f07178}.hljs-addition{color:#c3e88d}.hljs-deletion{color:#f07178}
+.mtu{justify-content:flex-end;margin-top:4px}.mtu button{font-size:13px;opacity:.55}.mtu button:hover{opacity:1}
+#typ{color:var(--dm)}#typ.flux{color:var(--tx)}
+@media (prefers-reduced-motion:reduce){.caret,.dots i{animation:none}}
 /* ===== FENÊTRES (accueil, installation) ===== */
 #fr{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:calc(var(--sat) + 16px) 16px calc(var(--sab) + 16px);background:rgba(30,20,70,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}#fr[hidden]{display:none}
 .frb{width:min(100%,440px);max-height:100%;overflow:auto;background:var(--card);color:var(--tx);border-radius:24px;padding:22px 20px;box-shadow:0 24px 60px rgba(30,20,70,.35);line-height:1.5}
@@ -148,7 +162,7 @@ details.acc>summary::-webkit-details-marker{display:none}
 #lb button{position:absolute;top:calc(var(--sat) + 14px);right:16px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:18px}
 #dlmenu{position:fixed;inset:0;z-index:100;background:rgba(20,14,40,.55);align-items:center;justify-content:center}#dlbox{background:var(--card);border-radius:18px;padding:16px;width:min(86vw,340px);max-height:80vh;overflow-y:auto}
 /* Puter ne montre jamais ses propres fenêtres d'erreur dans Nexus (la connexion voulue par l'utilisateur est ouverte à part). */
-puter-dialog,iframe[src*="puter.com"]{display:none!important}
+html:not(.puter-connexion) puter-dialog,html:not(.puter-connexion) iframe[src*="puter.com"]{display:none!important}
 /* ===== ÉCRANS LARGES ET PETITS ===== */
 @media (min-width:900px){.v{padding-left:24px;padding-right:24px}}
 @media (max-width:340px){.bb{font-size:15px}#nw,#sb{width:40px;height:40px}.head-sub{display:none}}
@@ -158,7 +172,7 @@ puter-dialog,iframe[src*="puter.com"]{display:none!important}
   <div class="hl"><button data-v="hist" title="Historique"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></button></div>
   <div class="head-center on" data-v="chat" title="Retour au chat">
     <img src="logo.png" class="logo" alt="NEXUS">
-    <div class="head-text"><div class="head-title">NEXUS AI</div><div class="head-sub" id="stt">4 IA prêtes</div></div>
+    <div class="head-text"><div class="head-title">NEXUS AI</div><div class="head-sub" id="stt">Démarrage…</div></div>
   </div>
   <div class="hr"><button id="thb" data-a="mode" title="Clair / sombre" aria-label="Clair ou sombre"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg></button>
   <button data-v="set" title="Réglages"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button></div>
