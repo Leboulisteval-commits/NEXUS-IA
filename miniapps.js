@@ -81,7 +81,7 @@ export function problemesStatiques(html) {
   if (/\b(fetch|XMLHttpRequest|WebSocket|EventSource)\s*\(/.test(h) || /\bnew\s+(XMLHttpRequest|WebSocket|EventSource)\b/.test(h)) p.push("L'appli essaie d'utiliser Internet (fetch, XMLHttpRequest…) : c'est bloqué, toutes les données doivent être dans la page.");
   if (/<img[^>]+src\s*=\s*["']?(?:https?:)?\/\//i.test(h)) p.push("Des images sont chargées depuis Internet : elles seront bloquées ; utilise du SVG, des émojis ou un dessin canvas.");
   if (/\b(?:alert|confirm|prompt)\s*\(/.test(h.replace(/\/\/.*$/gm, ""))) p.push("L'appli utilise alert/confirm/prompt : affiche plutôt les messages et les questions dans la page.");
-  if (h.length > 60000) p.push("Le code est trop long (" + h.length + " caractères) : simplifie-le (moins de 25 000 caractères).");
+  if (h.length > 90000) p.push("Le code est trop long (" + h.length + " caractères) : simplifie-le (moins de 45 000 caractères).");
   return p;
 }
 
@@ -138,6 +138,7 @@ var b=document.body,txt=(b&&b.innerText||"").trim(),vis=b?b.querySelectorAll("ca
 P({type:"charge",vide:txt.length<3&&!vis,deborde:document.documentElement.scrollWidth>innerWidth+2,boutons:b?b.querySelectorAll("button,[role=button],input,select").length:0});
 if(MODE==="test")setTimeout(essai,250)});
 var essai=function(){var el=[].slice.call(document.querySelectorAll("button,[role=button],input,select,textarea,[onclick]")).filter(function(x){var r=x.getBoundingClientRect();return !x.disabled&&r.width>0&&r.height>0}).slice(0,24),i=0;
+try{var rec=[],visible=function(x){if(getComputedStyle(x).visibility==="hidden")return false;for(var e=x;e&&e.nodeType===1;e=e.parentElement){var c=getComputedStyle(e);if(c.display==="none"||parseFloat(c.opacity)<.05)return false}return true};el.forEach(function(x){var r=x.getBoundingClientRect();if(r.bottom<=0||r.top>=innerHeight||r.right<=0||r.left>=innerWidth||!visible(x))return;[[.5,.5],[.25,.5],[.75,.5]].some(function(p){var h=document.elementFromPoint(r.left+r.width*p[0],r.top+r.height*p[1]);if(!h||h===x||x.contains(h)||h.contains(x))return false;var c=getComputedStyle(h);if(c.pointerEvents==="none"||parseFloat(c.opacity)<.05||c.visibility==="hidden")return false;rec.push(String(x.textContent||x.getAttribute("aria-label")||x.id||x.tagName).trim().slice(0,30));return true})});if(rec.length)P({type:"recouvert",l:rec.slice(0,3)})}catch(e){}
 var suivant=function(){if(i>=el.length){setTimeout(function(){P({type:"fin-test",clics:i,deborde:document.documentElement.scrollWidth>innerWidth+2})},200);return}var x=el[i++];
 try{if(x.tagName==="INPUT"&&!/^(button|submit|reset|checkbox|radio|range|color|file)$/i.test(x.type)){x.focus();x.value=/number|range/i.test(x.type)?"12":/date/i.test(x.type)?"2026-12-01":"Paris";x.dispatchEvent(new Event("input",{bubbles:true}));x.dispatchEvent(new Event("change",{bubbles:true}))}else if(x.tagName==="SELECT"){if(x.options.length>1){x.selectedIndex=1;x.dispatchEvent(new Event("change",{bubbles:true}))}}else if(x.tagName==="TEXTAREA"){x.value="Bonjour";x.dispatchEvent(new Event("input",{bubbles:true}))}else if(x.isConnected){x.click()}}catch(e){err((e&&e.message||e)+" (en cliquant sur « "+String(x.textContent||x.getAttribute("aria-label")||x.id||x.tagName).trim().slice(0,40)+" »)")}
 setTimeout(suivant,90)};suivant()};
@@ -194,6 +195,7 @@ export function testerAppli(html, { theme = null, dureeMax = 9000, largeur = 360
       if (d.nexusAppli !== id) return;
       if (d.type === "erreur" && erreurs.length < 6) erreurs.push(String(d.message || "").slice(0, 300));
       else if (d.type === "charge") charge = d;
+      else if (d.type === "recouvert" && Array.isArray(d.l)) problemes.push("Mise en page : " + (d.l.length > 1 ? "les boutons " : "le bouton ") + d.l.map((x) => "« " + String(x).slice(0, 30) + " »").join(", ") + (d.l.length > 1 ? " sont recouverts" : " est recouvert") + " par un autre élément (texte, flèches, image…) : rien ne doit se superposer aux boutons.");
       else if (d.type === "fin-test") { if (d.deborde && charge) charge.deborde = true; setTimeout(() => fin("ok"), 150); }
     };
     addEventListener("message", ecoute);

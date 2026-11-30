@@ -1,6 +1,6 @@
 // Réglages fixes de NEXUS AI (public).
 // Les clés Groq / OpenRouter / Tavily / Cloudflare NE SONT PAS ici : ce sont des secrets du Worker Cloudflare.
-export const VERSION = "2.4.2";
+export const VERSION = "2.5";
 export const WORKER_URL = "https://worker-nexus-relais.leboulisteval.workers.dev/";
 // Fournisseurs proposés pour ajouter une IA personnelle (API de type OpenAI).
 // « cat » : fournisseur dont Nexus connaît déjà les modèles → l'IA personnelle remplace alors les crédits partagés de Nexus.
@@ -17,5 +17,21 @@ export const MODELES_PERSO = [
   { nom: "Together AI", url: "https://api.together.xyz/v1", model: "*", aide: "api.together.ai/settings/api-keys" },
   { nom: "Cerebras", url: "https://api.cerebras.ai/v1", model: "*", aide: "cloud.cerebras.ai" },
   { nom: "Fireworks", url: "https://api.fireworks.ai/inference/v1", model: "*", aide: "fireworks.ai/account/api-keys" },
+  // v2.5 : liste agrandie (adresses compatibles OpenAI vérifiées dans la documentation de chaque fournisseur)
+  { nom: "OVHcloud", url: "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1", model: "*", aide: "ovhcloud.com → Public Cloud → AI Endpoints → clés API (hébergé en France)" },
+  { nom: "Kilo", url: "https://api.kilo.ai/api/gateway", model: "*", aide: "app.kilo.ai → API Keys" },
+  { nom: "Ollama", url: "https://ollama.com/v1", model: "*", aide: "ollama.com/settings/keys (modèles Ollama Cloud)" },
+  { nom: "SambaNova", url: "https://api.sambanova.ai/v1", model: "*", aide: "cloud.sambanova.ai → API Keys" },
+  { nom: "Cohere", url: "https://api.cohere.ai/compatibility/v1", model: "*", aide: "dashboard.cohere.com/api-keys", defauts: ["command-a-03-2025", "command-r-plus-08-2024", "command-r7b-12-2024", "command-a-reasoning-08-2025"] },
+  { nom: "Pollinations", url: "https://gen.pollinations.ai/v1", model: "*", aide: "enter.pollinations.ai", defauts: ["openai", "openai-large", "mistral", "deepseek"] },
+  { nom: "Hugging Face", url: "https://router.huggingface.co/v1", model: "*", aide: "huggingface.co/settings/tokens (jeton avec le droit « Inference Providers »)" },
+  { nom: "Anthropic (Claude)", url: "https://api.anthropic.com/v1", model: "*", aide: "console.anthropic.com → API Keys (payant)", sansListe: true, defauts: ["claude-sonnet-4-5", "claude-haiku-4-5", "claude-opus-4-1"] },
+  { nom: "Perplexity", url: "https://api.perplexity.ai", model: "*", aide: "perplexity.ai/settings/api (payant, réponses avec recherche web)", sansListe: true, defauts: ["sonar-pro", "sonar", "sonar-reasoning-pro"] },
+  { nom: "DeepInfra", url: "https://api.deepinfra.com/v1/openai", model: "*", aide: "deepinfra.com/dash/api_keys" },
+  { nom: "Hyperbolic", url: "https://api.hyperbolic.xyz/v1", model: "*", aide: "app.hyperbolic.xyz/settings" },
+  { nom: "Scaleway", url: "https://api.scaleway.ai/v1", model: "*", aide: "console.scaleway.com → Generative APIs (hébergé en France)" },
+  { nom: "Moonshot (Kimi)", url: "https://api.moonshot.ai/v1", model: "*", aide: "platform.moonshot.ai/console/api-keys" },
+  { nom: "Nebius", url: "https://api.studio.nebius.com/v1", model: "*", aide: "studio.nebius.com → API Keys" },
+  { nom: "GitHub Models", url: "https://models.github.ai/inference", model: "*", aide: "github.com/settings/tokens (jeton avec le droit « models »)" },
   { nom: "Autre", url: "", model: "*", aide: "Adresse d'une API compatible OpenAI + ta clé : Nexus trouve les modèles tout seul." },
 ];

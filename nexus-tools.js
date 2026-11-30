@@ -542,7 +542,10 @@ export function searchQuery(text) {
 export function isFactual(text) {
   const n = norm(text);
   if (n.length < 6 || n.length > 220) return false;
-  if (/^(qui|quand|ou|combien|quel|quelle|quels|quelles|qu est ce|c est quoi|en quelle annee|comment s appelle)\b/.test(n)) return true;
+  // (v2.5) Une question générale (« quelle est la différence entre… », « c'est quoi… ») va directement à l'IA, qui demande
+  // elle-même une recherche si elle en a besoin. On ne cherche d'avance que pour une personne précise (« qui est Marie Curie »).
+  if (/^qui (est|etait|sont|etaient) [a-z]/.test(n) && /\s[A-ZÀ-Ý][a-zà-ÿ]+/.test(String(text).replace(/^\s*\S+/, ''))) return true;
+  if (/\b(a gagne|ont gagne|remporte|a ete elu|a ete elue|est elu|est elue|qui a gagne)\b/.test(n) || /\b20(2[5-9]|3\d)\b/.test(n)) return true; // événement récent
   return /\b(gagnant|gagnante|vainqueur|president|premier ministre|capitale|population|date de|ne le|nait|mort|decede|inventeur|auteur|realisateur|champion|record|superficie|fonde|cree en)\b/.test(n);
 }
 async function wikiSearch(q, timeout) {

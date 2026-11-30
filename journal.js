@@ -55,7 +55,7 @@ export function instrumenter(info = {}) {
       const t0 = Date.now(), url = masque(typeof u === "string" ? u : (u && u.url) || ""), m = (o && o.method) || "GET";
       let taille = 0; try { taille = o && o.body ? String(o.body).length : 0; } catch {}
       try { const r = await f0(u, o); log("reseau", { m, url: url.slice(0, 220), statut: r.status, ok: r.ok, ms: Date.now() - t0, envoye: taille }); return r; }
-      catch (e) { log("reseau_erreur", { m, url: url.slice(0, 220), ms: Date.now() - t0, msg: String(e && e.message || e) }); throw e; }
+      catch (e) { if (!(e && (e.name === "AbortError" || /aborted/i.test(String(e.message || ""))))) log("reseau_erreur", { m, url: url.slice(0, 220), ms: Date.now() - t0, msg: String(e && e.message || e) }); else log("appel_arrete", { url: url.slice(0, 80), ms: Date.now() - t0 }); throw e; }
     };
     w.fetch.__nx = 1;
   }
