@@ -2,8 +2,8 @@
 // Stratégie « réseau d'abord, avec délai » : la version en ligne est prise si elle répond en moins de 3 s ;
 // sinon (réseau lent ou absent) la copie locale s'affiche aussitôt au lieu de faire attendre l'utilisateur.
 // Après une mise à jour, change le numéro ci-dessous : l'ancienne copie est alors effacée.
-const CACHE = "nexus-ai-v2.0.1";
-const SHELL = ["./", "./index.html", "./app.js", "./config.js", "./journal.js", "./stockage.js", "./medias.js", "./assistants.js", "./icones.js", "./execution.js", "./document.js", "./vocal.js", "./compression.js", "./legal.js", "./guide.js", "./nexus-corps.mjs", "./nexus-tools.js", "./manifest.json", "./logo.webp", "./avatar.webp", "./logo.png", "./avatar.png", "./icon-180.png", "./icon-192.png", "./icon-512.png"];
+const CACHE = "nexus-ai-v2.1";
+const SHELL = ["./", "./index.html", "./app.js", "./config.js", "./journal.js", "./stockage.js", "./medias.js", "./assistants.js", "./icones.js", "./actions.js", "./execution.js", "./document.js", "./vocal.js", "./compression.js", "./legal.js", "./guide.js", "./nexus-corps.mjs", "./nexus-tools.js", "./manifest.json", "./logo.webp", "./avatar.webp", "./logo.png", "./avatar.png", "./icon-180.png", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", (e) => {
   // un fichier manquant (ex. une image) ne doit pas bloquer les autres
   e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: "reload" }))))));
@@ -28,4 +28,9 @@ self.addEventListener("fetch", (e) => {
     const res = await Promise.race([reseau.catch(() => null), delai]);
     return res || copie;
   })());
+});
+// Toucher une notification de Nexus (réponse prête, routine, minuteur) rouvre l'appli
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((l) => { for (const c of l) if ("focus" in c) return c.focus(); return self.clients.openWindow ? self.clients.openWindow("./") : null; }));
 });

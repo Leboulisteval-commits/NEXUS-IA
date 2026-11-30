@@ -3297,6 +3297,35 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     const r=await this.annuaire.appelerViaAnnuaire({ fonctionnalite:"creative", messages:msgs, onToken });
     return voixNexus(String(r.texte||"")).replace(/^```\w*\n([\s\S]*?)\n```$/,"$1");
   }
+  // ACTIONS (v2.1) : l'IA prépare un mail, un SMS ou un événement d'agenda, sous forme de données structurées (JSON).
+  // Nexus n'envoie rien lui-même : l'utilisateur valide ensuite dans SES applis. Aucune information personnelle inventée.
+  async genererAction(type, demande, { contexte = "" } = {}){
+    const auj=new Date();
+    const quand=auj.toLocaleDateString("fr-FR",{ weekday:"long", day:"numeric", month:"long", year:"numeric" })+", "+auj.toLocaleTimeString("fr-FR",{ hour:"2-digit", minute:"2-digit" });
+    const iso=auj.getFullYear()+"-"+String(auj.getMonth()+1).padStart(2,"0")+"-"+String(auj.getDate()).padStart(2,"0");
+    const formes={
+      mail:'{"destinataire":"adresse e-mail seulement si elle est écrite dans la demande, sinon vide","objet":"objet court et clair","corps":"le mail complet, prêt à envoyer, avec salutation et formule de politesse"}',
+      sms:'{"texte":"le SMS, court, naturel, prêt à envoyer"}',
+      agenda:'{"titre":"titre court","debut":"AAAA-MM-JJTHH:MM, ou AAAA-MM-JJ si toute la journée","fin":"AAAA-MM-JJTHH:MM, ou vide si non précisé","journee":false,"lieu":"lieu ou vide","notes":"détails utiles ou vide","rappelMinutes":30}',
+    };
+    if(!formes[type]) throw new Error("action inconnue");
+    const perso=String(this.instructionsPerso||"").trim();
+    const msgs=[{ role:"system", content:promptSysteme()+"\nTâche : tu prépares une action pour l'utilisateur. Nous sommes le "+quand+" (date ISO : "+iso+")."
+      +" Réponds UNIQUEMENT par un objet JSON valide, sans texte autour, de la forme : "+formes[type]
+      +(type==="agenda" ? ". Calcule la date exacte à partir d'aujourd'hui (« mardi » = le prochain mardi, « demain », « dans 2 semaines »…). Sans heure de fin, mets une durée d'une heure." : ". Écris en français sauf demande contraire, dans le ton adapté au destinataire (formel pour une administration, un propriétaire ou un employeur ; chaleureux pour un proche). N'invente aucune information personnelle (nom, adresse, numéro, date) : si elle manque, mets un espace réservé entre crochets, par exemple [ton prénom].")
+      +(perso ? "\nConsignes permanentes de l'utilisateur : "+perso.slice(0,800) : "") },
+      { role:"user", content:(contexte ? "Contexte de la conversation : "+String(contexte).slice(0,1500)+"\n\n" : "")+"Demande : "+String(demande).slice(0,1500) }];
+    this.annuaire.reglage={ niveau:4, budget:3, difficulte:"simple", premium:false, maxTokens:1500 };
+    const r=await this.annuaire.appelerViaAnnuaire({ fonctionnalite: type==="agenda" ? "general" : "creative", messages:msgs });
+    const m=String(r.texte||"").replace(/```(?:json)?/gi,"").match(/\{[\s\S]*\}/);
+    if(!m) throw new Error("réponse illisible");
+    let o; try{ o=JSON.parse(m[0]); }catch{ throw new Error("réponse illisible"); }
+    if(!o || typeof o!=="object") throw new Error("réponse illisible");
+    if(type==="mail" && !String(o.corps||"").trim()) throw new Error("mail vide");
+    if(type==="sms" && !String(o.texte||"").trim()) throw new Error("SMS vide");
+    this.noterEchange(demande, type==="mail" ? "Mail préparé — objet : "+(o.objet||"")+"\n"+String(o.corps||"").slice(0,1500) : type==="sms" ? "SMS préparé : "+o.texte : "Événement préparé : "+(o.titre||"")+" le "+(o.debut||""));
+    return { ...o, via:r.via, transportId:r.transportId };
+  }
   // Recherche approfondie : l'IA propose des recherches complémentaires (JSON) ; repli sans IA si besoin.
   async sousRequetes(question, n=3){
     const repli=()=>[String(question).slice(0,200)];

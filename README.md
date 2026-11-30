@@ -1,10 +1,10 @@
-# NEXUS AI v2.0
+# NEXUS AI v2.1
 
 Assistant IA en français. App web 100 % statique (HTML / JS, ES Modules), hébergeable sur GitHub Pages
 (`https://leboulisteval-commits.github.io/NEXUS-IA/`) + un Worker Cloudflare (relais).
 
 ## Fichiers à mettre à la racine du dépôt GitHub
-`index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `medias.js`, `assistants.js`, `icones.js`, `execution.js`, `document.js`, `vocal.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
+`index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `medias.js`, `assistants.js`, `icones.js`, `actions.js`, `execution.js`, `document.js`, `vocal.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
 `manifest.json`, `sw.js`, `logo.webp`, `avatar.webp`, `logo.png`, `avatar.png`, `icon-180.png`, `icon-192.png`, `icon-512.png`.
 (`worker.js` va dans Cloudflare, pas dans GitHub. `README.md`, `.gitignore` et le dossier `tests/` sont facultatifs : ils ne sont pas utilisés par l'application.)
 À supprimer s'ils existent encore : `comptes.js`, `vision.js`, `nexus-brain.js`.
@@ -86,6 +86,13 @@ Ces catalogues bougent vite : relis-les de temps en temps (console.groq.com/docs
 - **Photo** : éditeur sur l'appareil (rotation, miroir, recadrage carré / 4:3 / 16:9 / 9:16, lumière, contraste, couleurs, N&B, taille, enregistrement) ; transformation par IA (« transforme-la en aquarelle ») avec Stable Diffusion v1.5 img2img (Cloudflare, licence CreativeML OpenRAIL-M, règles d'usage reprises dans les CGU), affichée seulement si le catalogue vérifié confirme que le modèle est disponible.
 - **Non ajouté** : génération de vidéo et de musique (aucune offre gratuite utilisable légalement pour une app publique) ; voix « naturelle » de Cloudflare (MeloTTS, retiré le 20 nov. 2026) : la lecture à voix haute reste celle de l'appareil.
 - **Réflexion approfondie** (🧠, ou « réfléchis bien ») : deux IA de fournisseurs différents rédigent un brouillon en parallèle, une IA forte en fait la synthèse (3 appels, seulement sur demande).
+
+## v2.1 : Nexus agit pour toi
+- **Actions** (`actions.js`) : mail, SMS, rendez-vous (fichier .ics ou Google Agenda), itinéraire (Plans, Google Maps, Waze), appel. L'IA prépare seulement le brouillon en JSON ; l'appli ouvre l'application de l'utilisateur. Rien n'est envoyé automatiquement, aucun accès aux comptes. Itinéraire et appel : sans IA.
+- **Missions** : « organise… », « prépare… », `/mission`. Recherches web seulement pour les sujets qui en ont besoin (voyage, sortie, événement…), puis un dossier avec planning, budget et cases à cocher (gardées dans la conversation).
+- **Notifications** locales et facultatives (réponse prête, mission, minuteur) quand l'appli est en arrière-plan.
+- **Routines** (« chaque matin… ») gardées sur l'appareil, lancées à l'ouverture de Nexus, une fois par jour au plus. Gestion dans Réglages → Personnalisation.
+- Coût en quotas : une action = un seul appel d'IA ; une mission = 1 appel pour les recherches + 1 appel pour le dossier. Le Worker ne change pas (v8).
 
 ## v2.0 : économie des quotas, automatisations, campagne de tests
 - **Économie des quotas gratuits** (`economie()` dans le moteur, Worker 8) : longueur maximale de réponse adaptée à la question (2 048 / 4 096 / 6 144 jetons) et raisonnement caché des modèles gpt-oss réglé au plus juste (« low » pour les demandes courantes, « medium » seulement pour les vrais problèmes). Les gros modèles (gpt-oss-120b) sont réservés aux problèmes à résoudre.
