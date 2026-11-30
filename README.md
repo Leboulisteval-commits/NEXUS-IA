@@ -1,4 +1,4 @@
-# NEXUS AI v2.2
+# NEXUS AI v2.4
 
 > **© 2026 — Tous droits réservés.** NEXUS AI est un logiciel propriétaire : toute copie, modification, réutilisation ou redistribution, même partielle, est interdite sans l'accord écrit de l'auteur. Voir le fichier [`LICENSE`](LICENSE).
 
@@ -6,7 +6,7 @@ Assistant IA en français. App web 100 % statique (HTML / JS, ES Modules), hébe
 (`https://leboulisteval-commits.github.io/NEXUS-IA/`) + un Worker Cloudflare (relais).
 
 ## Fichiers à mettre à la racine du dépôt GitHub
-`index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `medias.js`, `assistants.js`, `icones.js`, `actions.js`, `miniapps.js`, `execution.js`, `document.js`, `vocal.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
+`index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `medias.js`, `assistants.js`, `icones.js`, `actions.js`, `miniapps.js`, `transfert.js`, `fautes.js`, `execution.js`, `document.js`, `vocal.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
 `manifest.json`, `sw.js`, `LICENSE`, `logo.webp`, `avatar.webp`, `logo.png`, `avatar.png`, `icon-180.png`, `icon-192.png`, `icon-512.png`.
 (`worker.js` va dans Cloudflare, pas dans GitHub. `README.md`, `.gitignore` et le dossier `tests/` sont facultatifs : ils ne sont pas utilisés par l'application.)
 À supprimer s'ils existent encore : `comptes.js`, `vision.js`, `nexus-brain.js`.
@@ -88,6 +88,30 @@ Ces catalogues bougent vite : relis-les de temps en temps (console.groq.com/docs
 - **Photo** : éditeur sur l'appareil (rotation, miroir, recadrage carré / 4:3 / 16:9 / 9:16, lumière, contraste, couleurs, N&B, taille, enregistrement) ; transformation par IA (« transforme-la en aquarelle ») avec Stable Diffusion v1.5 img2img (Cloudflare, licence CreativeML OpenRAIL-M, règles d'usage reprises dans les CGU), affichée seulement si le catalogue vérifié confirme que le modèle est disponible.
 - **Non ajouté** : génération de vidéo et de musique (aucune offre gratuite utilisable légalement pour une app publique) ; voix « naturelle » de Cloudflare (MeloTTS, retiré le 20 nov. 2026) : la lecture à voix haute reste celle de l'appareil.
 - **Réflexion approfondie** (🧠, ou « réfléchis bien ») : deux IA de fournisseurs différents rédigent un brouillon en parallèle, une IA forte en fait la synthèse (3 appels, seulement sur demande).
+
+## v2.4.1 : BYOK complet — les clés personnelles marchent avec tous les fournisseurs (Worker v10)
+- Problème : beaucoup de fournisseurs (OpenAI…) refusent d'être appelés depuis un navigateur (CORS) ; un `fetch` échoue alors avec `TypeError` (status 0), indistinguable d'une panne réseau, et la clé semblait « inutile ».
+- Worker : nouvelle action `perso` (`relayerPerso`) qui relaie l'appel vers n'importe quelle API compatible OpenAI avec la clé de l'utilisateur. **La clé n'existe qu'en mémoire le temps de l'appel : jamais stockée, jamais journalisée, jamais renvoyée à l'app** ; statistique anonyme par hôte seulement. Anti-SSRF (https obligatoire, pas d'IP ni d'hôte interne, port 80/443, endpoint `chat/completions`), plafond IP. Streaming relayé. Capacité `byok`.
+- App (`creerTransportPerso`) : **appel direct d'abord** (la clé ne quitte pas l'appareil ; marche pour Groq, OpenRouter, Mistral, Cloudflare). Sur échec réseau en étant en ligne (= CORS probable) et si le relais est en v10, bascule automatique sur le relais ; le fournisseur est mémorisé pour aller droit au relais ensuite.
+- « Tester mes IA » : message clair quand un fournisseur bloque le navigateur et que le relais n'est pas à jour.
+- Textes (guide, confidentialité) : explication honnête (direct quand possible, relais sans stockage sinon).
+- Tests : `tests/byok.cjs` (7, deux cas : relais à jour / pas à jour), Worker +12 (relais, anti-SSRF, clé jamais renvoyée).
+
+## v2.4 : @assistant, documents d'assistants, changement d'appareil, YouTube (Worker v9 à redéployer)
+- **@assistant** : « @prof explique… » donne le rôle du prof pour ce message seulement (`trouverMention`, `poignee` dans `assistants.js`). Suggestions en tapant « @ ». Badge sur la réponse. Régénérer garde l'assistant appelé.
+- **Documents des assistants** : jusqu'à 5 documents (40 000 caractères chacun, 120 000 au total) par assistant personnel, lus sur l'appareil (PDF, Office, texte). À chaque question, `passagesUtiles` (`compression.js`) choisit les passages pertinents (mots de la question pondérés par leur rareté dans le document) dans 4 000 caractères. Les documents ne voyagent pas dans les liens de partage.
+- **Changement d'appareil** (`transfert.js`) : JSON compressé (gzip) puis chiffré AES-GCM 256, clé PBKDF2-SHA-256 (210 000 itérations) tirée d'un code de 12 caractères (≈ 59 bits). Fichier `.nexus` envoyé par l'utilisateur ; code saisi ou scanné (QR code → `#transfert=` : jamais envoyé au serveur). Fusion sans doublon ni effacement (`fusionner`). Images (IndexedDB) comprises ; clés d'IA personnelles exclues.
+- **YouTube** : l'action `page` du Worker reconnaît les liens YouTube (watch, youtu.be, shorts, embed, m.) : titre et chaîne par oEmbed (officiel), sous-titres publics (français d'abord) lus sur la page de la vidéo, description. Sans sous-titres, l'IA est prévenue de ne rien inventer. ⚠️ La lecture des sous-titres n'est pas une API officielle de YouTube : elle peut cesser de fonctionner, et les conditions d'utilisation de YouTube encadrent l'accès automatisé.
+- **Fautes de frappe** (`fautes.js`) : correcteur prudent appliqué à la demande avant de choisir l'outil (langage SMS, fautes phonétiques : « mais un minuteur », « c koi la date », « 15 pourcent de 240 », « ecri un mail », « fé moi un quizz »…) ; il ne touche que des mots sans ambiguïté (souvent selon le mot suivant) et jamais un long texte ; le message affiché reste celui de l'utilisateur. Minuteur reconnu quelle que soit la tournure (sauf phrase sur un minuteur existant). L'IA a pour consigne de ne jamais faire semblant de lancer un minuteur ou un rappel. Tests : `tests/fautes.test.mjs` (36) et `tests/fautes.cjs` (35 demandes mal écrites, de bout en bout).
+- **Correction** : un fichier joint était toujours coupé à 3 500 caractères par le moteur, même quand l'appareil en avait préparé 6 000 pour un résumé ; la limite passe à 7 500.
+- Tests : `tests/transfert.test.mjs` (20), `tests/transfert.cjs` (17, deux appareils), `tests/assistants.cjs` (24 : @, documents, YouTube), `tests/compression.test.mjs` (11), Worker 43.
+
+## v2.3 : partage d'assistants par lien
+- Réglages → Personnalisation : bouton de partage sur chaque assistant personnel → lien `…/#assistant=<code>` (partage du téléphone, sinon copie). Le code (JSON base64url : emoji, nom, consignes) est après `#` : jamais envoyé au serveur.
+- À l'ouverture du lien (au démarrage, après l'écran d'accueil pour un nouvel utilisateur, ou pendant l'utilisation) : fenêtre « On te partage un assistant » avec le nom et les consignes complètes, puis « Ajouter et l'utiliser » ou « Non merci ». Pas de doublon. Le lien est retiré de la barre d'adresse.
+- iPhone (lien ouvert dans Safari au lieu de l'appli installée) : champ « Ajouter un assistant reçu » pour coller le lien.
+- Sécurité : longueurs plafonnées (nom 40, consignes 1500), caractères invisibles retirés, tout affiché comme du texte. La visite guidée attend la fermeture de la fenêtre.
+- Tests : `tests/partage.test.mjs` (20) et `tests/partage.cjs` (21, deux appareils simulés).
 
 ## v2.2 : mini-applis
 - « Fais-moi un quiz sur… », « crée un simulateur de… », `/appli`, ✦ → Mini-appli : l'IA (niveau 5, gros modèle) écrit une application complète en un seul fichier HTML, jouée dans la conversation (`miniapps.js`, `genererAppli` dans le moteur).
@@ -186,6 +210,7 @@ Depuis la racine du projet, avec Node.js 20 ou plus :
 - `NEXUS_LIBS=… node tests/accessibilite.cjs` : audit axe-core de chaque écran, en clair et en sombre.
 - `NEXUS_LIBS=… node tests/documents.cjs` : lecture en Markdown de vrais fichiers Word, OpenDocument, PowerPoint et PDF (`tests/fixtures/`) — 21 vérifications (le dossier doit aussi contenir mammoth.browser.min.js, pdf.min.js, pdf.worker.min.js).
 - `node tests/miniapps.test.mjs` et `node tests/miniapps.cjs` : mini-applis (voir v2.2).
+- `node tests/partage.test.mjs`, `node tests/partage.cjs`, `node tests/assistants.cjs`, `node tests/transfert.test.mjs`, `NEXUS_LIBS=… node tests/transfert.cjs` : partage d'assistants, @, documents, YouTube, changement d'appareil (voir v2.3 et v2.4).
 - `node tests/compression.test.mjs`, `node tests/actions.test.mjs`, `GRAINE=n node tests/campagne.test.mjs` : réduction des pièces jointes, actions et routines, campagne de 1524 phrases.
 - `node tests/campagne.test.mjs` (option `GRAINE=…`) : campagne générée de 1 524 cas (voir v2.0).
 - `node tests/hasard.cjs [actions] [graine]` : test au hasard de l'interface.

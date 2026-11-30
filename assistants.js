@@ -26,3 +26,45 @@ export const ASSISTANTS = [
     consignes: "Tu t'adresses à un enfant de 8 à 12 ans. Utilise des mots simples, des phrases courtes, des comparaisons de la vie quotidienne et un ton chaleureux. Évite tout contenu effrayant ou inadapté à cet âge." },
 ];
 export const assistantParId = (id, perso = []) => [...ASSISTANTS, ...(perso || [])].find((a) => a.id === id) || ASSISTANTS[0];
+
+// ---------- Partage d'un assistant par lien (sans serveur) ----------
+// Tout l'assistant (emoji, nom, consignes) est dans le lien, après « # » : cette partie n'est jamais envoyée au serveur.
+const b64url = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const deb64url = (s) => new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
+const propre = (s, max) => String(s ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f​-‏‪-‮⁦-⁩]/g, "").trim().slice(0, max);
+
+/** Code à mettre dans le lien. */
+export function encoderAssistant(a) {
+  return b64url(JSON.stringify({ v: 1, e: propre(a.e || "🧩", 8), n: propre(a.nom, 40), c: propre(a.consignes, 1500) }));
+}
+/** Assistant lu depuis un code ou un lien complet, vérifié ; null s'il est invalide. */
+export function decoderAssistant(entree) {
+  try {
+    const s = String(entree || "").trim();
+    const m = s.match(/[#&?]assistant=([A-Za-z0-9_-]+)/) || s.match(/^([A-Za-z0-9_-]{20,})$/);
+    if (!m || m[1].length > 6000) return null;
+    const o = JSON.parse(deb64url(m[1]));
+    if (!o || typeof o !== "object" || o.v !== 1) return null;
+    const nom = propre(o.n, 40), consignes = propre(o.c, 1500), e = [...propre(o.e, 8)].slice(0, 2).join("") || "🧩";
+    if (nom.length < 2 || consignes.length < 10) return null;
+    return { e, nom, consignes, d: consignes.slice(0, 60) };
+  } catch { return null; }
+}
+/** Lien de partage complet. base : adresse de Nexus (sans #). */
+export const lienAssistant = (a, base) => String(base).replace(/#.*$/, "") + "#assistant=" + encoderAssistant(a);
+
+// ---------- Appel d'un assistant pour un seul message : « @prof explique ce passage » ----------
+const simple = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+/** Nom court à taper après @ : l'identifiant pour les assistants fournis, le nom simplifié pour les tiens. */
+export const poignee = (a) => (String(a.id || "").startsWith("perso-") ? simple(a.nom) : String(a.id || simple(a.nom)));
+/** { assistant, reste } si le message commence par @nom (d'un assistant connu) suivi d'une demande ; sinon null. */
+export function trouverMention(texte, liste) {
+  const m = String(texte || "").match(/^\s*@([\p{L}\p{N}_-]{2,40})(?:[\s,:]+)([\s\S]*\S[\s\S]*)$/u);
+  if (!m) return null;
+  const cle = simple(m[1]);
+  const cands = (liste || []).filter((a) => a && a.id !== "general");
+  const exact = cands.find((a) => poignee(a) === cle || simple(a.nom) === cle);
+  const debut = exact ? null : cands.filter((a) => poignee(a).startsWith(cle) || simple(a.nom).startsWith(cle));
+  const a = exact || (debut && debut.length === 1 ? debut[0] : null);
+  return a ? { assistant: a, reste: m[2].trim() } : null;
+}

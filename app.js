@@ -3,14 +3,16 @@ import * as JN from "./journal.js";
 import { GUIDE_HTML } from "./guide.js";
 import { VERSION, WORKER_URL, MODELES_PERSO } from "./config.js";
 import { PAGES, ORDRE, ACCUEIL, LEGAL } from "./legal.js";
-import { compresser, texteLisible, normaliserReponse } from "./compression.js";
+import { compresser, texteLisible, normaliserReponse, passagesUtiles } from "./compression.js";
 import * as IMG from "./stockage.js";
 import * as MED from "./medias.js";
-import { ASSISTANTS, assistantParId } from "./assistants.js";
+import { ASSISTANTS, assistantParId, decoderAssistant, lienAssistant, trouverMention, poignee } from "./assistants.js";
 import * as EXE from "./execution.js";
 import { ic } from "./icones.js";
 import * as ACT from "./actions.js";
 import * as MA from "./miniapps.js";
+import * as TR from "./transfert.js";
+import { redresser } from "./fautes.js";
 const $=s=>document.querySelector(s),V=VERSION;
 const S={g(k,d){try{const v=localStorage.getItem('nexus_'+k);return v===null?d:JSON.parse(v)}catch{return d}},s(k,v){try{localStorage.setItem('nexus_'+k,JSON.stringify(v));return true}catch(e){return false}}};
 const st={acc:{},perso:S.g('perso',[]),legal:null,card:null,on:S.g('on',{}),convs:S.g('convs',[]),cur:S.g('cur',null),saved:S.g('saved',[]),busy:0,tests:[],sug:null,msg:''};
@@ -50,6 +52,7 @@ async function change(x,de,vers){
   catch(e){JN.log('change_erreur',{msg:String(e&&e.message||e).slice(0,80)});return'💱 Je n\'arrive pas à obtenir ce taux de change pour le moment (devise non prise en charge ou service indisponible).'}}
 function joursAvant(nom,mois,jour){const now=new Date(),a=new Date(now.getFullYear(),now.getMonth(),now.getDate());let c=new Date(now.getFullYear(),mois,jour);if(c<a)c=new Date(now.getFullYear()+1,mois,jour);const k=Math.round((c-a)/864e5);return k===0?'🎉 C\'est aujourd\'hui, '+nom+' !':'⏳ Il reste **'+k+' jour'+(k>1?'s':'')+'** avant '+nom+' ('+fd(c)+').'}
 async function local(raw){const n=norm(raw),now=new Date();let m;
+{const c=n.match(/^combien (?:de |d )(\p{L}+) (?:dans|en|font|fait|ca fait|pour|y a t il dans|il y a dans) (\d+(?:[.,]\d+)?) ?(\p{L}+)\s*\??$/u);if(c&&!/^(jours?|heures?|minutes?|secondes?|semaines?|mois|ans?)$/.test(c[1])){const r=await local(c[2]+' '+c[3]+' en '+c[1]);if(r)return r}}
 if(m=n.match(/^(bonjour|salut|hello|coucou|bonsoir|hey|cc)( nexus)?\s*[!.?]*$/))return(now.getHours()<18?'Bonjour':'Bonsoir')+' ! Je suis NEXUS 👋 Pose-moi une question ou écris **aide**.';
 if(/^(merci|merci beaucoup|thanks)( nexus)?\s*[!.]*$/.test(n))return'Avec plaisir ! 😊';
 if(/^(qui es[- ]tu|tu es qui|presente[- ]toi)\??$/.test(n))return'Je suis **NEXUS**, un assistant qui répond seul aux demandes simples et choisit une IA gratuite quand c\'est nécessaire.';
@@ -65,11 +68,16 @@ if(m=n.match(/^(?:convertis(?:[- ]moi)?|convertir|combien (?:font|fait|vaut|vale
 if(m=raw.trim().match(/^compte(?:r)? (?:les )?mots\s*:?\s*([\s\S]+)$/i)){const t=m[1].trim(),mots=(t.match(/[^\s]+/g)||[]).length;return'📝 **'+mots+' mot'+(mots>1?'s':'')+'**, '+t.length+' caractères ('+t.replace(/\s/g,'').length+' sans les espaces).'}
 if(/^combien (?:de jours |de temps )?(?:reste[- ]t[- ]il |il reste |jusqu )?(?:avant|a|jusqu a) noel\s*\??$/.test(n)||/^(?:dans )?combien de jours (?:avant |jusqu a )?noel\s*\??$/.test(n))return joursAvant('Noël',11,25);
 if(/^combien (?:de jours |de temps )?(?:reste[- ]t[- ]il |il reste )?(?:avant|jusqu a) (?:le )?(?:nouvel an|jour de l an|1er janvier)\s*\??$/.test(n))return joursAvant('le Nouvel An',0,1);
-if(/^(quelle heure est[- ]il|il est quelle heure)\??$/.test(n))return'Il est **'+now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+'** ('+fd(now)+').';
+if(/^(quel(?:le)? heure (?:est[- ]il|il est|c est|qu il est)|il est quel(?:le)? heure|t as l heure|tu as l heure|l heure)\??$/.test(n))return'Il est **'+now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})+'** ('+fd(now)+').';
 if(m=n.match(/^(?:quelle heure est[- ]il|il est quelle heure) (?:a|au|en) (.+?)\??$/)){const z=CITY[m[1].trim()];if(z)return'À **'+m[1].trim().replace(/(^|[\s-])(\p{L})/gu,(x,a,b)=>a+b.toUpperCase())+'** il est **'+now.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit',timeZone:z})+'**.'}
-if(/^(quel jour (sommes|est)[- ]nous|on est quel jour|quelle est la date( d aujourd hui)?|date d aujourd hui|quelle date sommes[- ]nous)\??$/.test(n))return'Nous sommes le **'+fd(now)+'**.';
+if(/^(quel jour (sommes|est)[- ]nous|on est quel jour|on est le combien|quelle est la date( d aujourd hui)?|c est quoi la date( d aujourd hui)?|la date( d aujourd hui)?|date d aujourd hui|quelle date sommes[- ]nous|quelle date on est|on est quelle date|quel jour on est|quel jour sommes[- ]nous aujourd hui)\??$/.test(n))return'Nous sommes le **'+fd(now)+'**.';
 if(m=n.match(/^dans (\d+) (jours?|semaines?|mois|ans?)\??$/)){const d=new Date(),k=+m[1];/^jour/.test(m[2])?d.setDate(d.getDate()+k):/^sem/.test(m[2])?d.setDate(d.getDate()+7*k):m[2]==='mois'?d.setMonth(d.getMonth()+k):d.setFullYear(d.getFullYear()+k);return'📅 Dans '+m[1]+' '+m[2]+', nous serons le **'+fd(d)+'**.'}
 if(m=n.match(/^(?:(?:lance|mets|demarre|programme|regle|met)(?:[- ]moi)? )?(?:un |une )?(?:minuteur|minuterie|timer|compte a rebours)(?: de| pour| dans)? ?(.*)$/)||(m=n.match(/^(?:rappelle|previens|alerte|reveille)[- ]moi dans (.+)$/))){const r=minuteur(m[1]||'',raw);if(r)return r}
+// Minuteur demandé avec une faute ou autrement (« mais un minuteur de 10 s », « tu peux me mettre un timer de 5 min stp », « rapelle moi dans 10 min »),
+// mais jamais pour une phrase qui parle d'un minuteur existant (« mon minuteur sonne mal », « j'ai acheté un minuteur de 10 min »)
+{const k=n.match(/^(.*?)\b(?:minuteurs?|minuterie|minutteur|minuteru|minutur|minuter|minutreur|timer|timeur|compte a rebours?|decompte)\b(.*)$/),r2=!k&&n.match(/^(?:.*?\b)?(?:rap+el+e?s?|rapel|previens|prevenir|alerte|reveil+e?|sonne)[- ]?moi (?:dans|d ici) (.+)$/);
+ const av=k?k[1]:'',arg=k?k[2]:r2?r2[1]:'';
+ if((k||r2)&&!/\b(mon|ma|ton|ta|son|sa|notre|votre|leur|le|la|ce|cet|cette|du)\s*$/.test(av)&&!/\b(achete|acheter|achat|offert|offrir|casse|marche|fonctionne|explique|comment|pourquoi|quel|quelle|c est quoi|qu est ce|j ai|il y a|c etait|avais)\b/.test(av)&&!(/\?\s*$/.test(n)&&!/\b(peux|pourrais|veux)[- ]?tu\b|\btu (?:peux|pourrais)\b/.test(n))){const a2=arg.replace(/^\s*(?:de|d|pour|dans|sur|a|en)\s+/,'').replace(/\s*(?:stp|svp|s il te plait|s il vous plait|merci|please)\s*[.!]*$/,'');if(dureeTexte(a2)){const r=minuteur(a2,raw);if(r)return r}}}
 if(/^(pile ou face|lance une piece)\??$/.test(n))return'🪙 **'+(Math.random()<.5?'Pile':'Face')+'** !';
 if(m=n.match(/^(?:lance|jette|roule) (?:un )?des? ?(?:a )?(\d+)? ?(?:faces)?\??$/)){const f=Math.max(2,+m[1]||6);return'🎲 Dé à '+f+' faces : **'+(1+Math.floor(Math.random()*f))+'**'}
 if(m=n.match(/^(?:genere|cree|creer|donne)(?:[- ]moi)? un (?:mot de passe|mdp)(?: de (\d+) caracteres)?\??$/)){const L2=Math.min(64,Math.max(8,+m[1]||16)),cs='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%&*';let p='';for(const v of crypto.getRandomValues(new Uint32Array(L2)))p+=cs[v%cs.length];return'🔐 Mot de passe :\n\n`'+p+'`'}
@@ -158,7 +166,7 @@ const body=m.img?'<div>'+md(m.c,i)+'</div><img class="gimg" data-lb="'+esc(m.img
 const srcs=(m.src&&m.src.length)?'<div class="srcs">'+ic('lien',13)+' Sources : '+m.src.filter(x=>/^https?:/i.test(x.u)).map(x=>'<a href="'+esc(x.u)+'" target="_blank" rel="noopener">'+esc(x.t)+'</a>').join(' · ')+'</div>':'';
 const B=(a,ico,t,extra='')=>`<button type="button" data-a="${a}" data-i="${i}" title="${t}" aria-label="${t}"${extra}>${ic(ico,17)}</button>`;
 const menu=[...(m.img||m.err?[]:[['dl','telecharger','Télécharger (Word, PDF…)'],['doc','document','Ouvrir en mode document']]),['sv','signet','Sauvegarder'],...(m.err?[]:[['info','aide','Comment cette réponse a été faite']])];
-return`<div class="m ai"${m.appli?' data-cle="m-'+esc(m.appli.id)+(appliVivante(m,c)?':v':':p')+'"':''}><div class="bb">${body}</div>${m.appli?carteAppli(m,i,c):''}${boutonsAction(m,i)}${m.mission&&!m.err?`<div class="actions-nx"><button type="button" class="b2 act pri" data-a="doc" data-i="${i}">${ic('document',16)} Ouvrir le dossier</button><button type="button" class="b2 act" data-a="dl" data-i="${i}">${ic('telecharger',16)} Télécharger</button></div>`:''}${m.routine?`<div class="actions-nx"><button type="button" class="b2 act pri" data-a="routinego" data-i="${i}">${ic('lecture',15)} Lancer maintenant</button></div>`:''}${srcs}<div class="mt"><span class="who"><img src="avatar.webp" class="av" alt="">NEXUS${m.reflexion?'<span class="badge">'+ic('cerveau',12)+' Réflexion approfondie</span>':''}${m.cache?'<span class="badge">'+ic('eclair',12)+' Réponse instantanée</span>':''}${m.recherche?'<span class="badge">'+ic('loupe',12)+' Recherche approfondie</span>':''}${m.mission?'<span class="badge">'+ic('liste',12)+' Mission</span>':''}</span>${B('cp','copier','Copier')}${B('tts','ecouter','Écouter')}${m.img?B('imgsave','telecharger',"Enregistrer l'image")+(m.prompt?B('imgnew','regenerer','Nouvelle version'):''):''}${m.err?'':B('gd','jaime','Bonne réponse',` class="${m.good?'on':''}" aria-pressed="${!!m.good}"`)+B('bd','jaimepas','Mauvaise réponse',` class="${m.bad?'on bad':''}" aria-pressed="${!!m.bad}"`)}${(m.via&&!m.err&&!m.img)?B('re','regenerer','Régénérer avec une autre IA'):''}${m.err&&i===c.m.length-1&&i>0&&c.m[i-1].r==='user'&&!c.m[i-1].file?`<button type="button" class="b2 reessai" data-a="retry" data-i="${i}">${ic('regenerer',15)} Réessayer</button>`:''}${m.err?'':`<span class="mplus">${B('plus','plus',"Plus d'actions",' aria-haspopup="true" aria-expanded="false"')}<span class="mmenu" role="menu" hidden>${menu.map(([a,k,t])=>`<button type="button" role="menuitem" data-a="${a}" data-i="${i}">${ic(k,16)}<span>${t}</span></button>`).join('')}</span></span>`}${m.pbtn?'<button class="b2 pcn" data-a="pcn">'+ic('etincelles',15)+' Débloquer plus d\'IA gratuites</button>':''}</div></div>`}).join('')+(st.busy?(st.flux?'<div class="m ai"><div class="bb flux" id="typ" aria-live="polite">'+md(st.flux)+'<span class="caret" aria-hidden="true"></span></div></div>':'<div class="m ai"><div class="bb" id="typ" aria-live="polite"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> '+esc(st.msg||'…')+'</div></div>'):'')+cardHtml());e.scrollTop=e.scrollHeight;syncAv();colorer();brancherApplis()}
+return`<div class="m ai"${m.appli?' data-cle="m-'+esc(m.appli.id)+(appliVivante(m,c)?':v':':p')+'"':''}><div class="bb">${body}</div>${m.appli?carteAppli(m,i,c):''}${boutonsAction(m,i)}${m.mission&&!m.err?`<div class="actions-nx"><button type="button" class="b2 act pri" data-a="doc" data-i="${i}">${ic('document',16)} Ouvrir le dossier</button><button type="button" class="b2 act" data-a="dl" data-i="${i}">${ic('telecharger',16)} Télécharger</button></div>`:''}${m.routine?`<div class="actions-nx"><button type="button" class="b2 act pri" data-a="routinego" data-i="${i}">${ic('lecture',15)} Lancer maintenant</button></div>`:''}${srcs}<div class="mt"><span class="who"><img src="avatar.webp" class="av" alt="">NEXUS${m.mention?'<span class="badge">'+esc(m.mention)+'</span>':''}${m.reflexion?'<span class="badge">'+ic('cerveau',12)+' Réflexion approfondie</span>':''}${m.cache?'<span class="badge">'+ic('eclair',12)+' Réponse instantanée</span>':''}${m.recherche?'<span class="badge">'+ic('loupe',12)+' Recherche approfondie</span>':''}${m.mission?'<span class="badge">'+ic('liste',12)+' Mission</span>':''}</span>${B('cp','copier','Copier')}${B('tts','ecouter','Écouter')}${m.img?B('imgsave','telecharger',"Enregistrer l'image")+(m.prompt?B('imgnew','regenerer','Nouvelle version'):''):''}${m.err?'':B('gd','jaime','Bonne réponse',` class="${m.good?'on':''}" aria-pressed="${!!m.good}"`)+B('bd','jaimepas','Mauvaise réponse',` class="${m.bad?'on bad':''}" aria-pressed="${!!m.bad}"`)}${(m.via&&!m.err&&!m.img)?B('re','regenerer','Régénérer avec une autre IA'):''}${m.err&&i===c.m.length-1&&i>0&&c.m[i-1].r==='user'&&!c.m[i-1].file?`<button type="button" class="b2 reessai" data-a="retry" data-i="${i}">${ic('regenerer',15)} Réessayer</button>`:''}${m.err?'':`<span class="mplus">${B('plus','plus',"Plus d'actions",' aria-haspopup="true" aria-expanded="false"')}<span class="mmenu" role="menu" hidden>${menu.map(([a,k,t])=>`<button type="button" role="menuitem" data-a="${a}" data-i="${i}">${ic(k,16)}<span>${t}</span></button>`).join('')}</span></span>`}${m.pbtn?'<button class="b2 pcn" data-a="pcn">'+ic('etincelles',15)+' Débloquer plus d\'IA gratuites</button>':''}</div></div>`}).join('')+(st.busy?(st.flux?'<div class="m ai"><div class="bb flux" id="typ" aria-live="polite">'+md(st.flux)+'<span class="caret" aria-hidden="true"></span></div></div>':'<div class="m ai"><div class="bb" id="typ" aria-live="polite"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span> '+esc(st.msg||'…')+'</div></div>'):'')+cardHtml());e.scrollTop=e.scrollHeight;syncAv();colorer();brancherApplis()}
 // ---------- Coloration du code : la bibliothèque n'est téléchargée que lorsqu'une réponse contient du code ----------
 let HL=null;
 function chargerHL(){return HL??=new Promise((ok,ko)=>{const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js';sc.async=true;sc.onload=()=>window.hljs?ok(window.hljs):ko(new Error('hljs'));sc.onerror=()=>{HL=null;ko(new Error('hljs indisponible'))};document.head.appendChild(sc)})}
@@ -176,7 +184,7 @@ function openLb(s){const l=$('#lb');if(!l)return;l.querySelector('img').src=s;l.
 $('#lb').onclick=()=>{$('#lb').hidden=true};
 // une image qui finit de charger ne doit pas se cacher derrière la barre de saisie
 $('#msgs').addEventListener('load',ev=>{const t=ev.target;if(t&&t.classList&&t.classList.contains('gimg')){const m=$('#msgs');m.scrollTop=m.scrollHeight}},true);
-function say(c,o){if(typeof o.c==='string'&&!o.err)o.c=normaliserReponse(o.c);c.m.push({r:'ai',...o});save();render()}
+function say(c,o){if(st.mention&&!o.err&&o.mention===undefined)o.mention=st.mention;if(typeof o.c==='string'&&!o.err)o.c=normaliserReponse(o.c);c.m.push({r:'ai',...o});save();render()}
 // ---------- Nexus : créé UNE seule fois ----------
 const nx=new NexusCorpsV12();
 try{const m=S.g('memoires',[]);if(Array.isArray(m))nx.memoires=m}catch{}
@@ -319,17 +327,17 @@ async function puterGuardImg(prompt){if(!puterOK||!window.puter)throw new Error(
 // ---------- Envoi d'un message ----------
 async function send(t0){
   if(st.busy){if(typeof t0==='string')return;arreter();return}
-  const raw=(t0??$('#in').value).trim();
+  let raw=(t0??$('#in').value).trim();const brut=raw;
   if(!raw){if(pf)await proposeCard();return}
   stopMic();st.card=null;$('#in').value='';$('#in').style.height='auto';S.s('brouillon','');
   const att=pf,c=cur();if(!c.m.length&&!c.assistant&&st.assistantSuivant)c.assistant=st.assistantSuivant;if(!c.m.length&&!c.projet&&st.projetSuivant)c.projet=st.projetSuivant;
-  nx.instructionsPerso=String(S.g('instructions','')||'');{const a=assistantCourant();nx.assistant=a.id==='general'?null:a}{const p=projetDe(cur0());nx.projet=p?{nom:p.nom,notes:p.notes||''}:null}
+  nx.instructionsPerso=String(S.g('instructions','')||'');raw=redresser(preparerAssistant(raw));{const p=projetDe(cur0());nx.projet=p?{nom:p.nom,notes:p.notes||''}:null}
   if(att){pf=null;chip()}
   const fm=att?{name:att.name,size:att.size,kind:att.kind}:null;
   if(fm&&(att.kind==='image'||att.kind==='video')){fm.thumb=await mkThumb(att.img);fm.full=att.img;fm.fullId=await IMG.garder(att.img)}
   if(fm&&att.src==='audio')fm.src='audio';
-  c.m.push({r:'user',c:raw,...(fm?{file:fm}:{})});audCompte('messages');if(att&&att.kind==='image')audCompte('vision');
-  if(!c.t)c.t=titreAuto(raw);save();const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Nexus réfléchit...';$('#sb').innerHTML=IC_STOP;updSb();render();
+  c.m.push({r:'user',c:brut,...(fm?{file:fm}:{})});audCompte('messages');if(att&&att.kind==='image')audCompte('vision');
+  if(!c.t)c.t=titreAuto(brut);save();const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Nexus réfléchit...';$('#sb').innerHTML=IC_STOP;updSb();render();
   const dire=(cc,o)=>{if(vivant(tok))say(cc,o)};
   JN.log('message_utilisateur',{texte:raw,fichier:att?{name:att.name,kind:att.kind,size:att.size,trunc:att.trunc,src:att.src}:null,hors_ligne:!navigator.onLine});
   try{
@@ -362,7 +370,7 @@ async function send(t0){
       const l=await local(raw);
       if(l){JN.log('reponse',{via:'local',texte:l});dire(c,{p:'local',c:l});return}
       pageUrl=T0&&navigator.onLine&&cfV>=3?T0.urlDans(raw):null;
-      if(pageUrl){wait('Nexus lit la page…');pageInfo=await T0.readPage(WORKER_URL,pageUrl);JN.log('lecture_page',{ok:!pageInfo.erreur,h:(()=>{try{return new URL(pageUrl).host}catch{return ''}})(),msg:pageInfo.erreur||''});if(pageInfo.erreur){dire(c,{p:'local',err:1,c:'Je n\'ai pas pu lire cette page ('+pageInfo.erreur+'). Vérifie l\'adresse ou copie-colle le texte qui t\'intéresse.'});return}srcs=[{t:pageInfo.titre||pageUrl,u:pageInfo.url||pageUrl}]}
+      if(pageUrl){wait(/youtu\.?be/i.test(pageUrl)?'Nexus regarde la vidéo (sous-titres)…':'Nexus lit la page…');pageInfo=await T0.readPage(WORKER_URL,pageUrl);JN.log('lecture_page',{ok:!pageInfo.erreur,h:(()=>{try{return new URL(pageUrl).host}catch{return ''}})(),msg:pageInfo.erreur||''});if(pageInfo.erreur){dire(c,{p:'local',err:1,c:/youtu\.?be/i.test(pageUrl)?'Je n\'ai pas pu lire cette vidéo ('+pageInfo.erreur+'). Si elle est publique, réessaie dans un instant.':'Je n\'ai pas pu lire cette page ('+pageInfo.erreur+'). Vérifie l\'adresse ou copie-colle le texte qui t\'intéresse.'});return}srcs=[{t:pageInfo.titre||pageUrl,u:pageInfo.url||pageUrl}]}
       const calc=/(\d\s*[x×*+\/÷-]\s*\d)|combien (font|fait|ca fait)|^calcul/.test(nm(raw));
       const webOk=!!cfCaps.web;
       // Question de suite (« et lui ? », « son âge ? ») : seule l'IA sait de qui on parle ; elle lancera elle-même la bonne recherche.
@@ -373,7 +381,7 @@ async function send(t0){
       }
     }
     let fichier=null,texte=raw;
-    if(pageInfo&&pageInfo.texte){const cp=compresser({name:'page.html',text:pageInfo.texte,question:raw,budget:3200});fichier={name:pageInfo.titre||pageUrl,text:cp.text};texte=raw.replace(pageUrl,'').trim()||'Résume cette page en points clés.';JN.log('compression',{methode:cp.methode,avant:cp.avant,apres:cp.apres})}
+    if(pageInfo&&pageInfo.texte){const cp=compresser({name:pageInfo.video?'video.txt':'page.html',text:pageInfo.texte,question:raw,budget:pageInfo.video?7000:3200});fichier={name:pageInfo.titre||pageUrl,text:cp.text};texte=raw.replace(pageUrl,'').trim()||'Résume cette page en points clés.';JN.log('compression',{methode:cp.methode,avant:cp.avant,apres:cp.apres})}
     if(att&&att.kind==='image'&&retoucheDispo()&&RETOUCHE_RE.test(nm(raw))){JN.log('route',{via:'retouche'});await retoucheIA(c,att,raw,tok);return}
     if(att&&att.kind==='video'){
       // Vidéo : la mosaïque d'images clés va à une IA qui voit, avec la transcription de la bande son.
@@ -407,7 +415,7 @@ async function send(t0){
     if(!err&&!st.routineEnCours)notifier('Nexus a répondu',String(r.texte||'').replace(/[*#_`>|]/g,'').slice(0,140));
     if(!err&&vivant(tok)){const bl=blocsCode(r.texte),b=bl.findIndex(x=>EXE.langageExecutable(x.lg)==='python');if(b>=0&&(att&&att.donnee||donnees(c).size&&/\b(analyse|graphique|courbe|diagramme|histogramme|statistique|moyenne|tableau|donnees)\w*/.test(nm(raw))||/\b(execute|lance|fais tourner|teste|simule|trace)\w*|\bcode python\b.*\b(calcul|affiche)/.test(nm(raw))))executerBloc(c,c.m.length-1,b)}
   }catch(e){L('send_error',{msg:String(e&&e.message||e),pile:String(e&&e.stack||'').slice(0,600)});dire(c,{p:'local',err:1,c:'Un problème inattendu m\'a empêché de répondre. Réessaie ; si cela recommence, signale-le dans Réglages → Aide et contact.'})}
-  finally{if(tok===st.req){st.busy=0;st.msg='';st.flux='';st.sug=null;$('#sb').innerHTML=IC_SEND;updSb();render()}}
+  finally{st.mention=null;if(tok===st.req){st.busy=0;st.msg='';st.flux='';st.sug=null;$('#sb').innerHTML=IC_SEND;updSb();render()}}
 }
 // Recherche approfondie : plusieurs recherches complémentaires, lecture des meilleures pages, puis un rapport structuré et sourcé.
 async function rechercheApprofondie(c,q,tok,T,mission=false){const dire=o=>{if(vivant(tok))say(c,o)};JN.log(mission?'mission':'recherche_approfondie',{});
@@ -549,8 +557,8 @@ pret.then(()=>setTimeout(lancerRoutines,2500)).catch(()=>{});
 // « Redemander à une autre IA » : on écarte l'IA qui vient de répondre, puis on repose la question.
 async function reask(i){
   if(st.busy)return;const c=cur0(),m=c&&c.m[i];if(!m||!m.via)return;let q=i-1;while(q>=0&&c.m[q].r!=='user')q--;if(q<0)return;
-  nx.instructionsPerso=String(S.g('instructions','')||'');{const a=assistantCourant();nx.assistant=a.id==='general'?null:a}{const p=projetDe(cur0());nx.projet=p?{nom:p.nom,notes:p.notes||''}:null}
-  const prev=m.via,question=c.m[q].c;const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Nexus cherche une autre réponse…';render();JN.log('redemander',{ecarte:prev,question});
+  nx.instructionsPerso=String(S.g('instructions','')||'');{const p=projetDe(cur0());nx.projet=p?{nom:p.nom,notes:p.notes||''}:null}
+  const prev=m.via,question=preparerAssistant(c.m[q].c);const tok=st.req=(st.req||0)+1;st.busy=1;st.stop=0;st.msg='Nexus cherche une autre réponse…';render();JN.log('redemander',{ecarte:prev,question});
   const off=entrees().filter(e=>e.id===prev);off.forEach(e=>nx.desactiverTransport(e.id));
   try{
     try{nx.cache&&nx.cache.clear&&nx.cache.clear()}catch{}
@@ -560,7 +568,7 @@ async function reask(i){
     const err=!!r.bloque||/panne|quota|hors-ligne|refuse|invalide|nez-|fermee|vide/.test(r.chemin||'');
     (vivant(tok)?say:()=>{})(c,{p:'nexus',c:r.texte,err:err?1:0,...(!err&&LASTVIA&&LASTVIA!==prev?{via:LASTVIA}:{})});
   }catch(e){L('reask_error',{msg:String(e&&e.message||e).slice(0,200)});(vivant(tok)?say:()=>{})(c,{p:'local',err:1,c:'Un problème inattendu m\'a empêché de répondre. Réessaie dans un instant.'})}
-  finally{off.forEach(e=>nx.activerTransport(e.id));if(tok===st.req){st.busy=0;st.msg='';st.flux='';render()}}
+  finally{st.mention=null;off.forEach(e=>nx.activerTransport(e.id));if(tok===st.req){st.busy=0;st.msg='';st.flux='';render()}}
 }
 
 // ---------- Réglages ----------
@@ -641,8 +649,9 @@ let b='';
 h+=acc('app','palette','Apparence','Thème, mode sombre, taille du texte',apparenceHtml());
 // 2. Personnalisation
 b='<div class="set-note">Ce que Nexus doit savoir sur toi et la façon dont il doit répondre, pour <b>toutes</b> les conversations (ex. « Je suis prof de maths en collège. Réponds de façon concise, avec des exemples. »). Reste sur cet appareil.</div><textarea id="instr" maxlength="1500" rows="4" placeholder="Tes instructions…" aria-label="Instructions personnalisées" '+INP+'>'+esc(S.g('instructions',''))+'</textarea><button class="b2 pri" data-a="instrok">Enregistrer les instructions</button>'
- +'<div class="set-sub">Mes assistants</div>'+(assistantsPerso().length?assistantsPerso().map((a,k)=>'<div class="set-line"><b>'+esc(a.e+' '+a.nom)+'</b><button class="ib" data-a="asdel" data-i="'+k+'" title="Supprimer" aria-label="Supprimer '+esc(a.nom)+'">✕</button></div>').join(''):'<div class="set-note">Aucun pour l\'instant.</div>')
- +'<input id="as-e" maxlength="4" placeholder="Emoji (ex. 🎸)" aria-label="Emoji de l\'assistant" '+INP+'><input id="as-n" maxlength="40" placeholder="Nom (ex. Prof de guitare)" aria-label="Nom de l\'assistant" '+INP+'><textarea id="as-c" maxlength="1500" rows="3" placeholder="Son rôle et ses consignes (ex. Tu es un prof de guitare patient…)" aria-label="Consignes de l\'assistant" '+INP+'></textarea><button class="b2" data-a="asadd">Créer cet assistant</button>';
+ +'<div class="set-sub">Mes assistants</div>'+(assistantsPerso().length?assistantsPerso().map((a,k)=>'<div class="set-line"><b>'+esc(a.e+' '+a.nom)+'</b><button class="ib as-docs" data-a="asdocs" data-i="'+k+'" title="Documents de cet assistant" aria-label="Documents de '+esc(a.nom)+((a.docs||[]).length?' : '+a.docs.length:'')+'">'+ic('trombone',16)+((a.docs||[]).length?'<span class="nb">'+a.docs.length+'</span>':'')+'</button><button class="ib" data-a="asshare" data-i="'+k+'" title="Partager par un lien" aria-label="Partager '+esc(a.nom)+' par un lien">'+ic('partager',16)+'</button><button class="ib" data-a="asdel" data-i="'+k+'" title="Supprimer" aria-label="Supprimer '+esc(a.nom)+'">✕</button></div>').join(''):'<div class="set-note">Aucun pour l\'instant.</div>')
+ +'<input id="as-e" maxlength="4" placeholder="Emoji (ex. 🎸)" aria-label="Emoji de l\'assistant" '+INP+'><input id="as-n" maxlength="40" placeholder="Nom (ex. Prof de guitare)" aria-label="Nom de l\'assistant" '+INP+'><textarea id="as-c" maxlength="1500" rows="3" placeholder="Son rôle et ses consignes (ex. Tu es un prof de guitare patient…)" aria-label="Consignes de l\'assistant" '+INP+'></textarea><button class="b2" data-a="asadd">Créer cet assistant</button>'
+ +'<div class="set-sub">Ajouter un assistant reçu</div><div class="set-note">Colle ici le lien qu\'on t\'a envoyé (utile sur iPhone si le lien s\'ouvre dans Safari au lieu de l\'appli).</div><input id="as-lien" placeholder="Lien de l\'assistant (…#assistant=…)" aria-label="Lien d\'un assistant partagé" '+INP+'><button class="b2" data-a="aslien">Voir cet assistant</button>';
 b+='<div class="set-sub">Mes routines</div>'+(routines().length?routines().map(r=>'<div class="set-line"><span style="flex:1"><b>'+esc(r.demande)+'</b><br><small class="h">'+esc(ACT.decrireRoutine(r))+'</small></span><button class="ib" data-a="rtdel" data-id="'+esc(r.id)+'" title="Supprimer" aria-label="Supprimer la routine '+esc(r.demande)+'">✕</button></div>').join(''):'<div class="set-note">Aucune pour l\'instant. Écris par exemple : « Chaque matin, fais-moi un résumé de l\'actualité ».</div>')+'<div class="set-note">Une routine se lance toute seule une fois par jour, quand tu ouvres Nexus après l\'heure prévue. Tout reste sur cet appareil.</div>';
 h+=acc('perso','etincelles','Personnalisation','Tes consignes pour Nexus, tes assistants, tes routines',b);
 // 4. Mémoire et voix
@@ -651,7 +660,10 @@ h+=acc('mem','cerveau','Mémoire et voix','Ce que Nexus retient, voix de lecture
 // 5. Confidentialité et données
 b='<label class="set-line sw" style="gap:10px"><input type="checkbox" id="aud-on"'+(audActif()?' checked':'')+'><span style="font-size:13px;flex:1">Mesure d\'audience <b>anonyme</b> : compter ma visite (aucun contenu, aucun identifiant conservé).</span></label>'
  +'<label class="set-line sw" style="gap:10px"><input type="checkbox" id="tel-on"'+(S.g('tel',null)===true?' checked':'')+'><span style="font-size:13px;flex:1">Envoyer chaque jour un <b>rapport technique anonyme</b> (erreurs, pannes d\'IA, type d\'appareil) pour aider à corriger Nexus. Jamais le contenu de tes messages.</span></label>'
- +'<div class="set-sub">Mes données</div><div class="set-note">Tout est stocké sur cet appareil. Tu peux l\'exporter ou tout effacer à tout moment.</div><button class="b2" data-a="dexp">'+ic('telecharger',16)+' Exporter mes données</button><button class="b2 r" data-a="all">Tout effacer sur cet appareil</button>'
+ +'<div class="set-sub">Mes données</div><div class="set-note">Tout est stocké sur cet appareil. Tu peux l\'exporter ou tout effacer à tout moment.</div><button class="b2" data-a="dexp">'+ic('telecharger',16)+' Exporter mes données</button>'
+ +'<div class="set-sub">Changer d\'appareil</div><div class="set-note">Copie tes conversations, projets, assistants, routines et souvenirs sur un autre téléphone ou ordinateur, sans compte : un fichier chiffré + un code.</div>'
+ +'<button class="b2" data-a="trout">'+ic('partager',16)+' Transférer vers un autre appareil</button><button class="b2" data-a="trin">'+ic('telecharger',16)+' Recevoir depuis un autre appareil</button>'
+ +'<div class="set-sub">Effacer</div><button class="b2 r" data-a="all">Tout effacer sur cet appareil</button>'
  +'<div class="legal-bas" style="margin:14px 0 0">'+ORDRE.map(k=>'<a href="#" data-a="leg" data-p="'+k+'">'+PAGES[k][0]+'</a>').join(' · ')+'</div>';
 h+=acc('priv','cadenas','Confidentialité et données','Mesure d\'audience, rapport, export, effacement',b);
 // 1. Aide
@@ -687,7 +699,7 @@ async function tests(){const b=$('#tt');b.disabled=true;b.textContent='Test en c
   const un=async([f,l])=>{const nom=nomFourn(f);let ecartes=0,der='';
     for(const e of l){const t0=Date.now();try{const r=await essai(e);if(r&&String(r.texte||'').trim()){A.leverPanneFournisseur(f);e.panneJusqua=0;return{nom,ok:true,d:((Date.now()-t0)/1000).toFixed(1)+' s'+(ecartes?' · '+ecartes+' modèle(s) indisponible(s) écarté(s)':'')}}der='réponse vide';A.signalerEchec(e,Object.assign(new Error('Réponse vide'),{kind:'empty'}))}
       catch(x){der=String(x&&x.message||x);ecartes++;A.signalerEchec(e,x);if(A.fournisseurEnPause(f))break}}
-    const conseil=/data policy|no endpoints/i.test(der)?' · OpenRouter : sur openrouter.ai → Settings → Privacy, autorise les modèles gratuits, sinon Nexus utilise les autres IA':/401|403|auth/i.test(der)?' · clé refusée':'';
+    const conseil=/data policy|no endpoints/i.test(der)?' · OpenRouter : sur openrouter.ai → Settings → Privacy, autorise les modèles gratuits, sinon Nexus utilise les autres IA':/401|403|auth/i.test(der)?' · clé refusée (vérifie que tu l\'as bien copiée)':(/failed to fetch|load failed|networkerror/i.test(der)&&/^perso-/.test(f))?' · ce fournisseur bloque l\'appel direct depuis le navigateur ; mets à jour le relais Nexus (Worker) pour que ta clé fonctionne quand même':'';
     return{nom,ok:false,d:der.replace(/^.*?(\d{3})\s*:?\s*/,'erreur $1 : ').slice(0,90)+conseil}};
   st.tests=await Promise.all(taches.map(un));
   if(!puterOK)st.tests.push({nom:'Puter',ok:null,d:'non connecté'});
@@ -727,6 +739,11 @@ else if(a==='voxt'){lire('Bonjour, je suis Nexus. Voici ma voix. Que puis-je fai
 else if(a==='memdel'){nx.memoires.splice(+el.dataset.i,1);S.s('memoires',nx.memoires);rset()}
 else if(a==='instrok'){S.s('instructions',String(($('#instr')||{}).value||'').trim().slice(0,1500));toast('Instructions enregistrées');JN.log('instructions',{n:String(S.g('instructions','')).length})}
 else if(a==='asadd'){const n=($('#as-n').value||'').trim(),c=($('#as-c').value||'').trim(),em=($('#as-e').value||'').trim()||'🧩';if(n.length<2||c.length<10)return toast('Donne un nom et des consignes à ton assistant');const l=assistantsPerso();l.push({id:'perso-'+slugp(n)+'-'+Date.now().toString(36).slice(-4),e:em.slice(0,4),nom:n.slice(0,40),d:c.slice(0,60),consignes:c.slice(0,1500)});S.s('assistants',l);toast('Assistant créé');rset()}
+else if(a==='asdocs'){const x=assistantsPerso()[+el.dataset.i];if(x)documentsAssistant(x.id)}
+else if(a==='trout'){transfertEnvoyer()}
+else if(a==='trin'){transfertRecevoir('')}
+else if(a==='asshare'){const x=assistantsPerso()[+el.dataset.i];if(x)partagerAssistant(x)}
+else if(a==='aslien'){const r=decoderAssistant(($('#as-lien').value||'').trim());if(!r)return toast('Ce lien d\'assistant est incomplet ou abîmé');proposerAssistant(r)}
 else if(a==='asdel'){const l=assistantsPerso();const x=l[+el.dataset.i];if(x&&confirm('Supprimer l\'assistant « '+x.nom+' » ?')){l.splice(+el.dataset.i,1);S.s('assistants',l);rset();majModes()}}
 else if(a==='memclr'){nx.memoires=[];S.s('memoires',[]);rset()}
 else if(a==='all'&&confirm('Tout effacer ? Cette action est définitive.')){await JN.clear();await IMG.toutEffacer();Object.keys(localStorage).filter(k=>k.startsWith('nexus_')).forEach(k=>localStorage.removeItem(k));location.reload()}});
@@ -791,6 +808,8 @@ function commentCaMarche(){FR.hidden=false;FR.innerHTML='<div class="frb"><h2>Co
   +'<button class="b2" data-a="frclose">Fermer</button></div>'}
 // ---------- Visite guidée (première ouverture, une seule fois) ----------
 const ETAPES_VISITE=[['#in','Écris ici, comme tu parlerais à quelqu\'un. Nexus comprend la suite de la conversation : « et en plus court ? », « oui, vas-y »…'],['#outils','Le bouton ✦ ouvre les outils : recherche approfondie, image, document, conversation vocale, code…'],['#att','Le trombone : joins une photo, un PDF, un fichier Excel, un audio ou une vidéo.'],['#mic','Le micro : dicte ton message au lieu de l\'écrire.'],['header [data-v="hist"]','Tes conversations et tes projets sont ici. Tout reste sur ton appareil.']];
+// La visite attend qu'aucune fenêtre ne soit ouverte (ex. un assistant partagé à accepter)
+function lancerVisite(){if(S.g('visite',0)||(cur0()&&cur0().m.length))return;if(FR&&!FR.hidden){setTimeout(lancerVisite,800);return}visite(0)}
 function visite(k=0){document.querySelectorAll('.visite-cible').forEach(x=>x.classList.remove('visite-cible'));let c=$('#visite');if(k>=ETAPES_VISITE.length){if(c)c.remove();S.s('visite',1);document.removeEventListener('pointerdown',visite.hors,true);return}
   const [sel,txt]=ETAPES_VISITE[k],cible=document.querySelector(sel);if(!cible||!cible.offsetParent){visite(k+1);return}cible.classList.add('visite-cible');
   if(!c){c=document.createElement('div');c.id='visite';c.setAttribute('role','dialog');c.setAttribute('aria-label','Visite guidée');document.body.appendChild(c);visite.hors=e=>{if(!e.target.closest('#visite'))visite(99)};document.addEventListener('pointerdown',visite.hors,true)}
@@ -851,6 +870,68 @@ document.addEventListener('keydown',e=>{const mod=e.ctrlKey||e.metaKey,k=(e.key|
 st.reflexion=!!S.g('reflexion',false);st.recherche=false;st.assistantSuivant=null;
 const assistantsPerso=()=>{const l=S.g('assistants',[]);return Array.isArray(l)?l:[]};
 function assistantCourant(){const c=cur0();return assistantParId((c&&c.assistant)||(!c||!c.m.length?st.assistantSuivant:null)||'general',assistantsPerso())}
+// ---------- Partage d'assistants par lien : tout est dans le lien (après #), rien ne passe par un serveur ----------
+async function partagerAssistant(a){const url=lienAssistant(a,location.origin+location.pathname);JN.log('assistant_partage',{});const sansDocs=a.docs&&a.docs.length?' (sans ses documents : ils restent sur ton appareil)':'';
+  try{if(navigator.share){await navigator.share({title:'Assistant '+a.nom+' pour NEXUS AI',text:a.e+' Je te partage mon assistant « '+a.nom+' » pour NEXUS AI. Ouvre le lien pour l\'ajouter :',url});if(sansDocs)toast('Assistant partagé'+sansDocs);return}}catch(e){if(e&&e.name==='AbortError')return}
+  toast(await copy(url)?'Lien copié'+(sansDocs||' : envoie-le à qui tu veux'):'Copie impossible')}
+const memeAssistant=(x,r)=>x.nom===r.nom&&x.consignes===r.consignes;
+function proposerAssistant(r){const deja=assistantsPerso().find(x=>memeAssistant(x,r));FR.hidden=false;
+  FR.innerHTML='<div class="frb"><h2>'+(deja?'Tu as déjà cet assistant':'On te partage un assistant')+'</h2><p class="as-recu"><span class="as-recu-e" aria-hidden="true">'+esc(r.e)+'</span><b>'+esc(r.nom)+'</b></p>'
+  +'<p class="note">Ses consignes (ce qu\'il demandera à l\'IA de faire) :</p><div class="as-consignes">'+esc(r.consignes)+'</div>'
+  +'<p class="note">Lis-les avant de l\'ajouter : un assistant change seulement la façon dont Nexus te répond. Il n\'a accès ni à tes conversations ni à tes données, et rien n\'est envoyé à la personne qui te l\'a partagé.</p>'
+  +'<div class="frrow">'+(deja?'<button class="b2 pri" data-a="asrecuuse" data-id="'+esc(deja.id)+'">Utiliser cet assistant</button>':'<button class="b2 pri" data-a="asrecu">Ajouter et l\'utiliser</button>')+'<button class="b2" data-a="frclose">'+(deja?'Fermer':'Non merci')+'</button></div></div>';FR._recu=r}
+function lireLienAssistant(){if(!/[#&]assistant=/.test(location.hash))return;const r=decoderAssistant(location.hash);try{history.replaceState(null,'',location.pathname+location.search)}catch{}
+  if(!r){toast('Ce lien d\'assistant est incomplet ou abîmé');return}JN.log('assistant_recu',{});if(!S.g('fr_ok',false)){st.assistantRecu=r;return}proposerAssistant(r)}
+addEventListener('hashchange',lireLienAssistant);
+// Assistant de ce message : celui de la conversation, ou celui appelé avec « @nom » (pour ce message seulement),
+// accompagné des passages de ses documents utiles à la question (pas tout le document : moins de jetons).
+function preparerAssistant(texte){const men=trouverMention(texte,[...ASSISTANTS,...assistantsPerso()]),a=men?men.assistant:assistantCourant(),t=men?men.reste:texte;
+  st.mention=men?(String(a.e||'')+' '+a.nom).trim():null;if(men)JN.log('assistant_mention',{});
+  nx.assistant=a.id==='general'?null:(a.docs&&a.docs.length?{...a,savoir:extraitDocs(a,t)}:a);return t}
+function extraitDocs(a,q){try{const tout=(a.docs||[]).map(d=>'### '+d.nom+'\n'+d.texte).join('\n\n');return passagesUtiles(tout,q,4000)}catch{return''}}
+// ---------- Documents d'un assistant : lus et gardés sur l'appareil ; seuls les passages utiles partent avec chaque question ----------
+const DOCS_MAX=5,DOC_CAR=40000,DOCS_TOTAL=120000;
+function documentsAssistant(id){const a=assistantsPerso().find(x=>x.id===id);if(!a)return;const d=a.docs||[],tot=d.reduce((n,x)=>n+x.texte.length,0);FR.hidden=false;
+  FR.innerHTML='<div class="frb"><h2>Documents de « '+esc(a.nom)+' »</h2><p class="note">Ajoute un cours, un règlement, un catalogue, des notes… L\'assistant répondra en s\'appuyant dessus. Les documents restent sur ton appareil : pour chaque question, Nexus n\'envoie à l\'IA que les passages utiles.</p>'
+  +(d.length?'<ul class="as-doclist">'+d.map((x,k)=>'<li>'+ic('document',16)+'<span><b>'+esc(x.nom)+'</b><small>'+Math.max(1,Math.round(x.texte.length/1000))+' 000 caractères'+(x.coupe?' (début seulement)':'')+'</small></span><button class="ib" data-a="asdocdel" data-id="'+esc(id)+'" data-k="'+k+'" title="Retirer" aria-label="Retirer '+esc(x.nom)+'">'+ic('corbeille',16)+'</button></li>').join('')+'</ul>':'<p class="note"><i>Aucun document pour l\'instant.</i></p>')
+  +(d.length<DOCS_MAX&&tot<DOCS_TOTAL?'<label class="b2 pri as-docadd">'+ic('trombone',16)+' Ajouter un document<input type="file" id="as-docf" data-id="'+esc(id)+'" accept=".pdf,.docx,.odt,.odp,.pptx,.xlsx,.xls,.ods,.txt,.md,.csv,.json,.html,.htm" hidden></label>':'<p class="note">Maximum atteint ('+DOCS_MAX+' documents ou '+DOCS_TOTAL/1000+' 000 caractères).</p>')
+  +'<p class="note">PDF, Word, OpenDocument, PowerPoint, Excel, texte. Jusqu\'à '+DOCS_MAX+' documents.</p><div class="frrow"><button class="b2" data-a="frclose">Fermer</button></div></div>'}
+async function ajouterDocAssistant(id,f){const l=assistantsPerso(),a=l.find(x=>x.id===id);if(!a||!f)return;toast('Lecture de « '+f.name+' »…');
+  let texte='';try{if(/\.(pdf|docx|odt|odp|pptx|xlsx|xls|ods)$/i.test(f.name)){const T=await needTools();texte=(await T.readDoc(f,()=>{})).text||''}else{texte=await f.slice(0,400000).text();if(texte.includes('\u0000'))throw new Error('binaire')}}catch(e){toast('Je n\'ai pas pu lire ce fichier');JN.log('assistant_doc',{ok:false});return}
+  texte=String(texte).replace(/\r\n?/g,'\n').replace(/\n{3,}/g,'\n\n').trim();if(texte.length<20){toast('Ce fichier ne contient pas de texte lisible');return}
+  const d=a.docs||[],reste=DOCS_TOTAL-d.reduce((n,x)=>n+x.texte.length,0),max=Math.min(DOC_CAR,reste),coupe=texte.length>max;
+  d.push({nom:f.name.slice(0,80),texte:texte.slice(0,max),coupe:coupe||undefined,d:Date.now()});a.docs=d;if(!S.s('assistants',l)){toast('Plus assez de place sur l\'appareil');d.pop();return}
+  JN.log('assistant_doc',{ok:true,n:d.length});toast(coupe?'Document ajouté (début seulement : il est très long)':'Document ajouté');documentsAssistant(id);try{if(document.querySelector('#v-set.on'))rset()}catch{}}
+// ---------- TRANSFERT vers un autre appareil : fichier chiffré + code (QR), sans compte ni serveur ----------
+const b64=async blob=>{const u=new Uint8Array(await blob.arrayBuffer());let s='';for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
+const deb64=(b,type)=>{const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return new Blob([u],{type})};
+function transfertEnvoyer(){FR.hidden=false;FR.innerHTML='<div class="frb"><h2>Transférer vers un autre appareil</h2><p class="note">Nexus prépare un <b>fichier chiffré</b> avec tes conversations (images comprises), projets, assistants et leurs documents, routines, souvenirs et consignes. Tes clés d\'IA personnelles ne sont pas copiées.</p><ol class="tr-etapes"><li>Envoie le fichier à ton autre appareil (AirDrop, mail, WhatsApp, clé USB…).</li><li>Sur l\'autre appareil, scanne le QR code (ou tape le code), puis choisis le fichier.</li></ol><p class="note">Sans le code, le fichier est illisible : ne les envoie pas ensemble.</p><div class="frrow"><button class="b2 pri" data-a="trprep">Préparer le transfert</button><button class="b2" data-a="frclose">Annuler</button></div></div>'}
+async function transfertPreparer(){const z=FR.querySelector('.frrow');if(z)z.innerHTML='<p class="note">Préparation et chiffrement…</p>';
+  try{const ids=new Set(st.convs.flatMap(idsImages)),imgs=[];for(const x of await IMG.toutLire())if(ids.has(x.id))imgs.push({id:x.id,type:x.blob.type||'image/jpeg',b64:await b64(x.blob)});
+    const donnees={app:'NEXUS AI',type:'transfert',v:1,version:V,date:new Date().toISOString(),convs:st.convs.map(persistable),projets:projets(),assistants:assistantsPerso(),routines:routines(),memoires:nx.memoires||[],instructions:String(S.g('instructions','')||''),saved:st.saved||[],images:imgs};
+    const code=TR.genererCode(),oct=await TR.emballer(donnees,code),nom='nexus-transfert-'+new Date().toISOString().slice(0,10)+'.nexus',fichier=new File([oct],nom,{type:'application/octet-stream'});
+    let qr='';try{qr=await qrCode(location.origin+location.pathname+'#transfert='+code)}catch{}
+    FR._fichier=fichier;JN.log('transfert',{sens:'envoi',convs:st.convs.length,images:imgs.length,ko:Math.round(oct.length/1024)});
+    FR.innerHTML='<div class="frb"><h2>Transfert prêt</h2><p class="note">1. Envoie le fichier <b>'+esc(nom)+'</b> ('+Math.max(1,Math.round(oct.length/1024))+' Ko) à ton autre appareil.</p><div class="frrow"><button class="b2 pri" data-a="trfichier">'+ic('partager',16)+' Envoyer le fichier</button></div>'
+    +'<p class="note">2. Sur l\'autre appareil, scanne ce QR code avec l\'appareil photo, ou ouvre Nexus → Réglages → Confidentialité et données → « Recevoir » et tape le code :</p>'+(qr?'<img class="tr-qr" src="'+qr+'" alt="QR code du transfert">':'')+'<p class="tr-code" aria-label="Code de transfert">'+esc(code)+'</p><p class="note">Ce code n\'est affiché qu\'ici : il n\'est enregistré nulle part.</p><div class="frrow"><button class="b2" data-a="frclose">Terminé</button></div></div>'}
+  catch(e){L('transfert_erreur',{msg:String(e&&e.message||e).slice(0,120)});FR.innerHTML='<div class="frb"><h2>Transfert impossible</h2><p class="note">Le fichier n\'a pas pu être préparé sur cet appareil (navigateur trop ancien ou mémoire pleine).</p><div class="frrow"><button class="b2" data-a="frclose">Fermer</button></div></div>'}}
+async function transfertDonnerFichier(){const f=FR._fichier;if(!f)return;try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:'Transfert NEXUS AI'});return}}catch(e){if(e&&e.name==='AbortError')return}
+  const u=URL.createObjectURL(f),x=document.createElement('a');x.href=u;x.download=f.name;document.body.appendChild(x);x.click();setTimeout(()=>{x.remove();URL.revokeObjectURL(u)},4000);toast('Fichier enregistré : envoie-le à ton autre appareil')}
+function transfertRecevoir(code){FR.hidden=false;FR.innerHTML='<div class="frb"><h2>Recevoir depuis un autre appareil</h2><p class="note">Choisis le fichier <b>nexus-transfert-….nexus</b> reçu, et tape le code affiché sur l\'autre appareil. Rien de ce qui est déjà ici n\'est effacé : les conversations s\'ajoutent, sans doublon.</p>'
+  +'<label class="b2 as-docadd">'+ic('trombone',16)+' <span id="tr-nom">Choisir le fichier</span><input type="file" id="tr-f" accept=".nexus,application/octet-stream" hidden></label>'
+  +'<input id="tr-code" class="tr-saisie" placeholder="Code (ex. K7QM-2XPA-RT9C)" aria-label="Code de transfert" autocomplete="off" autocapitalize="characters" spellcheck="false" value="'+esc(code||'')+'">'
+  +'<p class="note" id="tr-msg" role="status"></p><div class="frrow"><button class="b2 pri" data-a="trimport">Importer</button><button class="b2" data-a="frclose">Annuler</button></div></div>'}
+async function transfertImporter(){const f=FR._recuFichier,msg=t=>{const e=document.getElementById('tr-msg');if(e)e.textContent=t},code=TR.normaliserCode((document.getElementById('tr-code')||{}).value);
+  if(!f)return msg('Choisis d\'abord le fichier reçu.');if(!code)return msg('Le code doit avoir 12 caractères, comme sur l\'autre appareil.');msg('Déchiffrement…');
+  let d;try{d=await TR.deballer(new Uint8Array(await f.arrayBuffer()),code)}catch(e){JN.log('transfert',{sens:'reception',ok:false,err:e.message});return msg(e.message==='code'?'Code incorrect (ou fichier abîmé). Vérifie le code affiché sur l\'autre appareil.':'Ce fichier n\'est pas un transfert Nexus.')}
+  let imgs=0;for(const x of (d.images||[]).slice(0,500)){try{if(/^image\//.test(x.type||'')&&await IMG.garder(deb64(x.b64,x.type),x.id))imgs++}catch{}}
+  const f2=TR.fusionner({convs:st.convs,projets:projets(),assistants:assistantsPerso(),routines:routines(),memoires:nx.memoires||[],instructions:String(S.g('instructions','')||''),saved:st.saved||[]},d),r=f2.resultat;
+  st.convs=r.convs;S.s('projets',r.projets);S.s('assistants',r.assistants);S.s('routines',r.routines);nx.memoires=r.memoires;S.s('memoires',r.memoires);if(r.instructions)S.s('instructions',r.instructions);st.saved=r.saved;S.s('saved',r.saved);save();
+  for(const c of st.convs)try{await rehydrater(c)}catch{}
+  const a=f2.ajouts,n=[[a.conversations,'conversation'],[a.projets,'projet'],[a.assistants,'assistant'],[a.routines,'routine'],[a.souvenirs,'souvenir']].filter(x=>x[0]).map(x=>x[0]+' '+x[1]+(x[0]>1?'s':''));
+  JN.log('transfert',{sens:'reception',ok:true,...a,images:imgs});FR._recuFichier=null;FR.innerHTML='<div class="frb"><h2>Transfert terminé</h2><p class="note">'+(n.length?'Ajouté : '+esc(n.join(', '))+'.':'Tout était déjà sur cet appareil : rien à ajouter.')+(st.convs.length>=50?' Nexus garde au plus 50 conversations (les épinglées en priorité).':'')+'</p><div class="frrow"><button class="b2 pri" data-a="frclose">Parfait</button></div></div>';rhist();render();majModes()}
+function lireLienTransfert(){const m=location.hash.match(/[#&]transfert=([A-Za-z0-9-]{12,20})/);if(!m)return;try{history.replaceState(null,'',location.pathname+location.search)}catch{}if(!S.g('fr_ok',false)){st.transfertRecu=m[1];return}transfertRecevoir(TR.normaliserCode(m[1])||'')}
+addEventListener('hashchange',lireLienTransfert);
 function changerAssistant(id){const c=cur0();if(c&&c.m.length)c.assistant=id==='general'?undefined:id;else st.assistantSuivant=id==='general'?null:id;save();majModes();render();const a=assistantCourant();toast(a.id==='general'?'Assistant : Nexus':'Assistant : '+a.e+' '+a.nom);JN.log('assistant',{id:a.id.slice(0,20)})}
 function majModes(){const m=$('#modes');if(!m)return;const a=assistantCourant(),l=[];{const p=projetDe(cur0())||(st.projetSuivant&&projets().find(x=>x.id===st.projetSuivant));if(p)l.push(['pj','Projet : '+p.nom])}if(a.id!=='general')l.push(['as',a.e+' '+a.nom]);if(st.reflexion)l.push(['rfx','Réflexion approfondie']);if(st.recherche)l.push(['rch','Recherche approfondie']);
   m.innerHTML=l.map(([k,t])=>'<span>'+esc(t)+'<button type="button" data-mode="'+k+'" aria-label="Retirer : '+esc(t)+'">✕</button></span>').join('');m.hidden=!l.length;$('#outils').classList.toggle('on',l.length>0);try{mesures()}catch{}}
@@ -886,9 +967,11 @@ function choisirAssistant(){const a=assistantCourant(),tous=[...ASSISTANTS,...as
 const COMMANDES=()=>[{c:'/image',t:'Créer une image',k:'img'},{c:'/recherche',t:'Recherche approfondie',k:'rch'},{c:'/reflexion',t:'Réflexion approfondie',k:'rfx'},{c:'/document',t:'Mode document',k:'doc'},{c:'/vocal',t:'Conversation vocale',k:'voc'},{c:'/code',t:'Exécuter du code',k:'code'},{c:'/minuteur',t:'Minuteur',k:'min'},{c:'/appli',t:'Mini-appli (quiz, jeu, outil…)',k:'appli'},{c:'/mission',t:'Mission (organiser un projet)',k:'mission'},{c:'/mail',t:'Préparer un mail',k:'mail'},{c:'/sms',t:'Préparer un SMS',k:'sms'},{c:'/agenda',t:'Ajouter à l\'agenda',k:'agenda'},{c:'/assistant',t:'Choisir un assistant',k:'as'},
   ...[...ASSISTANTS.slice(1),...assistantsPerso()].map(a=>({c:'/'+String(a.id).replace(/^perso-/,''),t:(a.e||'🧩')+' '+a.nom,as:a.id}))];
 let slashSel=0;
-function majSlash(){const i=$('#in'),box=$('#slash'),v=i.value;if(!/^\/[\wàâçéèêëîïôûùüÿœ-]*$/i.test(v)){box.hidden=true;return}const q=nm(v.slice(1)),rang=x=>{const c=nm(x.c.slice(1)),t=nm(x.t);return c.startsWith(q)?0:(' '+t).includes(' '+q)?1:(c+' '+t).includes(q)?2:9},l=COMMANDES().map(x=>[rang(x),x]).filter(y=>y[0]<9).sort((a,b)=>a[0]-b[0]).map(y=>y[1]).slice(0,8);if(!l.length){box.hidden=true;return}slashSel=Math.min(slashSel,l.length-1);
+function majSlash(){const i=$('#in'),box=$('#slash'),v=i.value;if(/^@[\wàâçéèêëîïôûùüÿœ-]*$/i.test(v)){majMention(v);return}if(!/^\/[\wàâçéèêëîïôûùüÿœ-]*$/i.test(v)){box.hidden=true;return}const q=nm(v.slice(1)),rang=x=>{const c=nm(x.c.slice(1)),t=nm(x.t);return c.startsWith(q)?0:(' '+t).includes(' '+q)?1:(c+' '+t).includes(q)?2:9},l=COMMANDES().map(x=>[rang(x),x]).filter(y=>y[0]<9).sort((a,b)=>a[0]-b[0]).map(y=>y[1]).slice(0,8);if(!l.length){box.hidden=true;return}slashSel=Math.min(slashSel,l.length-1);
   box.innerHTML=l.map((x,n)=>'<button type="button" role="option" data-slash="'+n+'" class="'+(n===slashSel?'sel':'')+'" aria-selected="'+(n===slashSel)+'"><b>'+esc(x.c)+'</b> '+esc(x.t)+'</button>').join('');box.hidden=false;box._l=l;try{mesures()}catch{}}
-function choisirSlash(n){const box=$('#slash'),x=box._l&&box._l[n];if(!x)return;box.hidden=true;$('#in').value='';$('#in').dispatchEvent(new Event('input'));if(x.as)changerAssistant(x.as);else outil(x.k)}
+function majMention(v){const box=$('#slash'),q=nm(v.slice(1)),l=[...ASSISTANTS.slice(1),...assistantsPerso()].map(a=>({c:'@'+poignee(a),t:(a.e||'🧩')+' '+a.nom+' · pour ce message',mention:poignee(a),n:nm(a.nom)})).filter(x=>!q||x.mention.startsWith(q)||(' '+x.n).includes(' '+q)).slice(0,8);
+  if(!l.length){box.hidden=true;return}slashSel=Math.min(slashSel,l.length-1);box.innerHTML=l.map((x,n)=>'<button type="button" role="option" data-slash="'+n+'" class="'+(n===slashSel?'sel':'')+'" aria-selected="'+(n===slashSel)+'"><b>'+esc(x.c)+'</b> '+esc(x.t)+'</button>').join('');box.hidden=false;box._l=l;try{mesures()}catch{}}
+function choisirSlash(n){const box=$('#slash'),x=box._l&&box._l[n];if(!x)return;if(x.mention){box.hidden=true;preremplir('@'+x.mention+' ');return}box.hidden=true;$('#in').value='';$('#in').dispatchEvent(new Event('input'));if(x.as)changerAssistant(x.as);else outil(x.k)}
 $('#in').addEventListener('input',()=>{slashSel=0;majSlash()});
 $('#in').addEventListener('keydown',e=>{const box=$('#slash');if(box.hidden)return;const n=(box._l||[]).length;if(e.key==='ArrowDown'){e.preventDefault();slashSel=(slashSel+1)%n;majSlash()}else if(e.key==='ArrowUp'){e.preventDefault();slashSel=(slashSel-1+n)%n;majSlash()}else if(e.key==='Enter'){e.preventDefault();e.stopImmediatePropagation();choisirSlash(slashSel)}else if(e.key==='Escape'){box.hidden=true}},true);
 $('#slash').addEventListener('click',e=>{const b=e.target.closest('[data-slash]');if(b)choisirSlash(+b.dataset.slash)});
@@ -1008,18 +1091,27 @@ const frShow=h=>{FR.hidden=false;FR.innerHTML='<div class="frb">'+h+'</div>'};
 function frEtape(){if(!FR)return;
   if(!S.g('fr_ok',false)){frShow('<h2>Bienvenue sur NEXUS AI</h2>'+ACCUEIL+'<label class="frchk"><input type="checkbox" id="fr-tel"><span><b>Facultatif :</b> j\'accepte l\'envoi quotidien d\'un <b>rapport technique anonyme</b> (erreurs, pannes, type d\'appareil) pour aider à corriger Nexus. Jamais le contenu de mes messages. Modifiable à tout moment dans les Réglages.</span></label><button class="b2 pri" data-a="frok">Accepter et continuer</button><p class="note">En continuant, tu confirmes avoir <b>15 ans ou plus</b> et accepter les <a href="#" data-a="frleg" data-p="cgu">conditions d\'utilisation</a> et la <a href="#" data-a="frleg" data-p="confidentialite">politique de confidentialité</a>.'+(LEGAL.contact?' Contact : <a href="mailto:'+esc(LEGAL.contact)+'">'+esc(LEGAL.contact)+'</a>':'')+'</p>');return}
   FR.hidden=true}
+if(FR)FR.addEventListener('change',e=>{if(e.target&&e.target.id==='tr-f'&&e.target.files&&e.target.files[0]){FR._recuFichier=e.target.files[0];const n=document.getElementById('tr-nom');if(n)n.textContent=e.target.files[0].name;return}if(e.target&&e.target.id==='as-docf'&&e.target.files&&e.target.files[0])ajouterDocAssistant(e.target.dataset.id,e.target.files[0])});
 if(FR)FR.addEventListener('click',async e=>{const b=e.target.closest('[data-a]');if(!b)return;e.preventDefault();const k=b.dataset.a;
  if(k==='pjchoix'){const c=st.convs.find(x=>x.id==b.dataset.c);if(!c)return;let id=b.dataset.id;if(id==='+'){const p=nouveauProjet();if(!p)return;id=p.id}c.projet=id||undefined;save();FR.hidden=true;rhist();majModes();toast(id?'Conversation rangée dans le projet':'Conversation retirée du projet');return}
- if(k==='frok'){const t=document.getElementById('fr-tel'),tel=!!(t&&t.checked);S.s('fr_ok',true);S.s('fr_t',Date.now());S.s('tel',tel);S.s('fr_puter',true);JN.log('consentement',{ok:true,version:V,telemetrie:tel});FR.hidden=true;render();pbadge();audDemarrer();if(!S.g('visite',0))setTimeout(()=>{if(!S.g('visite',0)&&!(cur0()&&cur0().m.length))visite(0)},900);if(tel)setTimeout(envoyerRapport,3000)}
+ if(k==='frok'){const t=document.getElementById('fr-tel'),tel=!!(t&&t.checked);S.s('fr_ok',true);S.s('fr_t',Date.now());S.s('tel',tel);S.s('fr_puter',true);JN.log('consentement',{ok:true,version:V,telemetrie:tel});FR.hidden=true;render();pbadge();audDemarrer();if(!S.g('visite',0))setTimeout(lancerVisite,900);if(tel)setTimeout(envoyerRapport,3000)}
+ if(k==='frok'&&st.transfertRecu){const c=st.transfertRecu;st.transfertRecu=null;setTimeout(()=>transfertRecevoir(TR.normaliserCode(c)||''),400)}
+ if(k==='frok'&&st.assistantRecu){const r=st.assistantRecu;st.assistantRecu=null;setTimeout(()=>proposerAssistant(r),400)}
  else if(k==='frleg'){const p=PAGES[b.dataset.p];FR.innerHTML='<div class="frb"><button class="b2" data-a="frback">← Retour</button><h2>'+p[0]+'</h2>'+p[1]()+'</div>'}
  else if(k==='frback')frEtape()
  else if(k==='frclose')FR.hidden=true
+ else if(k==='asrecu'){const r=FR._recu;if(!r)return;const l=assistantsPerso();let x=l.find(y=>memeAssistant(y,r));if(!x){x={id:'perso-'+slugp(r.nom)+'-'+Date.now().toString(36).slice(-4),e:r.e,nom:r.nom,d:r.d,consignes:r.consignes,recu:1};l.push(x);S.s('assistants',l)}FR.hidden=true;FR._recu=null;changerAssistant(x.id);JN.log('assistant_ajoute',{});try{if(document.querySelector('#v-set.on'))rset()}catch{}}
+ else if(k==='asdocdel'){const l=assistantsPerso(),a=l.find(x=>x.id===b.dataset.id);if(a&&a.docs){a.docs.splice(+b.dataset.k,1);S.s('assistants',l);toast('Document retiré');documentsAssistant(a.id);try{if(document.querySelector('#v-set.on'))rset()}catch{}}}
+ else if(k==='trprep')transfertPreparer()
+ else if(k==='trfichier')transfertDonnerFichier()
+ else if(k==='trimport')transfertImporter()
+ else if(k==='asrecuuse'){FR.hidden=true;FR._recu=null;changerAssistant(b.dataset.id)}
  else if(k==='apcopier'){const m=trouverAppli(b.dataset.app);if(m)toast(await copy(m.appli.html)?'Code copié':'Copie impossible')}
  else if(k==='aschoix'){FR.hidden=true;changerAssistant(b.dataset.id)}
  else if(k==='instnow'){try{promptInstall.prompt();const r=await promptInstall.userChoice;JN.log('install_choix',{etat:r&&r.outcome});promptInstall=null;FR.hidden=true}catch{}}
  else if(k==='instoff'){S.s('inst_off',true);frEtape()}});
 // L'écran d'accueil (information + consentement) s'affiche immédiatement, sans attendre la connexion aux IA.
-frEtape();pret.then(()=>{pbadge();setTimeout(envoyerRapport,6000)});
+frEtape();lireLienAssistant();lireLienTransfert();pret.then(()=>{pbadge();setTimeout(envoyerRapport,6000)});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)envoyerRapport()});
 nx.chargerConversation(paires(cur0()));$('#in').placeholder=invite();render();rehydrater(cur0());upd();view('chat');viewportDiag('start');setTimeout(()=>viewportDiag('1s'),1000);addEventListener('resize',()=>viewportDiag('resize'));addEventListener('pageshow',()=>view('chat'));setTimeout(upd,1500);setInterval(()=>{upd();pbadge()},60000);
 JN.instrumenter({version:V,standalone:isStandalone()});

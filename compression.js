@@ -104,3 +104,34 @@ export function normaliserReponse(brut) {
     return visible(out) === visible(original) ? out : original;
   } catch { return original; }
 }
+
+// ---------- Passages utiles d'un document pour une question (documents des assistants) ----------
+// Le document est découpé en passages ; chaque passage est noté selon les mots de la question qu'il contient,
+// en donnant plus de poids aux mots RARES du document (un mot présent partout n'aide pas à choisir).
+// Les meilleurs passages sont gardés dans l'ordre du document, dans la limite du budget.
+const MOTS_VIDES = new Set("est sont etait etre avoir ont les des une pour que qui dans sur par avec sans pas plus tres aussi comme mais donc car leur leurs elle ils elles nous vous tout tous toute cette ces ses son sur quoi quel quelle quels quelles comment pourquoi quand combien estce faut peux peut dois doit fait faire".split(" "));
+const racine = (w) => (w.length > 5 ? w.slice(0, 5) : w.replace(/(es|s|x)$/, ""));
+const motsDe = (s) => (String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").match(/[a-z0-9]{3,}/g) || []).filter((w) => !MOTS_VIDES.has(w)).map(racine);
+export function passagesUtiles(texte, question, budget = 4000) {
+  const t = String(texte || "").replace(/\r\n?/g, "\n").trim();
+  if (t.length <= budget) return t;
+  // passages : paragraphes, ou lignes regroupées jusqu'à ~500 caractères ; les titres (### nom) restent attachés
+  const blocs = [];
+  for (const para of t.split(/\n\s*\n/)) {
+    let cur = "";
+    for (const l of para.split("\n")) { if (cur && cur.length + l.length > 500) { blocs.push(cur); cur = ""; } cur += (cur ? "\n" : "") + l; }
+    if (cur.trim()) blocs.push(cur);
+  }
+  const q = [...new Set(motsDe(question))];
+  const docs = blocs.map((b) => new Set(motsDe(b))), N = blocs.length;
+  const idf = (w) => Math.log(1 + N / (1 + docs.filter((d) => d.has(w)).length));
+  const poids = new Map(q.map((w) => [w, idf(w)]));
+  const scores = blocs.map((b, i) => { let s = 0; for (const w of q) if (docs[i].has(w)) s += poids.get(w); if (/^#{1,6} /.test(b)) s += 0.01; return s; });
+  const ordre = scores.map((s, i) => [s, i]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, i]) => i);
+  const garde = new Set([0]); let taille = blocs[0].length;   // le début situe le document (titre, objet)
+  for (const i of ordre) { if (taille + blocs[i].length + 8 > budget) continue; garde.add(i); taille += blocs[i].length + 8; }
+  for (let i = 1; i < N && taille < budget * 0.5 && !ordre.length; i++) { if (taille + blocs[i].length > budget) break; garde.add(i); taille += blocs[i].length; } // aucune correspondance : le début du document
+  let out = "", prec = -1;
+  for (const i of [...garde].sort((a, b) => a - b)) { out += (out ? (i === prec + 1 ? "\n" : "\n[…]\n") : "") + blocs[i]; prec = i; }
+  return out.slice(0, budget);
+}

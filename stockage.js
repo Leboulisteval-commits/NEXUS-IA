@@ -57,3 +57,11 @@ async function elaguer() {
     for (const r of rows.sort((a, b) => a.t - b.t)) { if (n <= MAX && total <= MAX_OCTETS) break; s.delete(r.id); n--; total -= r.n || 0; }
   } catch {}
 }
+/** Toutes les images gardées : [{ id, blob }] (pour le transfert vers un autre appareil). */
+export async function toutLire() {
+  try {
+    const d = await ouvrir(); if (!d) return [];
+    const rows = await req(d.transaction(ST, "readonly").objectStore(ST).getAll());
+    return (rows || []).filter((r) => r && r.id && r.blob).map((r) => ({ id: r.id, blob: r.blob }));
+  } catch { return []; }
+}
