@@ -1,11 +1,13 @@
-# NEXUS AI v2.1.1
+# NEXUS AI v2.2
+
+> **© 2026 — Tous droits réservés.** NEXUS AI est un logiciel propriétaire : toute copie, modification, réutilisation ou redistribution, même partielle, est interdite sans l'accord écrit de l'auteur. Voir le fichier [`LICENSE`](LICENSE).
 
 Assistant IA en français. App web 100 % statique (HTML / JS, ES Modules), hébergeable sur GitHub Pages
 (`https://leboulisteval-commits.github.io/NEXUS-IA/`) + un Worker Cloudflare (relais).
 
 ## Fichiers à mettre à la racine du dépôt GitHub
-`index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `medias.js`, `assistants.js`, `icones.js`, `actions.js`, `execution.js`, `document.js`, `vocal.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
-`manifest.json`, `sw.js`, `logo.webp`, `avatar.webp`, `logo.png`, `avatar.png`, `icon-180.png`, `icon-192.png`, `icon-512.png`.
+`index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `medias.js`, `assistants.js`, `icones.js`, `actions.js`, `miniapps.js`, `execution.js`, `document.js`, `vocal.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
+`manifest.json`, `sw.js`, `LICENSE`, `logo.webp`, `avatar.webp`, `logo.png`, `avatar.png`, `icon-180.png`, `icon-192.png`, `icon-512.png`.
 (`worker.js` va dans Cloudflare, pas dans GitHub. `README.md`, `.gitignore` et le dossier `tests/` sont facultatifs : ils ne sont pas utilisés par l'application.)
 À supprimer s'ils existent encore : `comptes.js`, `vision.js`, `nexus-brain.js`.
 
@@ -86,6 +88,16 @@ Ces catalogues bougent vite : relis-les de temps en temps (console.groq.com/docs
 - **Photo** : éditeur sur l'appareil (rotation, miroir, recadrage carré / 4:3 / 16:9 / 9:16, lumière, contraste, couleurs, N&B, taille, enregistrement) ; transformation par IA (« transforme-la en aquarelle ») avec Stable Diffusion v1.5 img2img (Cloudflare, licence CreativeML OpenRAIL-M, règles d'usage reprises dans les CGU), affichée seulement si le catalogue vérifié confirme que le modèle est disponible.
 - **Non ajouté** : génération de vidéo et de musique (aucune offre gratuite utilisable légalement pour une app publique) ; voix « naturelle » de Cloudflare (MeloTTS, retiré le 20 nov. 2026) : la lecture à voix haute reste celle de l'appareil.
 - **Réflexion approfondie** (🧠, ou « réfléchis bien ») : deux IA de fournisseurs différents rédigent un brouillon en parallèle, une IA forte en fait la synthèse (3 appels, seulement sur demande).
+
+## v2.2 : mini-applis
+- « Fais-moi un quiz sur… », « crée un simulateur de… », `/appli`, ✦ → Mini-appli : l'IA (niveau 5, gros modèle) écrit une application complète en un seul fichier HTML, jouée dans la conversation (`miniapps.js`, `genererAppli` dans le moteur).
+- **Test automatique avant affichage** : cadre caché de 360 px, chargement, page vide, erreurs JavaScript, clic sur chaque bouton et saisie dans chaque champ, débordement horizontal, bibliothèques ou réseau interdits. Si un problème est trouvé, une seule demande de correction (avec la liste précise des problèmes), puis nouveau test. Badge « Testée ».
+- **Isolement** : iframe `sandbox="allow-scripts allow-forms"` (origine opaque : ni cookies, ni stockage, ni accès à Nexus) + CSP `default-src 'none'; connect-src 'none'` (aucun accès réseau, aucune ressource externe). Liens, fenêtres et navigation bloqués ; alert/confirm/prompt remplacés.
+- **Progression gardée** : `localStorage` simulé dans l'appli, sauvegardé par Nexus avec la conversation (150 Ko max par appli).
+- Les applis ouvertes ne sont jamais rechargées quand la conversation change (mise à jour « morph » de l'affichage) ; seule la dernière version est active, les anciennes s'ouvrent à la demande.
+- Plein écran, Modifier (« ajoute un chronomètre »), Relancer, Télécharger (.html autonome), Voir le code, Réparer (si une erreur apparaît à l'usage). Couleurs du thème de Nexus transmises (variables `--nx-…`), changement clair/sombre en direct.
+- Coût : 1 appel par appli (2 si une correction est nécessaire), uniquement sur demande explicite.
+- Tests : `tests/miniapps.test.mjs` (137 : reconnaissance des demandes, dont 56 phrases pièges, lecture de la réponse, préparation sécurisée), `tests/miniapps.cjs` (49 vérifications dans un navigateur avec 13 applis réalistes de `tests/fixtures/applis/` : bonnes, boguées, bibliothèque externe, trop large, vide, piégée, malveillante).
 
 ## v2.1.1 : documents lus en Markdown
 - Word (.docx), OpenDocument (.odt, .odp), PowerPoint (.pptx) et PDF sont convertis **sur l'appareil** en Markdown : titres, listes à puces et numérotées, tableaux, gras, titres des diapositives. L'IA comprend mieux la structure (colonnes d'un devis, sections d'un CV) sans envoyer plus de texte.
@@ -173,6 +185,7 @@ Depuis la racine du projet, avec Node.js 20 ou plus :
 - `node tests/e2e.cjs` : l'application complète dans un navigateur (nécessite Playwright) — 110 vérifications (dont visite guidée, « oui » compris avec le contexte, transparence, projets, conversation vocale complète avec voix simulée, voix bloquée, réglages, absence d'émojis dans l'interface, recherche approfondie automatique, menu Outils, commandes « / », assistants et instructions, Python exécuté et analyse d'un CSV joint, JavaScript, isolement du bac à sable, recherche approfondie, mode document, conversation vocale, minuteur, QR code, raccourcis, épingler / renommer, taille du texte, audio, vidéo, éditeur photo, retouche IA, dictée enregistrée, formules, réflexion, historique sur ordinateur, 404 OpenRouter, démarrage hors ligne, modification, partage, coloration, cache, recherche, PowerPoint, absence de bascule cachée), captures dans `tests/captures/`. Avec `NEXUS_LIBS=<dossier contenant jszip.min.js, highlight.min.js, katex.min.js, katex.min.css, qrcode.min.js, axe.min.js et un sous-dossier pyodide/ (fichiers du paquet npm pyodide 0.26.4)>`, les vraies bibliothèques sont utilisées et les tests PowerPoint, formules, QR code et Python sont actifs.
 - `NEXUS_LIBS=… node tests/accessibilite.cjs` : audit axe-core de chaque écran, en clair et en sombre.
 - `NEXUS_LIBS=… node tests/documents.cjs` : lecture en Markdown de vrais fichiers Word, OpenDocument, PowerPoint et PDF (`tests/fixtures/`) — 21 vérifications (le dossier doit aussi contenir mammoth.browser.min.js, pdf.min.js, pdf.worker.min.js).
+- `node tests/miniapps.test.mjs` et `node tests/miniapps.cjs` : mini-applis (voir v2.2).
 - `node tests/compression.test.mjs`, `node tests/actions.test.mjs`, `GRAINE=n node tests/campagne.test.mjs` : réduction des pièces jointes, actions et routines, campagne de 1524 phrases.
 - `node tests/campagne.test.mjs` (option `GRAINE=…`) : campagne générée de 1 524 cas (voir v2.0).
 - `node tests/hasard.cjs [actions] [graine]` : test au hasard de l'interface.

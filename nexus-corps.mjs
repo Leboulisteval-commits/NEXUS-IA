@@ -3326,6 +3326,42 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     this.noterEchange(demande, type==="mail" ? "Mail préparé — objet : "+(o.objet||"")+"\n"+String(o.corps||"").slice(0,1500) : type==="sms" ? "SMS préparé : "+o.texte : "Événement préparé : "+(o.titre||"")+" le "+(o.debut||""));
     return { ...o, via:r.via, transportId:r.transportId };
   }
+  // MINI-APPLI : l'IA écrit une application web complète (un seul fichier HTML) qui sera jouée dans un cadre isolé.
+  // base : l'appli actuelle (modification) ; problemes : ce que le test automatique a trouvé (réparation).
+  async genererAppli(demande, { base = "", problemes = null, contexte = "", onToken = null } = {}){
+    const perso=String(this.instructionsPerso||"").trim();
+    const sys="Tu es un développeur front-end et un designer d'interfaces de très haut niveau. Tu crées une MINI-APPLI web interactive qui s'affiche dans une conversation, sur téléphone comme sur ordinateur, dans un cadre isolé sans Internet."
+      +"\nRéponds UNIQUEMENT avec un seul bloc ```html contenant un document HTML complet : <!doctype html>, <html lang=\"fr\">, <head> avec <meta charset=\"utf-8\">, <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">, un <title> court et parlant, un <style>, puis le <body> et un seul <script> juste avant </body>. Rien avant le bloc, rien après."
+      +"\n\nRÈGLES TECHNIQUES (obligatoires) :"
+      +"\n- Un seul fichier en HTML, CSS et JavaScript moderne sans bibliothèque. AUCUNE ressource externe : pas de CDN, pas de police web, pas d'image distante, pas de fetch ni d'appel réseau (tout est bloqué). Pour les visuels : SVG, émojis, dégradés CSS ou canvas."
+      +"\n- N'utilise jamais alert, confirm ni prompt : messages, confirmations et saisies se font dans la page."
+      +"\n- Code robuste, testé mentalement ligne par ligne : toutes les variables déclarées, éléments du DOM existants avant d'être utilisés, aucune erreur dans la console, cas limites gérés (champ vide, texte au lieu d'un nombre, division par zéro, double clic), pas de boucle infinie. Animations avec requestAnimationFrame, arrêtées quand la partie est finie."
+      +"\n- Le contenu s'affiche dès le chargement (pas d'écran vide), sans dépendre d'un clic préalable."
+      +"\n- localStorage fonctionne et est sauvegardé automatiquement : utilise-le pour garder ce qui compte pour l'utilisateur (meilleur score, liste, réglages), avec try/catch et une valeur par défaut."
+      +"\n- Moins de 25 000 caractères au total : un code clair, compact et commenté sobrement."
+      +"\n\nDESIGN (niveau application professionnelle) :"
+      +"\n- Mobile d'abord : parfait dès 320 px de large, RIEN ne déborde horizontalement (pas de largeur fixe en px au-delà de 280 px, utilise max-width, %, flex-wrap, grid avec minmax). Contenu centré avec max-width: 720px sur ordinateur. Zones tactiles d'au moins 44 px."
+      +"\n- Couleurs : utilise UNIQUEMENT ces variables CSS déjà définies (elles suivent le thème clair ou sombre de Nexus) : --nx-fond (fond), --nx-surface (cartes, boutons secondaires), --nx-texte, --nx-doux (texte secondaire), --nx-accent (bouton principal, éléments actifs), --nx-accent-texte (texte sur l'accent), --nx-bord, --nx-ok (succès), --nx-erreur, --nx-rayon (arrondi). Tu peux les mélanger (color-mix, opacité) mais jamais de fond ou de texte de couleur fixe."
+      +"\n- Interface claire et moderne : un titre, une consigne courte, une hiérarchie visible, des cartes arrondies, des ombres légères, des transitions douces, des retours visuels immédiats (bonne ou mauvaise réponse, bouton choisi, progression)."
+      +"\n- Accessible : de vrais <button>, des <label> pour les champs, contraste suffisant, aria-live=\"polite\" sur la zone des résultats, utilisable au clavier."
+      +"\n\nCONTENU :"
+      +"\n- En français, sauf demande contraire, avec un ton simple et chaleureux. Tutoie l'utilisateur."
+      +"\n- Contenu exact et vérifié : réponses de quiz justes et sans ambiguïté, calculs et formules corrects, règles du jeu respectées. Jamais de texte de remplissage. Si une valeur réelle change avec le temps (taux, prix), présente-la comme une valeur d'exemple modifiable."
+      +"\n- Complet et utilisable tout de suite : un quiz a au moins 10 questions mélangées, une barre de progression, un score, l'explication de chaque réponse et un bouton « Rejouer » ; un jeu affiche ses règles, un score, une fin et « Rejouer » ; un simulateur ou un calculateur se met à jour en direct avec des valeurs d'exemple ; un outil de suivi garde ses données."
+      +(perso ? "\n\nConsignes permanentes de l'utilisateur : "+perso.slice(0,600) : "");
+    let user;
+    if (base) {
+      user="Voici la mini-appli actuelle :\n```html\n"+String(base).slice(0,60000)+"\n```\n\n"
+        +(problemes && problemes.length
+          ? "En la testant automatiquement, Nexus a trouvé ces problèmes :\n- "+problemes.slice(0,8).join("\n- ")+"\n\nCorrige-les tous, sans rien retirer de ce qui fonctionne, et renvoie le document COMPLET corrigé."+(demande ? "\nRappel de la demande : "+String(demande).slice(0,600) : "")
+          : "Modification demandée : "+String(demande).slice(0,1500)+"\n\nApplique-la en gardant tout ce qui fonctionne déjà (contenu, design, données), puis renvoie le document COMPLET mis à jour.");
+    } else {
+      user=(contexte ? "Contexte de la conversation (à utiliser si la demande y fait référence) :\n"+String(contexte).slice(0,2500)+"\n\n" : "")+"Demande : "+String(demande).slice(0,1500);
+    }
+    this.annuaire.reglage={ niveau:5, budget:4, difficulte:"difficile", premium:true, maxTokens:8192, effort:"low" };
+    const r=await this.annuaire.appelerViaAnnuaire({ fonctionnalite:"code", messages:[{ role:"system", content:sys }, { role:"user", content:user }], timeoutMs:60000, onToken });
+    return { texte:String(r.texte||""), via:r.via, transportId:r.transportId };
+  }
   // Recherche approfondie : l'IA propose des recherches complémentaires (JSON) ; repli sans IA si besoin.
   async sousRequetes(question, n=3){
     const repli=()=>[String(question).slice(0,200)];
