@@ -1,4 +1,4 @@
-# NEXUS AI v2.1
+# NEXUS AI v2.1.1
 
 Assistant IA en français. App web 100 % statique (HTML / JS, ES Modules), hébergeable sur GitHub Pages
 (`https://leboulisteval-commits.github.io/NEXUS-IA/`) + un Worker Cloudflare (relais).
@@ -87,6 +87,12 @@ Ces catalogues bougent vite : relis-les de temps en temps (console.groq.com/docs
 - **Non ajouté** : génération de vidéo et de musique (aucune offre gratuite utilisable légalement pour une app publique) ; voix « naturelle » de Cloudflare (MeloTTS, retiré le 20 nov. 2026) : la lecture à voix haute reste celle de l'appareil.
 - **Réflexion approfondie** (🧠, ou « réfléchis bien ») : deux IA de fournisseurs différents rédigent un brouillon en parallèle, une IA forte en fait la synthèse (3 appels, seulement sur demande).
 
+## v2.1.1 : documents lus en Markdown
+- Word (.docx), OpenDocument (.odt, .odp), PowerPoint (.pptx) et PDF sont convertis **sur l'appareil** en Markdown : titres, listes à puces et numérotées, tableaux, gras, titres des diapositives. L'IA comprend mieux la structure (colonnes d'un devis, sections d'un CV) sans envoyer plus de texte.
+- Correction : les titres des documents .odt étaient perdus.
+- La réduction des longs documents garde les lignes de tableau et de liste séparées.
+- Tests : `tests/documents.cjs` (vrais fichiers, vraies bibliothèques via NEXUS_LIBS) et `tests/compression.test.mjs`.
+
 ## v2.1 : Nexus agit pour toi
 - **Actions** (`actions.js`) : mail, SMS, rendez-vous (fichier .ics ou Google Agenda), itinéraire (Plans, Google Maps, Waze), appel. L'IA prépare seulement le brouillon en JSON ; l'appli ouvre l'application de l'utilisateur. Rien n'est envoyé automatiquement, aucun accès aux comptes. Itinéraire et appel : sans IA.
 - **Missions** : « organise… », « prépare… », `/mission`. Recherches web seulement pour les sujets qui en ont besoin (voyage, sortie, événement…), puis un dossier avec planning, budget et cases à cocher (gardées dans la conversation).
@@ -164,8 +170,10 @@ Depuis la racine du projet, avec Node.js 20 ou plus :
 - `node tests/nexus-corps.test.mjs` : le cerveau du moteur (intentions, calculs, mémoire, sécurité, pannes) — 118 tests.
 - `node tests/flux.test.mjs` : streaming, transports, bascule, délais, classement appris, IA de la conversation, catalogue, mémoire, outils locaux (justesse et non-interception), cache, recherche demandée par l'IA, modèles introuvables (404), réflexion approfondie, instructions et assistants, retouche de texte, sous-requêtes, recherche approfondie — 116 tests.
 - `node --no-warnings tests/worker.test.mjs` : le relais (origine, modèles autorisés, streaming, erreurs, plafonds, catalogue, statistiques, administration avec une base SQLite simulant D1, transcription, retouche) — 32 tests.
-- `node tests/e2e.cjs` : l'application complète dans un navigateur (nécessite Playwright) — 97 vérifications (dont visite guidée, « oui » compris avec le contexte, transparence, projets, conversation vocale complète avec voix simulée, voix bloquée, réglages, absence d'émojis dans l'interface, recherche approfondie automatique, menu Outils, commandes « / », assistants et instructions, Python exécuté et analyse d'un CSV joint, JavaScript, isolement du bac à sable, recherche approfondie, mode document, conversation vocale, minuteur, QR code, raccourcis, épingler / renommer, taille du texte, audio, vidéo, éditeur photo, retouche IA, dictée enregistrée, formules, réflexion, historique sur ordinateur, 404 OpenRouter, démarrage hors ligne, modification, partage, coloration, cache, recherche, PowerPoint, absence de bascule cachée), captures dans `tests/captures/`. Avec `NEXUS_LIBS=<dossier contenant jszip.min.js, highlight.min.js, katex.min.js, katex.min.css, qrcode.min.js, axe.min.js et un sous-dossier pyodide/ (fichiers du paquet npm pyodide 0.26.4)>`, les vraies bibliothèques sont utilisées et les tests PowerPoint, formules, QR code et Python sont actifs.
+- `node tests/e2e.cjs` : l'application complète dans un navigateur (nécessite Playwright) — 110 vérifications (dont visite guidée, « oui » compris avec le contexte, transparence, projets, conversation vocale complète avec voix simulée, voix bloquée, réglages, absence d'émojis dans l'interface, recherche approfondie automatique, menu Outils, commandes « / », assistants et instructions, Python exécuté et analyse d'un CSV joint, JavaScript, isolement du bac à sable, recherche approfondie, mode document, conversation vocale, minuteur, QR code, raccourcis, épingler / renommer, taille du texte, audio, vidéo, éditeur photo, retouche IA, dictée enregistrée, formules, réflexion, historique sur ordinateur, 404 OpenRouter, démarrage hors ligne, modification, partage, coloration, cache, recherche, PowerPoint, absence de bascule cachée), captures dans `tests/captures/`. Avec `NEXUS_LIBS=<dossier contenant jszip.min.js, highlight.min.js, katex.min.js, katex.min.css, qrcode.min.js, axe.min.js et un sous-dossier pyodide/ (fichiers du paquet npm pyodide 0.26.4)>`, les vraies bibliothèques sont utilisées et les tests PowerPoint, formules, QR code et Python sont actifs.
 - `NEXUS_LIBS=… node tests/accessibilite.cjs` : audit axe-core de chaque écran, en clair et en sombre.
+- `NEXUS_LIBS=… node tests/documents.cjs` : lecture en Markdown de vrais fichiers Word, OpenDocument, PowerPoint et PDF (`tests/fixtures/`) — 21 vérifications (le dossier doit aussi contenir mammoth.browser.min.js, pdf.min.js, pdf.worker.min.js).
+- `node tests/compression.test.mjs`, `node tests/actions.test.mjs`, `GRAINE=n node tests/campagne.test.mjs` : réduction des pièces jointes, actions et routines, campagne de 1524 phrases.
 - `node tests/campagne.test.mjs` (option `GRAINE=…`) : campagne générée de 1 524 cas (voir v2.0).
 - `node tests/hasard.cjs [actions] [graine]` : test au hasard de l'interface.
 - `node tests/robustesse.cjs` : injections de code (XSS) dans les messages et les réponses, message énorme, double envoi, menus, mode paysage, coupure réseau pendant une réponse.

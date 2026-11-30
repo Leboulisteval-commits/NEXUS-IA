@@ -31,6 +31,7 @@ export function normaliser(brut) {
 function resumerTableau(t, budget) {
   const L = t.split("\n").filter((l) => l.trim()); if (L.length < 3) return null;
   const d = [";", "\t", ",", "|"].find((c) => L.slice(0, 5).every((l) => l.split(c).length === L[0].split(c).length && L[0].split(c).length > 1)); if (!d) return null;
+  if (L.filter((l) => l.split(d).length === L[0].split(d).length).length < L.length * 0.8) return null;  // un tableau dans un document : on garde tout le document
   const cols = L[0].split(d).map((c) => c.trim()), lignes = L.slice(1), out = [`Tableau de ${lignes.length} lignes et ${cols.length} colonnes : ${cols.join(", ")}`];
   const stats = cols.map((c, i) => { const v = lignes.map((l) => l.split(d)[i]).filter((x) => x != null && x.trim() !== "").map((x) => Number(String(x).replace(",", "."))); return v.length && v.every((x) => !isNaN(x)) ? `${c} : min ${Math.min(...v)}, max ${Math.max(...v)}, moyenne ${(v.reduce((a, b) => a + b, 0) / v.length).toFixed(2)}` : null; }).filter(Boolean);
   if (stats.length) out.push("Valeurs numériques — " + stats.join(" ; "));
@@ -65,7 +66,7 @@ function extraire(t, budget, question) {
   const reste = budget - 120; let taille = 0; const pris = new Set();
   for (const s of [...phrases].sort((a, b) => b.sc - a.sc)) { if (taille + s.txt.length + 1 > reste) continue; pris.add(s.i); taille += s.txt.length + 1; }
   let out = "", dernier = -1, pp = -1;
-  phrases.forEach((s, i) => { if (!pris.has(i)) return; if (dernier >= 0 && i - dernier > 1) out += " […] "; if (s.p !== pp && pp >= 0) out += "\n"; out += (out && !/[\s\n]$/.test(out) ? " " : "") + s.txt; dernier = i; pp = s.p; });
+  phrases.forEach((s, i) => { if (!pris.has(i)) return; if (dernier >= 0 && i - dernier > 1) out += " […] "; if (s.p !== pp && pp >= 0) out += "\n"; out += (out && !/[\s\n]$/.test(out) ? (/^(\||[-*] |\d+[.)] |#)/.test(s.txt) ? "\n" : " ") : "") + s.txt; dernier = i; pp = s.p; });
   return out.replace(/ {2,}/g, " ").trim();
 }
 
