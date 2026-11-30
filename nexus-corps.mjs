@@ -2390,6 +2390,86 @@ const CATALOGUE_OR = [
 ];
 export const CATALOGUES = { cloudflare: CATALOGUE_CF, puter: CATALOGUE_PUTER, groq: CATALOGUE_GROQ, openrouter: CATALOGUE_OR };
 
+// ---------- BYOK : un fournisseur ajouté = tous ses modèles ; Nexus en choisit lui-même les meilleurs ----------
+// Les noms de modèles d'un fournisseur inconnu ne disent pas tout : on estime leur niveau d'après leur nom (taille en
+// milliards de paramètres, famille connue, « mini / flash / nano »…), on écarte ce qui n'est pas une IA de conversation
+// (embeddings, images, audio, modération…), puis on garde une petite équipe complémentaire.
+const PAS_CHAT = /(embed|rerank|retriev|guard|safety|moderat|reward|tts|whisper|transcri|speech|audio|asr\b|image|dall-?e|stable-?diff|sdxl|flux|clip|ocr|parse|detect|segment|vision-only|cosmos|nemo-?retriever|nv-?ingest|deplot|kosmos|paligemma|-base$|-base-|realtime|search-preview|computer-use|davinci|babbage|text-similarity|aqa|bge|e5-|gte-)/i;
+const FORTS = /(gpt-?5|gpt-?4\.1|gpt-?4o|claude|gemini-?[23](?:\.\d)?-?(?:pro|flash)|grok-?[34]|(?:^|[-/])large\b|mistral-large|deepseek-(?:v[3-9]|r1|chat|reasoner)|kimi-k2|qwen[2-9]?(?:\.\d)?-?max|nemotron-?(?:ultra|super)|o[134](?:-|$)|llama-?4-?maverick)/i;
+const LEGERS = /((?:^|[-_/.\s])(?:mini|nano|lite|tiny|small|haiku)(?=$|[-_/.\s\d])|flash-?8b|(?:^|[^0-9.])[1-4](?:\.\d)?b(?![a-z0-9]))/i;
+const RAISON = /(\br1\b|-r1|reason|think|qwq|\bo[134](?:-|$)|magistral)/i;
+const CODE = /(cod(?:e|er|estral)|devstral|starcoder|deepseek-?coder|qwen.*coder)/i;
+const taille = (id) => {
+  const s = String(id).toLowerCase();
+  const moe = s.match(/(\d+)x(\d+(?:\.\d+)?)b/); if (moe) return +moe[1] * +moe[2];
+  const a = s.match(/(\d+(?:\.\d+)?)b-a\d+b/); if (a) return +a[1];
+  const m = [...s.matchAll(/(?:^|[^a-z0-9.])(\d+(?:\.\d+)?)b(?![a-z])/g)].map((x) => +x[1]); return m.length ? Math.max(...m) : 0;
+};
+const version = (id) => { const v = String(id).match(/(\d+\.\d+)/); return v ? +v[1] : 0; };
+/** Niveau estimé (2 à 5) d'un modèle d'après son nom. */
+export function niveauModele(id) {
+  const t = taille(id);
+  if (FORTS.test(id) && !LEGERS.test(id)) return 5;
+  if (t >= 60) return 5;
+  if (t >= 20 || (FORTS.test(id) && LEGERS.test(id)) || /medium/i.test(id)) return 4;
+  if (t >= 7 || !t) return 3;            // taille inconnue : un modèle de conversation correct par défaut
+  return 2;
+}
+/**
+ * Parmi tous les modèles d'un fournisseur, une équipe de 6 au plus : les plus capables, un spécialiste du code,
+ * un modèle de raisonnement, et un modèle rapide pour les petites questions.
+ * -> [{ id, niveau, role }]
+ */
+export function choisirModeles(ids) {
+  const l = [...new Set((ids || []).map((x) => String(x || "").trim()).filter(Boolean))].filter((id) => !PAS_CHAT.test(id));
+  if (!l.length) return [];
+  const note = (id) => niveauModele(id) * 100 + Math.min(taille(id), 700) / 10 + version(id) + (/instruct|chat|-it\b|turbo/i.test(id) ? 5 : 0) - (/preview|beta|exp|test|deprecated/i.test(id) ? 8 : 0);
+  const tri = (f) => l.filter(f).sort((a, b) => note(b) - note(a) || a.localeCompare(b));
+  const pris = [], ajouter = (id, role) => { if (id && !pris.some((x) => x.id === id) && pris.length < 6) pris.push({ id, niveau: niveauModele(id), role }); };
+  const generaux = tri((id) => !CODE.test(id) && !RAISON.test(id));
+  // le modèle rapide est réservé d'abord (pour les petites questions), parmi les légers ou les petits (≤ 12 milliards)
+  const rapide = generaux.length >= 2 ? generaux.filter((id) => LEGERS.test(id) || (taille(id) && taille(id) <= 12)).sort((a, b) => niveauModele(b) - niveauModele(a) || taille(a) - taille(b) || note(b) - note(a))[0] : null;
+  { const g = generaux.filter((id) => id !== rapide), bons = g.filter((id) => niveauModele(id) >= 3); (bons.length >= 2 ? bons : g).slice(0, 3).forEach((id) => ajouter(id, "général")); }
+  ajouter(tri((id) => CODE.test(id) && niveauModele(id) >= 3)[0], "code");
+  ajouter(tri((id) => RAISON.test(id))[0], "raisonnement");
+  ajouter(rapide, "rapide");
+  if (!pris.length) ajouter(tri(() => true)[0], "général");
+  return pris;
+}
+/** Raison lisible d'une erreur de fournisseur (formats OpenAI, NVIDIA, Google…). */
+export function raisonErreurFournisseur(d, status) {
+  const x = Array.isArray(d) ? d[0] : d;
+  const m = x && (x.error && (x.error.message || (typeof x.error === "string" ? x.error : "")) || x.detail || x.message || x.title);
+  return (typeof m === "string" && m) ? m.slice(0, 300) : status === 401 || status === 403 ? "clé refusée par le fournisseur" : status === 404 ? "adresse ou modèle introuvable" : "erreur " + status;
+}
+/**
+ * Tous les modèles d'un fournisseur (GET …/models) avec la clé de l'utilisateur. Appel direct d'abord (la clé reste sur
+ * l'appareil) ; si le navigateur est bloqué (CORS), via le relais Nexus (workerUrl). -> [id…]. Erreur : e.kind = "auth" | "erreur" | "network".
+ */
+export async function listerModelesPerso({ url, apiKey, fetchFn, workerUrl = "" }) {
+  const base = String(url || "").replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
+  const ff = fetchFn || ((...a) => fetch(...a));
+  const lire = async (r) => {
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(d && d.error && !d.error.message && typeof d.error === "string" ? d.error : raisonErreurFournisseur(d, r.status)); e.status = r.status; e.kind = r.status === 401 || r.status === 403 || d.kind === "auth" ? "auth" : d.kind === "network" ? "network" : "erreur"; throw e; }
+    const l = Array.isArray(d?.data) ? d.data : Array.isArray(d?.models) ? d.models : Array.isArray(d?.modeles) ? d.modeles : Array.isArray(d) ? d : [];
+    return [...new Set(l.map((m) => (typeof m === "string" ? m : m && (m.id || m.name || m.model))).filter((x) => typeof x === "string" && x).map((x) => x.replace(/^models\//, "")))];
+  };
+  try { return await lire(await ff(base + "/models", { headers: { Authorization: "Bearer " + apiKey, Accept: "application/json" } })); }
+  catch (e) {
+    if (e && e.status) throw e;                       // le fournisseur a répondu (clé refusée…) : pas la peine d'essayer le relais
+    if (!workerUrl) { const x = new Error("ce fournisseur bloque l'appel depuis le navigateur et le relais Nexus n'est pas à jour"); x.kind = "network"; throw x; }
+    return lire(await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "persomodeles", url: base, key: apiKey }) }));
+  }
+}
+/** Niveaux par fonctionnalité pour le routage (le spécialiste du code est meilleur en code, etc.). */
+export function niveauxPour(choix) {
+  const n = choix.niveau, base = { general: n, explication_simple: n, code: n, creative: n, translation: n, long_context: n };
+  if (choix.role === "code") { base.code = Math.min(5, n + 1); base.creative = Math.max(2, n - 1); }
+  if (choix.role === "raisonnement") { base.explication_simple = Math.max(2, n - 1); }
+  return base;
+}
+
 // v1.1 : prompt système commun à toutes les IA (le Worker en ajoute un second, de sécurité, côté serveur).
 // Consignes communes, volontairement compactes (envoyées à chaque demande : chaque mot coûte des jetons).
 // recherche=true : l'IA peut demander une recherche web au lieu de répondre de mémoire sur un sujet récent.
@@ -3165,6 +3245,13 @@ export class NexusCorpsV12 extends NexusCorpsV11{
           const t = this.creerTransportPerso({ url: p.url, apiKey: p.apiKey, model: m, fetchFn: ff, cle: base });
           reg(base + "-" + slug(m.replace("@cf/", "")), t, niveau, 0, 0, ["perso", "fourn:" + base]);
         }
+      } else if (p.model === "*") {
+        // Fournisseur ajouté sans choisir de modèle : Nexus a lu sa liste et choisi une équipe (choisirModeles) à l'ajout.
+        for (const c of Array.isArray(p.choix) ? p.choix : []) {
+          if (!c || !c.id) continue;
+          const t = this.creerTransportPerso({ url: p.url, apiKey: p.apiKey, model: c.id, fetchFn: ff, cle: base });
+          reg(base + "-" + slug(c.id), t, niveauxPour(c), 0, 0, ["perso", "fourn:" + base], c.id);
+        }
       } else {
         const t = this.creerTransportPerso({ url: p.url, apiKey: p.apiKey, model: p.model, fetchFn: ff, cle: base });
         reg(base, t, nv(5), 0, 0, ["perso", "fourn:" + base]);
@@ -3252,7 +3339,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       return r;
     };
     const lire = async (r, onToken, enFlux) => {
-      if (!r.ok) { let d = {}; try { d = await r.clone().json(); } catch {} const e = new Error("IA perso " + r.status + (d && d.error ? " : " + String(d.error).slice(0, 140) : "")); e.status = r.status; e.kind = d.kind || (r.status === 401 || r.status === 403 ? "auth" : r.status === 429 || r.status === 402 ? "quota" : r.status >= 400 && r.status < 600 ? "unknown" : "network"); throw e; }
+      if (!r.ok) { let d = {}; try { d = await r.clone().json(); } catch {} const e = new Error("IA perso " + r.status + " : " + raisonErreurFournisseur(d, r.status)); e.status = r.status; e.kind = d.kind || (r.status === 401 || r.status === 403 ? "auth" : r.status === 429 || r.status === 402 ? "quota" : r.status >= 400 && r.status < 600 ? "unknown" : "network"); throw e; }
       if (enFlux) return lireFlux(r, onToken);
       const j = await r.json();
       return { texte: sansPensee(String(j?.response ?? j?.choices?.[0]?.message?.content ?? "")).trim(), finishReason: j?.choices?.[0]?.finish_reason || "stop" };

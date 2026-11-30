@@ -89,6 +89,14 @@ Ces catalogues bougent vite : relis-les de temps en temps (console.groq.com/docs
 - **Non ajouté** : génération de vidéo et de musique (aucune offre gratuite utilisable légalement pour une app publique) ; voix « naturelle » de Cloudflare (MeloTTS, retiré le 20 nov. 2026) : la lecture à voix haute reste celle de l'appareil.
 - **Réflexion approfondie** (🧠, ou « réfléchis bien ») : deux IA de fournisseurs différents rédigent un brouillon en parallèle, une IA forte en fait la synthèse (3 appels, seulement sur demande).
 
+## v2.4.2 : on ajoute un fournisseur, pas un modèle (Worker v11)
+- **Fournisseurs proposés** (`MODELES_PERSO`) : OpenAI, Google Gemini, Mistral, NVIDIA, DeepSeek, xAI, Together, Cerebras, Fireworks (+ Groq, OpenRouter, Cloudflare, et « Autre » pour toute API compatible OpenAI). Modèle par défaut « * ».
+- **Découverte** (`listerModelesPerso`) : à l'ajout, GET `…/models` avec la clé (direct, sinon relais `persomodeles` du Worker si le navigateur est bloqué). La clé est vérifiée du même coup : refusée → message immédiat avec la raison du fournisseur, rien n'est ajouté.
+- **Choix automatique** (`choisirModeles`, `niveauModele`) : écarte ce qui n'est pas une IA de conversation (embeddings, rerank, images, audio, modération…), estime le niveau d'après le nom (taille, famille, « mini/lite/nano »…), garde jusqu'à 6 modèles : 3 généraux, 1 code, 1 raisonnement, 1 rapide. Chacun devient une IA perso prioritaire (`niveauxPour` : le spécialiste du code est mieux noté en code). Affichés sous le fournisseur dans les réglages.
+- **Vraies raisons d'erreur** (`raisonFournisseur` / `raisonErreurFournisseur`) : formats OpenAI, NVIDIA (`title`/`detail`), Google (`[{error}]`)… au lieu de « Erreur perso ». Clé de l'utilisateur refusée → `kind: "auth"` (et non une panne du relais).
+- **YouTube** : 2e méthode de sous-titres (fiche de la vidéo demandée comme l'appli Android/iOS) quand la page web est refusée au relais ; sans sous-titres, Nexus le dit lui-même et explique comment coller la transcription (aucune IA sollicitée, rien d'inventé).
+- Tests : `tests/fournisseurs.test.mjs` (32), `tests/byok.cjs` (14), Worker 64, `tests/assistants.cjs` (26).
+
 ## v2.4.1 : BYOK complet — les clés personnelles marchent avec tous les fournisseurs (Worker v10)
 - Problème : beaucoup de fournisseurs (OpenAI…) refusent d'être appelés depuis un navigateur (CORS) ; un `fetch` échoue alors avec `TypeError` (status 0), indistinguable d'une panne réseau, et la clé semblait « inutile ».
 - Worker : nouvelle action `perso` (`relayerPerso`) qui relaie l'appel vers n'importe quelle API compatible OpenAI avec la clé de l'utilisateur. **La clé n'existe qu'en mémoire le temps de l'appel : jamais stockée, jamais journalisée, jamais renvoyée à l'app** ; statistique anonyme par hôte seulement. Anti-SSRF (https obligatoire, pas d'IP ni d'hôte interne, port 80/443, endpoint `chat/completions`), plafond IP. Streaming relayé. Capacité `byok`.
