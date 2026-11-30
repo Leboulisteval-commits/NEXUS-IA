@@ -919,16 +919,10 @@ export function analyserCombien(texte){
   }
   // --- 3. Calcul pur : "combien font 2x2", "combien font 1 + 1", "combien ca fait 2 * 3" ---
   // On cherche une expression avec opérateur dans la phrase, après avoir converti un/une/plus/fois
-  let mPur = calc.match(/(\d+(?:[.,]\d+)?\s*(?:[+\-*/x×÷^]\s*\d+(?:[.,]\d+)?)+)/);
-  if(mPur && /\b(combien|font|fait|ca fait|c est combien)\b/.test(calc)){
-    try{
-      const expr = mPur[1].replace(/,/g, ".").replace(/[x×]/g, "*").replace(/÷/g, "/").replace(/\^/g, "**");
-      const v = Function('"use strict";return('+expr+')')();
-      if(typeof v === "number" && isFinite(v)){
-        const res = Math.round(v * 10000) / 10000;
-        return { type: "calcul_pur", resultat: res, expression: mPur[1].trim(), explication: `${mPur[1].trim()} = ${res}.` };
-      }
-    }catch{}
+  const exPur = /\b(combien|font|fait|ca fait|c est combien)\b/.test(calc) ? extraireCalcul(calc) : null;
+  if(exPur){
+    const res = Math.round(exPur.valeur * 1e6) / 1e6;
+    return { type: "calcul_pur", resultat: res, expression: exPur.expression, explication: `${exPur.expression} = **${nfr(exPur.valeur,6)}**` };
   }
   // --- 4. Factuels : pas de calcul possible, il faut aller chercher dehors ---
   // Prix d'une chose seule : "combien coute 1 poule" (sans "a 2€") -> factuel prix, ne pas inventer
@@ -1385,6 +1379,23 @@ export function nettoyerPourLocal(n){
   }).join(" ");
   return s;
 }
+// GARDE-FOU DE SENS (v1.9) : une phrase qui demande plus qu'un résultat brut (pourquoi, explique, une 2e question,
+// une situation, une consigne…) n'est jamais traitée par une réponse toute faite. Le calcul exact éventuel est
+// transmis à l'IA comme donnée fiable, et l'IA répond à la vraie question.
+export function demandeComplexe(texte){
+  const n=normTxt(texte||"");
+  if(!n) return false;
+  // Les salutations restent de simples salutations (« bonjour, comment ça va ? »)
+  if(/^(?:(?:bonjour|salut|coucou|bonsoir|hello|hey)\s*(?:nexus)?\s*,?\s*)?(?:comment (?:ca va|vas tu|tu vas|allez vous)|ca va)(?: nexus)?(?: et toi)?[ ?!.]*$/.test(n)) return false;
+  if(n.split(/\s+/).length>16) return true;
+  if(/\b(pourquoi|comment|explique|expliquer|explication|detaille|detailler|justifie|demontre|prouve|montre[- ]moi comment|dis[- ]moi si|vraiment|en fraction|en lettres|compare|comparer|difference|avantage|inconvenient|conseil|conseille|aide[- ]moi|que faire|quoi faire|retrouver|oublie|perdu|si je|si j |si on|j arrive|arrive a quelle|atterri|ferme|ouvre|se leve|se couche|depart|trajet|vol|rendez[- ]vous|reunion|quoi|a quoi|sert|servir|signifie|veut dire|utile)\b/.test(n)) return true;
+  if(/[,;]\s*(et|puis|mais|ensuite|donc|alors)\b/.test(n) || /\?\s*\S.*\?/.test(String(texte||""))) return true;
+  // Une virgule suivie d'une vraie phrase (« 18 % de 553, c'est une bonne remise pour une télé ? ») : il y a une autre question.
+  if(/,\s+[a-z]+(?:\s+\S+){2,}/.test(n)) return true;
+  // « Le pile ou face est-il… ? », « est-ce que c'est… » : une question d'avis, pas un calcul (sauf « quelle heure est-il »).
+  if(/\b(est|sont)[- ](il|elle|ils|elles|ce)\b/.test(n) && !/^(quelle heure est[- ]il|il est quelle heure)\b/.test(n) && !/^(quel jour|quelle date)\b/.test(n)) return true;
+  return false;
+}
 export function estSimpleLocal(texte){
   const _nBrut2=normTxt(texte);
   const _nSans2=enleverPrefixeSituationNorm(_nBrut2)||_nBrut2;
@@ -1479,8 +1490,8 @@ export function estSimpleLocal(texte){
   // FIX v1.4 MATH : "Calcule 12*8", "Combien font 12*8 ?", "C'est combien 45+55 ?" = local, pas externe
   if(/\b(calcule|calculer|combien (font|fait|ca fait)|c est combien|fais|fait)\b[^\n]*\d/.test(n)) return true;
   if(/\d+\s*(?:[+\-*/x×÷^]|%\s*de)\s*\d+/.test(n) && /\b(calcule|combien|fais|fait|c est combien)\b/.test(n)) return true;
-  if(/^(quelle heure est il|il est quelle heure|quel jour|on est quel jour|quelle est la date)/.test(n)) return true;
-  if(/^(pile ou face|lance une piece|lance un de)/.test(n)) return true;
+  if(/^(quelle heure est il|il est quelle heure|quel jour sommes nous|on est quel jour|quelle est la date)(?: aujourd hui| maintenant)?[ ?!.]*$/.test(n)) return true;
+  if(/^(pile ou face|lance une piece|lance un de)[ ?!.]*$/.test(n)) return true;
   return false;
 }
 export function deciderChemin({intent, texte, fichier, estFactuel: fact}){
@@ -1501,6 +1512,14 @@ export class CacheSimple{
 // ---------- 8. JAMBES — transport générique vers une fonctionnalité ----------
 // Délais : une IA qui diffuse sa réponse (streaming) doit envoyer son premier mot avant « timeoutMs », puis ne jamais rester muette
 // plus de 30 s. Une IA sans streaming a jusqu'à 60 s pour répondre en entier (les longues réponses ne sont plus coupées).
+// Recolle une réponse et sa suite : sans espace si le mot était coupé, avec un espace sinon.
+export function recoller(a, b){
+  a=String(a||""); b=String(b||"");
+  if(!a) return b; if(!b) return a;
+  if(/\s$/.test(a) || /^\s/.test(b)) return a+b;
+  if(/[\p{L}\p{N}]$/u.test(a) && /^[\p{Ll}\p{N}]/u.test(b)) return a+b; // mot coupé en plein milieu
+  return a+(/^[.,;:!?)\]»]/.test(b) ? "" : " ")+b;
+}
 export async function appelerFonctionnalite({fonctionnalite, messages, transport, timeoutMs=15000, maxEssais=2, onToken=null}){
   if(typeof transport!=="function"){
     const e=new Error("Transport non configuré : branchement vers les IA externes manquant");
@@ -1519,8 +1538,22 @@ export async function appelerFonctionnalite({fonctionnalite, messages, transport
       if(ctrl.signal.aborted) throw Object.assign(new Error("Délai dépassé"), { name:"AbortError" });
       let texte=res?.texte ?? res?.text ?? res?.content ?? "";
       let finish=res?.finishReason ?? res?.finish_reason ?? "";
-      // Une longue réponse coupée par la limite de longueur est gardée (l'utilisateur l'a déjà sous les yeux), avec la façon d'obtenir la suite.
-      if((finish==="length" || finish==="max_tokens") && String(texte).trim().length>200){ texte=String(texte).trimEnd()+"\n\n_(Réponse interrompue car trop longue : écris « continue » pour la suite.)_"; finish="stop"; }
+      // Une longue réponse coupée par la limite de longueur : Nexus demande lui-même la suite (une fois) et recolle les morceaux.
+      // Si la suite échoue ou est encore coupée, la réponse est gardée avec la façon d'obtenir la suite.
+      if((finish==="length" || finish==="max_tokens") && String(texte).trim().length>200){
+        const debutTexte=String(texte);
+        try{
+          relancer(60000);
+          const tok2 = onToken ? (t)=>{ if(ctrl.signal.aborted) return; relancer(30000); try{ onToken(recoller(debutTexte, t)); }catch{} } : null;
+          const suite=await transport({ fonctionnalite, messages:[...messages, { role:"assistant", content:debutTexte }, { role:"user", content:"Continue exactement là où tu t'es arrêté, sans rien répéter et sans introduction." }], signal:ctrl.signal, ...(tok2 ? { onToken:tok2 } : {}) });
+          const t2=String(suite?.texte ?? suite?.text ?? "");
+          if(!t2.trim()) throw new Error("suite vide");
+          texte=recoller(debutTexte, t2);
+          finish=suite?.finishReason ?? suite?.finish_reason ?? "stop";
+        }catch{ texte=debutTexte; }
+        if(finish==="length" || finish==="max_tokens" || texte===debutTexte){ texte=String(texte).trimEnd()+"\n\n_(Réponse interrompue car trop longue : écris « continue » pour la suite.)_"; }
+        finish="stop";
+      }
       const liv=classifierLivraison({ texte, finishReason:finish });
       if(!liv.ok){
         const e=new Error(liv.kind==="empty"?"Réponse vide":liv.kind==="truncated"?"Réponse coupée":"Livraison invalide");
@@ -1674,6 +1707,18 @@ export function evaluerExpression(src){
   const expr=()=>{ let v=terme(); while(s[i]==="+"||s[i]==="-"){ const o=s[i++]; const w=terme(); v=o==="+"?v+w:v-w; } return v; };
   try{ const v=expr(); return i===s.length && Number.isFinite(v) ? v : null; }catch{ return null; }
 }
+// Trouve l'opération ENTIÈRE dans une phrase (parenthèses comprises) et la calcule exactement. Jamais un morceau seulement.
+export function extraireCalcul(texte){
+  let meilleur=null;
+  for(const m of String(texte||"").matchAll(/[\d(][\d\s.,+\-*/x×÷^()]*[\d)]/g)){
+    const e=m[0].trim();
+    if(!/\d\s*[+\-*/x×÷^]\s*[\d(]|\)\s*[+\-*/x×÷^]/.test(e)) continue;
+    let p=0, ok=true; for(const c of e){ if(c==="(") p++; else if(c===")"){ p--; if(p<0){ ok=false; break; } } } if(!ok || p!==0) continue;
+    if(!meilleur || e.length>meilleur.length) meilleur=e;
+  }
+  if(!meilleur) return null;
+  const v=evaluerExpression(meilleur); return (v===null || !isFinite(v)) ? null : { expression:meilleur, valeur:v };
+}
 const nfr=(v,d=4)=>{ const r=Math.round(v*10**d)/10**d; return (Object.is(r,-0)?0:r).toLocaleString("fr-FR",{ maximumFractionDigits:d }); };
 const num=(x)=>parseFloat(String(x).replace(/\s/g,"").replace(",","."));
 const NB=String.raw`(-?\d+(?:[.,]\d+)?)`;
@@ -1712,8 +1757,19 @@ export function outilsLocauxPlus(texteBrut){
   const brut=String(texteBrut||"").trim(); if(!brut || brut.length>300) return null;
   const n=normTxt(brut).replace(/[?!]+$/,"").replace(/\s+(stp|svp|s il te plait|merci)$/,"").trim();
   let m;
+  // 0. « Quel jour serons-nous dans 100 jours ? », « Dans 3 semaines on sera quel jour ? »
+  if((m=n.match(/\bdans (\d{1,4}) (jours?|semaines?|mois|ans?)\b/)) && /\b(quel jour|quelle date|on sera|serons[- ]nous|sera[- ]t[- ]on|ce sera|tombera)\b/.test(n) && !/\b(si|pourquoi|comment|anniversaire de)\b/.test(n)){
+    const k=+m[1], u=m[2][0], d=new Date(); d.setHours(12,0,0,0);
+    if(u==="j") d.setDate(d.getDate()+k); else if(u==="s") d.setDate(d.getDate()+7*k); else if(u==="m") d.setMonth(d.getMonth()+k); else d.setFullYear(d.getFullYear()+k);
+    if(k<=36500) return { outil:"dates", texte:`Dans ${k} ${m[2]}, nous serons le **${d.toLocaleDateString("fr-FR",{ weekday:"long", day:"numeric", month:"long", year:"numeric" })}**.` };
+  }
+  // 0 bis. Températures en toutes lettres : « 15 degrés Celsius en Fahrenheit »
+  if((m=n.match(/^(?:convertis |convertir |combien font )?(-?\d+(?:[.,]\d+)?)\s*(?:°\s*)?(?:degres?\s*)?(celsius|fahrenheit|°?c|°?f)\b\s*(?:en|vers|=)\s*(?:°\s*)?(?:degres?\s*)?(celsius|fahrenheit|°?c|°?f)\b[ ?!.]*$/))){
+    const v=num(m[1]), de=m[2].replace("°","")[0], vers=m[3].replace("°","")[0];
+    if(de!==vers){ const r=de==="c" ? v*9/5+32 : (v-32)*5/9; return { outil:"conversion", texte:`${nfr(v,4)} °${de.toUpperCase()} = **${nfr(r,4)} °${vers.toUpperCase()}**` }; }
+  }
   // 1. Calcul : « (12 + 8) * 3 / 4 », « calcule 2^10 », « combien font 15 % de 240 » est traité ailleurs
-  m=n.match(/^(?:calcule[rz]?|combien (?:font|fait|ca fait)|ca fait combien|quel est le resultat de|resultat de|que vaut|evalue)?\s*:?\s*([\d\s.,+\-*/^%()x×÷]+?)\s*=?\s*$/);
+  m=n.match(/^(?:calcule[rz]?|combien (?:font|fait|ca fait|ca donne|vaut|valent)|ca fait combien|ca donne combien|c est combien|combien c est|quel est le resultat de|resultat de|que vaut|que valent|evalue)?\s*:?\s*([\d\s.,+\-*/^%()x×÷]+?)\s*=?\s*$/);
   if(m && /\d\s*[+\-*/^x×÷]\s*[\d(]|\)\s*[+\-*/^x×÷]/.test(m[1]) && !/^\s*\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{2,4}\s*$/.test(m[1]) && !/^\s*\d{4}\s*[-/]\s*\d{4}\s*$/.test(m[1])){
     const v=evaluerExpression(m[1]); if(v!==null) return { outil:"calcul", texte:`${m[1].trim()} = **${nfr(v,6)}**` };
   }
@@ -1757,7 +1813,7 @@ export function outilsLocauxPlus(texteBrut){
   if((m=brut.match(/^(?:choisis|choisir|choisi|décide|decide)(?:[- ]moi)?(?: pour moi)? entre\s*:?\s*(.{3,120})$/i))){ const opts=m[1].split(/\s*(?:,|\bet\b|\bou\b)\s*/i).map(x=>x.replace(/[?.!]+$/,"").trim()).filter(Boolean); if(opts.length>=2 && opts.length<=12 && opts.every(o=>o.split(/\s+/).length<=5)) return { outil:"hasard", texte:`🎯 Je choisis : **${opts[Math.floor(Math.random()*opts.length)]}**` }; }
   // 7. Chiffres romains
   if((m=n.match(/^(?:convertis |ecris )?(\d{1,4}) en (?:chiffres? )?romains?$/))){ const v=+m[1]; if(v>=1&&v<=3999) return { outil:"romains", texte:`${v} = **${romain(v)}**` }; }
-  if((m=brut.match(/^(?:que vaut |convertis )?([MDCLXVI]{1,15})(?: en chiffres? arabes?| en nombre| en chiffres)?\s*\??$/))){ const v=deRomain(m[1]); if(v) return { outil:"romains", texte:`${m[1]} = **${v}**` }; }
+  if((m=brut.match(/^(?:(?:[Qq]ue vaut|[Cc]onvertis|[Cc]ombien vaut|[Qq]ue veut dire|[Cc]ombien fait|[Cc]ombien font|[Tt]raduis)\s+(?:le nombre\s+)?)?([MDCLXVI]{1,15})(?: en chiffres? arabes?| en nombre| en chiffres)?\s*\??$/))){ const v=deRomain(m[1]); if(v) return { outil:"romains", texte:`${m[1]} = **${v}**` }; }
   // 8. Pourcentages d'évolution, hausses et remises
   if((m=n.match(new RegExp(String.raw`\b(?:evolution|ecart|variation|augmentation|baisse|hausse)(?: en pourcentage| en %)? (?:entre|de) ${NB} (?:et|a) ${NB}`)))){ const a=num(m[1]), b=num(m[2]); if(a!==0) { const p=(b-a)/Math.abs(a)*100; return { outil:"pourcentages", texte:`De ${nfr(a)} à ${nfr(b)} : **${p>=0?"+":""}${nfr(p,2)} %**.` }; } }
   if((m=n.match(new RegExp(String.raw`\b(augmentation|hausse|majoration|reduction|remise|baisse|rabais|reduc|promo(?:tion)?)(?: de)? ${NB}\s*% (?:sur|de|a) ${NB}`)))){ const up=/augment|hausse|major/.test(m[1]), p=num(m[2]), v=num(m[3]); const r=v*(1+(up?1:-1)*p/100); return { outil:"pourcentages", texte:`${nfr(v,2)} ${up?"+":"−"} ${nfr(p,2)} % = **${nfr(r,2)}** (${up?"+":"−"}${nfr(v*p/100,2)}).` }; }
@@ -1887,13 +1943,13 @@ export class NexusSacoche {
   // --- 3. Générateur utilitaire ---
   generateurUtilitaire({ texte = "" } = {}) {
     const n = normTxt(texte);
-    if (/\bmot de passe|password\b/.test(n)) {
+    if (/\b(mot de passe|password)\b/.test(n) && /\b(genere|generer|cree|creer|donne|invente|propose|fais|fait|nouveau|aleatoire|securise|fort)\b/.test(n) && !/\b(oubli\w*|retrouv\w*|chang\w*|wifi|perdu|recuper\w*|mon mot de passe|ma box|pirat\w*|vol\w*)\b/.test(n)) {
       const mLen = n.match(/(\d+)\s*(?:caracteres|lettres)/);
       const len = mLen ? Number(mLen[1]) : 16;
       const mdp = genererMotDePasse({ longueur: len, symboles: !/sans symbole|sans caractere special/.test(n) });
       return { traite: true, outil: "generateurUtilitaire", texte: `Mot de passe généré localement (${mdp.length} caractères) : ${mdp}`, details: { longueur: mdp.length } };
     }
-    if (/\bpile ou face\b/.test(n)) {
+    if (/^(?:(?:fais|fait|lance|on fait|joue)(?: un)? )?pile ou face(?: stp| s il te plait| svp)?[ ?!.]*$/.test(n)) {
       const r = pileOuFace();
       return { traite: true, outil: "generateurUtilitaire", texte: `${r} !`, details: { tirage: r } };
     }
@@ -1990,7 +2046,7 @@ export class NexusSacoche {
     if (/\b(quel jour sommes-nous|on est quel jour|quel jour on est|quelle date sommes-nous|c est quel jour|quelle date on est)\b/.test(n)) {
       return { traite: true, outil: "datesTemps", texte: `Aujourd'hui, nous sommes le ${formaterDateFr(auj)}.`, details: { date: auj.toISOString().slice(0,10) } };
     }
-    if (/\b(quelle heure|il est quelle heure)\b/.test(n)) {
+    if (/^(?:quelle heure est[- ]il|il est quelle heure|quelle heure il est|t as l heure|tu as l heure)(?: maintenant| actuellement| en ce moment| stp| svp)?[ ?!.]*$/.test(n)) {
       const h = auj.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
       return { traite: true, outil: "datesTemps", texte: `Il est ${h}.`, details: { heure: h } };
     }
@@ -2342,7 +2398,10 @@ export function promptSysteme(date = new Date(), { recherche = false } = {}) {
   return [
     "Tu es NEXUS, assistant d'une application française. Date : " + d + ".",
     "- Réponds dans la langue de l'utilisateur (français par défaut), naturel, chaleureux, direct, sans formule creuse ni présentation de toi.",
-    "- L'essentiel d'abord. Bref si la question est simple, structuré et complet si elle est complexe.",
+    "- Comprends l'intention réelle, même mal écrite, familière ou sous-entendue, en tenant compte de toute la conversation (« et lui ? », « plus court », « oui » répondent à ce qui précède). Si c'est vraiment ambigu, choisis l'interprétation la plus probable et réponds ; pose une seule question courte seulement si c'est indispensable.",
+    "- Pour un problème (calcul, logique, planning, comparaison), raisonne étape par étape et vérifie ton résultat avant de répondre ; montre les étapes utiles, pas ton brouillon.",
+    "- Adapte-toi à la personne : son niveau, son ton, son émotion (empathie si elle va mal). Si elle te corrige, vérifie honnêtement : reconnais l'erreur si elle est réelle.",
+    "- L'essentiel d'abord. Bref si la question est simple, structuré et complet si elle est complexe. Pas de répétition de la question ni de conclusion inutile.",
     "- N'invente jamais un fait, un chiffre, une source, un lien ou une citation ; si tu n'es pas sûr, dis-le.",
     "- Informations d'Internet ou de fichier fournies : appuie-toi dessus, sans prétendre en savoir plus.",
     "- Markdown simple (listes, gras, tableaux, code avec langage) seulement s'il aide ; formules mathématiques en LaTeX entre \\( \\) ou \\[ \\].",
@@ -2688,26 +2747,20 @@ function reponseLocale(texte){
   // "Calcule 12*8 stp" / "Combien font 12*8 ?" / "C'est combien 45+55 ?" doivent donner le résultat.
   // FIX v2.0 % : "55 % dee 130", "60 euh % dde 90", "26 % ed 70", "61 % e 20", "55 % d 190" = "de" avec fautes/fillers. On tolère "dee/dde/ed/e/d" et "euh" entre les morceaux.
   const mPct=n.match(/(\d+(?:[.,]\d+)?)\s*(?:euh\s+)?%\s*(?:euh\s+)?(?:de|dee|dde|ed|e|d)\s+(?:euh\s+)?(\d+(?:[.,]\d+)?)/);
-  if(mPct){ const v=parseFloat(mPct[1].replace(",","."))*parseFloat(mPct[2].replace(",","."))/100; return `${mPct[1]} % de ${mPct[2]} = ${Math.round(v*10000)/10000}.`; }
-  const mExpr=n.match(/(\d+(?:[.,]\d+)?\s*(?:(?:euh\s+)?[+\-*/x×÷^]\s*(?:euh\s+)?\d+(?:[.,]\d+)?)+)/);
-  if(mExpr){
-    try{
-      const expr=mExpr[1].replace(/,/g,".").replace(/[x×]/g,"*").replace(/÷/g,"/").replace(/\^/g,"**").replace(/%/g,"/100");
-      const v=Function('"use strict";return('+expr+')')();
-      if(typeof v==="number" && isFinite(v)) return `${mExpr[1].trim()} = ${Math.round(v*10000)/10000}.`;
-    }catch{}
-  }
+  if(mPct){ const v=parseFloat(mPct[1].replace(",","."))*parseFloat(mPct[2].replace(",","."))/100; return `${mPct[1]} % de ${mPct[2]} = **${nfr(v,4)}**`; }
+  const ex=extraireCalcul(n.replace(/\beuh\s+/g,""));
+  if(ex) return `${ex.expression} = **${nfr(ex.valeur,6)}**`;
   if(/^[\d\s+\-*/().,^%x×÷]+$/.test(n) && /[+\-*/^x×÷]/.test(n)){
     try{
       const expr=n.replace(/,/g,".").replace(/[x×]/g,"*").replace(/÷/g,"/").replace(/\^/g,"**").replace(/%/g,"/100");
       const v=Function('"use strict";return('+expr+')')();
-      if(typeof v==="number" && isFinite(v)) return `${texte.trim()} = ${Math.round(v*10000)/10000}.`;
+      if(typeof v==="number" && isFinite(v)) return `${texte.trim()} = **${nfr(v,6)}**`;
     }catch{}
   }
   const m=n.match(/^(\d+(?:[.,]\d+)?)\s*%\s*(?:de|dee|dde|ed|e|d)\s+(\d+(?:[.,]\d+)?)/);
-  if(m){ const v=parseFloat(m[1].replace(",","."))*parseFloat(m[2].replace(",","."))/100; return `${m[1]} % de ${m[2]} = ${Math.round(v*10000)/10000}.`; }
-  if(/^(quelle heure est il|il est quelle heure)/.test(n)) return "Il est "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+".";
-  if(/^(pile ou face)/.test(n)) return Math.random()<0.5 ? "Pile !" : "Face !";
+  if(m){ const v=parseFloat(m[1].replace(",","."))*parseFloat(m[2].replace(",","."))/100; return `${m[1]} % de ${m[2]} = **${nfr(v,4)}**`; }
+  if(/^(quelle heure est il|il est quelle heure)(?: maintenant)?[ ?!.]*$/.test(n)) return "Il est "+new Date().toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+".";
+  if(/^(pile ou face)[ ?!.]*$/.test(n)) return Math.random()<0.5 ? "Pile !" : "Face !";
   return "Je suis Nexus. Dis-moi ce dont tu as besoin.";
 }
 
@@ -2983,7 +3036,7 @@ export class NexusMains{
   // Le même contexte sert pour toutes les IA : on peut changer d'IA sans recommencer.
   construireMessages(charge){
     // Contexte proportionné à la difficulté : une question simple n'emporte pas 12 000 caractères d'historique (moins de jetons).
-    const niv = this.corps?.annuaire?.reglage?.niveau || 3, budget = niv<=2 ? 4000 : niv===3 ? 8000 : 12000;
+    const rgl = this.corps?.annuaire?.reglage || {}, niv = rgl.budget || rgl.niveau || 3, suiteConv = (this.corps?.echanges || []).length > 0, budget = niv<=2 ? (suiteConv ? 8000 : 4000) : niv===3 ? 8000 : 12000;
     const ctx = (this.corps && typeof this.corps.contexteConversation === "function") ? this.corps.contexteConversation(budget) : { fiche:[], resume:"", recents:[] };
     const fiche = [...new Set([...(ctx.fiche||[]), ...(charge?.memoire||[])])].slice(0,6);
     const recherche = !!(this.corps && typeof this.corps.rechercheWeb === "function" && !this.corps.rechercheBloquee && !this.corps.webCourant && !charge?.fichierExtrait);
@@ -2992,6 +3045,8 @@ export class NexusMains{
     const perso = String(this.corps?.instructionsPerso || "").trim().slice(0, 1500), as = this.corps?.assistant;
     if(perso) sys.push("Consignes permanentes de l'utilisateur (à respecter, sauf si elles contredisent les règles ci-dessus) : " + perso);
     if(as && as.consignes) sys.push("Rôle pour cette conversation — " + String(as.nom || "assistant").slice(0, 60) + " : " + String(as.consignes).slice(0, 1500));
+    const pj = this.corps?.projet; if(pj && pj.nom) sys.push("Cette conversation fait partie du projet « " + String(pj.nom).slice(0, 60) + " »" + (String(pj.notes || "").trim() ? ". Notes et consignes du projet (à prendre en compte) : " + String(pj.notes).slice(0, 4000) : "."));
+    if(this.corps?.indiceLocal) sys.push("Résultat exact déjà calculé par Nexus sur l'appareil (fiable : utilise-le tel quel, ne le recalcule pas) : "+String(this.corps.indiceLocal).slice(0,600));
     if(fiche.length) sys.push("Faits à retenir sur l'utilisateur : "+fiche.join(" ; "));
     if(ctx.resume) sys.push("Résumé de ce qui a été dit avant : "+ctx.resume);
     const h=charge?.humeur; if(h && h.humeur && !["neutre","content"].includes(h.humeur)) sys.push("Ton à adopter : l'utilisateur semble "+({enerve:"agacé",presse:"pressé",fatigue:"fatigué"}[h.humeur]||h.humeur)+" ; réponds "+h.adaptation+".");
@@ -3123,7 +3178,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       const flux = workerVersion >= 5 && workerCaps.stream !== false; // relais v5 : réponses diffusées mot à mot
       const binding = { stream: flux, run: async (model, { messages, signal, onToken }) => {
         const enFlux = flux && typeof onToken === "function";
-        const r = await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, model, ...(enFlux ? { stream: true } : {}) }), signal });
+        const r = await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, model, ...this.economie(), ...(enFlux ? { stream: true } : {}) }), signal });
         if (!r.ok) await erreurWorker(r, "Cloudflare");
         if (enFlux) return lireFlux(r, onToken);
         return r.json();
@@ -3131,7 +3186,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       // Groq / OpenRouter : mêmes modèles pour tous, clés gardées en secret dans le Worker.
       const viaWorker = (provider, model) => { const t = async ({ messages, signal, onToken }) => {
         const enFlux = flux && typeof onToken === "function";
-        const r = await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, model, messages: messages.map((x) => ({ role: x.role, content: x.content })), ...(enFlux ? { stream: true } : {}) }), signal });
+        const r = await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, model, messages: messages.map((x) => ({ role: x.role, content: x.content })), ...this.economie(), ...(enFlux ? { stream: true } : {}) }), signal });
         if (!r.ok) await erreurWorker(r, provider);
         if (enFlux) return lireFlux(r, onToken);
         const j = await r.json();
@@ -3168,6 +3223,12 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       regVision("cf-vision-qwen", async ({ messages, signal }) => post({ model: "@cf/qwen/qwen3.8-27b", messages }, "Cloudflare vision", signal), 3, ["cloudflare", "vision", "fourn:cloudflare"], "Cloudflare — vision (Qwen 3.8)");
     }
     return { ok: true, ajoutes, refuses };
+  }
+  // ÉCONOMIE DES QUOTAS (v2.0) : longueur maximale adaptée à la question et raisonnement caché réduit (modèles gpt-oss)
+  // pour les demandes courantes ; raisonnement plus poussé seulement pour les vrais problèmes (niveau 5).
+  economie(){
+    const rg=this.annuaire?.reglage||{}, b=rg.budget||rg.niveau||3;
+    return { max_tokens: rg.maxTokens || (rg.niveau>=5 ? 6144 : b<=2 ? 2048 : b===3 ? 4096 : 6144), effort: rg.effort || (rg.niveau>=5 ? "medium" : "low") };
   }
   // IA personnelle : n'importe quelle API compatible OpenAI (Groq, OpenRouter, Mistral, DeepSeek, OpenAI, Together, Cerebras…)
   creerTransportPerso({ url, apiKey, model, fetchFn }) {
@@ -3216,7 +3277,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   }
   // ---- Cache des réponses (sur l'appareil) : 300 questions générales, gardées 7 jours ----
   cacheEligible(texte, fichier, contexteWeb){
-    if(fichier || contexteWeb || (this.echanges||[]).length || String(this.instructionsPerso||"").trim() || this.assistant) return false; // réponse personnalisée : jamais partagée
+    if(fichier || contexteWeb || (this.echanges||[]).length || String(this.instructionsPerso||"").trim() || this.assistant || this.projet) return false; // réponse personnalisée : jamais partagée
     const n=normTxt(texte||"");
     if(n.length<8 || n.length>300) return false;
     if(/\b(je|j|mon|ma|mes|aujourd hui|demain|hier|maintenant|actuel\w*|en ce moment|dernier\w*|derniere|prix|cours|meteo|resultats?|score|20\d\d|cette (?:semaine|annee)|recent\w*|histoire|poeme|blague|invente|imagine|raconte|ecris|redige|genere|choisis|hasard|aleatoire)\b/.test(n)) return false;
@@ -3232,7 +3293,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   async transformerTexte(texte, consigne, { onToken=null, contexte="" }={}){
     const msgs=[{ role:"system", content:promptSysteme()+"\nTâche : tu modifies un texte selon la consigne. Réponds UNIQUEMENT par le texte modifié, complet, sans commentaire ni guillemets ni introduction. Garde la langue et le format (Markdown) du texte, sauf si la consigne demande autre chose."+(String(this.instructionsPerso||"").trim()?"\nConsignes permanentes de l'utilisateur : "+String(this.instructionsPerso).slice(0,800):"") },
       { role:"user", content:(contexte?"Contexte (document complet, pour information) :\n"+String(contexte).slice(0,6000)+"\n\n":"")+"Consigne : "+String(consigne).slice(0,500)+"\n\nTexte à modifier :\n"+String(texte).slice(0,12000) }];
-    this.annuaire.reglage={ niveau:3, difficulte:"simple", premium:false };
+    this.annuaire.reglage={ niveau:4, difficulte:"simple", premium:false };
     const r=await this.annuaire.appelerViaAnnuaire({ fonctionnalite:"creative", messages:msgs, onToken });
     return voixNexus(String(r.texte||"")).replace(/^```\w*\n([\s\S]*?)\n```$/,"$1");
   }
@@ -3260,8 +3321,15 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     const niveau = /\b(meilleure qualite|haute qualite|qualite maximale|le meilleur modele|mode pro|reflechis bien|reflechis longuement)\b/.test(n) ? 5
       : (longTxt > 500 || /\b(analyse|raisonne|raisonnement|demontre|algorithme|architecture|optimis\w*|complexe|approfondi\w*|en detail|pas a pas|refactor\w*|dissertation|argumente)\b/.test(n)) ? 4
       : (longTxt < 110 && !/\b(code|script|fonction|programme|ecris|redige|histoire|poeme|resume|traduis)\b/.test(n)) ? 2 : 3;
+    // v1.9 : la QUALITÉ ne dépend plus de la longueur de la question. Une question courte mérite une IA qui comprend vraiment :
+    // jamais de petit modèle pour converser (niveau 4 minimum, toujours gratuit). Problème à résoudre (logique, énigme,
+    // calcul en situation) → modèle qui raisonne (niveau 5). La longueur ne règle plus que la quantité de contexte envoyée.
+    const raisonnement = ((n.match(/\d+(?:[.,]\d+)?/g) || []).length >= 2 && /\b(combien|quelle heure|quand|reste|total|chacun|en tout|arrive|prix|cout|vitesse|temps|age)\b/.test(n))
+      || /\b(enigme|devinette|logique|probleme|raisonne|deduis|si (?:tous|aucun|chaque)|vrai ou faux|paradoxe|demontre|prouve)\b/.test(n);
+    const niveauQualite = Math.max(4, raisonnement ? 5 : niveau);
     this.annuaire.reglage = {
-      niveau,
+      niveau: niveauQualite,
+      budget: niveau,
       difficulte: ((texte||"").length>500 || /\b(analyse|raisonne|raisonnement|demontre|algorithme|architecture|optimis\w*|complexe|approfondi\w*|en detail|pas a pas)\b/.test(n)) ? "difficile" : "simple",
       premium: /\b(meilleure qualite|haute qualite|qualite maximale|le meilleur modele|mode pro|reflechis bien|reflechis longuement)\b/.test(n),
     };
@@ -3313,7 +3381,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       if(ok) this.noterEchange(texte, res.texte, fSansImg);
       if(ok && cle && !mr && /externe/.test(res.chemin||"")) this.cacheEcrire(cle, res.texte);
       return res;
-    } finally { this.webCourant=""; this.reflexionDemandee=false; }
+    } finally { this.webCourant=""; this.reflexionDemandee=false; this.indiceLocal=""; }
   }
   async _recevoirAutonomeInterne({ texte, fichier=null, transport=null, enLigne=true, onToken=null }={}){
     // 1. CLIENT ENTRE DANS LA PHARMACIE
@@ -3373,10 +3441,14 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     // Critère strict : la sacoche ne traite que si peutTraiter() retourne traite:true (motifs explicites + payload si nécessaire).
     // Elle ne vole jamais : code / créatif / traduction / long sans texte / factuel dehors restent externes.
     // OUTILS LOCAUX PLUS : calcul exact, dates, TVA, conversions… gratuits et instantanés, avant tout le reste (sauf fichier joint).
-    if(!fichier){ try{ const op=outilsLocauxPlus(ordonnance.texte); if(op){ const fin={ from:"Nexus", intent:comprehension.intent, fonctionnalite:comprehension.fonctionnalite, chemin:"pharmacie-sacoche", via:"outils-0-credit", outilSacoche:op.outil, texte:op.texte, humeur:humeur.humeur, version:this.version }; this.nerfs.emit("reponse", fin); return fin; } }catch{} }
+    // GARDE-FOU DE SENS : demande riche → l'IA répond, avec le résultat exact local en appui (indiceLocal).
+    const complexe=!fichier && demandeComplexe(ordonnance.texte);
+    this.indiceLocal="";
+    if(!fichier){ try{ const op=outilsLocauxPlus(ordonnance.texte); if(op && complexe){ this.indiceLocal=String(op.texte||""); } else if(op){ const fin={ from:"Nexus", intent:comprehension.intent, fonctionnalite:comprehension.fonctionnalite, chemin:"pharmacie-sacoche", via:"outils-0-credit", outilSacoche:op.outil, texte:op.texte, humeur:humeur.humeur, version:this.version }; this.nerfs.emit("reponse", fin); return fin; } }catch{} }
     try {
       const sacocheRes = this.sacoche ? this.sacoche.executer({ texte: ordonnance.texte, comprehension, fichier }) : null;
-      if (sacocheRes && sacocheRes.traite) {
+      if (sacocheRes && sacocheRes.traite && complexe) { if(!this.indiceLocal && !/^(Mot de passe|Pile|Face|🎲)/.test(String(sacocheRes.texte||""))) this.indiceLocal=String(sacocheRes.texte||""); }
+      else if (sacocheRes && sacocheRes.traite) {
         const texteSacoche = this.mains.donnerMedicament(sacocheRes.texte, humeur);
         const finalSacoche = { from: "Nexus", intent: comprehension.intent, fonctionnalite: comprehension.fonctionnalite, chemin: "pharmacie-sacoche", via: "sacoche-0-credit", outilSacoche: sacocheRes.outil, texte: texteSacoche, humeur: humeur.humeur, version: this.version };
         this.nerfs.emit("reponse", finalSacoche);
@@ -3398,6 +3470,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       // Le calcul local n'a rien trouvé (ex. « résous 2x + 3 = 7 ») : on ne renvoie pas une phrase vide de sens, on demande à une IA.
       localOk=!localGenerique(local && local.texte);
     }
+    if(chemin==="local" && localOk && complexe){ if(!this.indiceLocal && !/^(Il est |Pile|Face)/.test(String(local.texte||""))) this.indiceLocal=String(local.texte||""); localOk=false; }
     if(chemin==="local" && localOk){
       const texteFinal=this.mains.donnerMedicament(local.texte, humeur);
       const final={ ...local, texte:texteFinal, humeur:humeur.humeur, chemin:"pharmacie-local", version:this.version };
@@ -3421,6 +3494,8 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       // La panne est notée dans la rate (journal), jamais dans la mémoire de l'utilisateur.
       this.rate.enregistrerPanne({ kind:medicament.kind||"panne", fonctionnalite:comprehension.fonctionnalite, dureeMs:dureeExterne, raison:medicament.texte||"" });
       this.nerfs.emit("panne", medicament);
+      // Aucune IA, mais un calcul exact a été fait sur l'appareil : on le donne plutôt qu'une panne.
+      if(this.indiceLocal){ const t=this.indiceLocal; this.indiceLocal=""; return { from:"Nexus", intent:comprehension.intent, chemin:"pharmacie-sacoche", via:"outils-0-credit", texte:t, version:this.version }; }
       return { from:"Nexus", intent:comprehension.intent, chemin:"pharmacie-panne", texte:medicament.texte, panne:true, kind:medicament.kind, version:this.version };
     }
     this.rate.enregistrerLatence({ fonctionnalite:comprehension.fonctionnalite, dureeMs:dureeExterne, ok:true });

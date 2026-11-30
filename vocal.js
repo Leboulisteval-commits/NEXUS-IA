@@ -53,21 +53,42 @@ export function ecouterNavigateur({ signal, lang = "fr-FR", onPartiel = null } =
   });
 }
 
-/** Lit un texte avec la voix de l'appareil ; la promesse se résout à la fin de la lecture (ou à l'arrêt). */
+/**
+ * Lit des phrases avec la voix de l'appareil. -> Promise<{ demarre }> : demarre = false si la voix n'a jamais commencé
+ * (iPhone : la voix doit être débloquée par un geste). La fin est détectée par les événements de la voix, avec des
+ * garde-fous, sans jamais conclure trop tôt (ce qui rallumerait le micro et couperait la voix).
+ */
 export function parler(phrases, { voix = null, signal } = {}) {
   return new Promise((ok) => {
-    if (!("speechSynthesis" in window) || !phrases.length) return ok();
-    let reste = phrases.length, fini = false;
-    const finir = () => { if (!fini) { fini = true; clearInterval(veille); ok(); } };
-    // Chrome coupe parfois les longues lectures : on relance discrètement ; et on sort si plus rien ne se lit.
-    const veille = setInterval(() => { try { if (!speechSynthesis.speaking && !speechSynthesis.pending) finir(); else if (speechSynthesis.paused) speechSynthesis.resume(); } catch { finir(); } }, 1500);
-    if (signal) signal.addEventListener("abort", () => { try { speechSynthesis.cancel(); } catch {} finir(); }, { once: true });
+    if (!("speechSynthesis" in window) || !phrases.length) return ok({ demarre: true });
+    const S = window.speechSynthesis;
+    let reste = phrases.length, fini = false, demarre = false, muet = 0;
+    const total = phrases.join(" ").length;
+    const finir = () => { if (fini) return; fini = true; clearInterval(veille); clearTimeout(garde); clearTimeout(blocage); ok({ demarre }); };
+    const garde = setTimeout(finir, Math.min(240000, 8000 + total * 90)); // durée maximale raisonnable (~11 caractères/s)
+    const blocage = setTimeout(() => { if (!demarre) { try { S.cancel(); } catch {} finir(); } }, 5000); // voix bloquée
+    const veille = setInterval(() => {
+      try {
+        if (S.paused) S.resume(); // Chrome met parfois la lecture en pause toute seule
+        if (!demarre) return;
+        if (!S.speaking && !S.pending) { if (++muet >= 2) finir(); } else muet = 0; // 2 s de silence confirmé
+      } catch { finir(); }
+    }, 1000);
+    if (signal) signal.addEventListener("abort", () => { try { S.cancel(); } catch {} finir(); }, { once: true });
+    let v = null; try { v = voix ? (S.getVoices() || []).find((x) => x.name === voix.name) || null : null; } catch {}
     for (const p of phrases) {
-      const u = new SpeechSynthesisUtterance(p); u.lang = "fr-FR"; if (voix) u.voice = voix; u.rate = 1; u.pitch = 1;
-      u.onend = u.onerror = () => { if (--reste <= 0) finir(); };
-      speechSynthesis.speak(u);
+      const u = new SpeechSynthesisUtterance(p); u.lang = "fr-FR"; if (v) u.voice = v; u.rate = 1; u.pitch = 1; u.volume = 1;
+      u.onstart = () => { demarre = true; };
+      u.onend = () => { demarre = true; if (--reste <= 0) finir(); };
+      u.onerror = (e) => { if (e && /not-allowed/.test(e.error || "")) { finir(); return; } if (--reste <= 0) finir(); };
+      S.speak(u);
     }
+    try { S.resume(); } catch {}
   });
+}
+/** Attend que la voix de l'appareil ait fini de parler (au plus « max » ms). */
+export function attendreSilence(max = 4000) {
+  return new Promise((ok) => { const t0 = Date.now(); const f = () => { let parle = false; try { parle = speechSynthesis.speaking || speechSynthesis.pending; } catch {} if (!parle || Date.now() - t0 > max) ok(); else setTimeout(f, 200); }; setTimeout(f, 300); });
 }
 
 /**
@@ -80,19 +101,25 @@ export function ouvrirVocal(o = {}) {
   const el = document.createElement("div");
   el.id = "vocal"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Conversation vocale");
   el.innerHTML = `<div class="voc-h"><span>Conversation vocale</span><button type="button" data-v2="fermer" aria-label="Terminer la conversation vocale" title="Terminer">${ic("fermer",20)}</button></div>
-<button type="button" class="voc-orbe" data-v2="orbe" aria-label="Interrompre ou reprendre"><img src="avatar.png" alt=""></button>
+<button type="button" class="voc-orbe" data-v2="orbe" aria-label="Interrompre ou reprendre"><img src="avatar.webp" alt=""></button>
 <p class="voc-etat" aria-live="polite">Préparation…</p><p class="voc-txt" aria-live="polite"></p>
 <div class="voc-b"><button type="button" data-v2="pause">${ic("pause",16)}<span>Pause</span></button><button type="button" data-v2="fermer" class="fin">Terminer</button></div>
 <p class="voc-note">Parle naturellement, Nexus répond à voix haute puis t'écoute de nouveau. Touche l'avatar pour l'interrompre.</p>`;
   document.body.appendChild(el);
   const $ = (s) => el.querySelector(s), orbe = $(".voc-orbe");
   let actif = true, pause = false, ctl = null, phase = "";
-  // Débloque la voix sur iPhone : une première lecture (vide) pendant le geste de l'utilisateur.
-  try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch {}
+  let attente = null; // réponse à lire quand la voix est bloquée (iPhone) : un toucher la débloque
+  let tourne = false; // une seule boucle d'écoute à la fois
   const etat = (p, t) => { phase = p; el.dataset.phase = p; $(".voc-etat").textContent = t; };
   const texte = (t) => { $(".voc-txt").innerHTML = t; };
   const niveau = (v) => { orbe.style.setProperty("--niv", (1 + v * 0.35).toFixed(3)); };
   async function boucle() {
+    if (tourne) return; tourne = true;
+    try { await tour(); } finally { tourne = false; }
+  }
+  async function tour() {
+    // La phrase d'accueil (dite au moment du toucher, ce qui débloque la voix sur iPhone) doit finir avant d'écouter.
+    await attendreSilence(4000);
     while (actif) {
       if (pause) { etat("pause", "En pause — touche « Reprendre » pour continuer"); niveau(0); return; }
       ctl = new AbortController();
@@ -126,14 +153,24 @@ export function ouvrirVocal(o = {}) {
       if (!rep) { etat("erreur", "Pas de réponse pour le moment. Je réécoute…"); await new Promise((r) => setTimeout(r, 1200)); continue; }
       const ph = o.preparer ? o.preparer(rep) : [rep];
       texte("<b>Nexus :</b> " + esc(ph.join(" ").slice(0, 400)) + (ph.join(" ").length > 400 ? "…" : ""));
+      await new Promise((r) => setTimeout(r, 450)); // l'iPhone libère le micro avant de parler (sinon son très faible)
+      if (!actif) return;
       etat("parle", "Nexus parle… (touche l'avatar pour l'interrompre)");
       ctl = new AbortController();
-      await parler(ph, { voix: o.voix ? o.voix() : null, signal: ctl.signal });
-      await new Promise((r) => setTimeout(r, 250)); // évite d'entendre la fin de sa propre voix
+      const res = await parler(ph, { voix: o.voix ? o.voix() : null, signal: ctl.signal });
+      if (!actif) return;
+      if (!res.demarre && !ctl.signal.aborted) {
+        // Voix bloquée par le téléphone : un toucher sur l'avatar la débloque (la lecture se lance dans ce geste).
+        o.journal && o.journal("vocal", { etat: "voix_bloquee" });
+        etat("bloque", "Touche l'avatar pour entendre la réponse");
+        await new Promise((r) => { attente = { ph, r }; });
+        if (!actif) return;
+      }
+      await new Promise((r) => setTimeout(r, 300)); // évite d'entendre la fin de sa propre voix
     }
   }
   function fermer() {
-    if (!actif) return; actif = false;
+    if (!actif) return; actif = false; if (attente) { const a = attente; attente = null; a.r(); }
     try { ctl && ctl.abort(); } catch {} try { speechSynthesis.cancel(); } catch {}
     el.remove(); document.removeEventListener("keydown", clavier, true);
     o.journal && o.journal("vocal", { etat: "fin" }); o.onFermer && o.onFermer();
@@ -144,8 +181,12 @@ export function ouvrirVocal(o = {}) {
     const b = e.target.closest("[data-v2]"); if (!b) return;
     const k = b.dataset.v2;
     if (k === "fermer") fermer();
+    else if (k === "orbe" && phase === "bloque" && attente) {
+      const a = attente; attente = null; etat("parle", "Nexus parle… (touche l'avatar pour l'interrompre)"); ctl = new AbortController();
+      parler(a.ph, { voix: o.voix ? o.voix() : null, signal: ctl.signal }).then(() => a.r()); // appelé dans le geste : la voix part
+    }
     else if (k === "orbe") { if (phase === "parle" || phase === "ecoute") { try { ctl && ctl.abort(); } catch {} } else if (phase === "pause" || phase === "erreur") { pause = false; $('[data-v2="pause"]').innerHTML = ic("pause", 16) + "<span>Pause</span>"; boucle(); } }
-    else if (k === "pause") { pause = !pause; b.innerHTML = pause ? ic("lecture", 16) + "<span>Reprendre</span>" : ic("pause", 16) + "<span>Pause</span>"; if (pause) { try { ctl && ctl.abort(); } catch {} } else if (phase === "pause" || phase === "erreur") boucle(); }
+    else if (k === "pause") { pause = !pause; b.innerHTML = pause ? ic("lecture", 16) + "<span>Reprendre</span>" : ic("pause", 16) + "<span>Pause</span>"; if (pause) { try { ctl && ctl.abort(); } catch {} if (attente) { const x = attente; attente = null; x.r(); } } else if (phase === "pause" || phase === "erreur") boucle(); }
   });
   o.journal && o.journal("vocal", { etat: "debut", navigateur: !!o.navigateur });
   setTimeout(boucle, 200);

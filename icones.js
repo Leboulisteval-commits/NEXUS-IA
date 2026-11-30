@@ -55,6 +55,7 @@ const P = {
   installer: '<rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/>',
   cle: '<path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4"/><path d="m21 2-9.6 9.6"/><circle cx="7.5" cy="15.5" r="5.5"/>',
   fleche: '<path d="m9 18 6-6-6-6"/>',
+  dossier: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
 };
 /** Icône SVG (chaîne HTML). nom : clé ci-dessus ; t : taille en pixels. */
 export const ic = (nom, t = 18, cls = "") => '<svg class="ico' + (cls ? " " + cls : "") + '" width="' + t + '" height="' + t + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + (P[nom] || P.etincelles) + "</svg>";
