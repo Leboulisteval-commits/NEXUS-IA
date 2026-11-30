@@ -6,7 +6,7 @@ const CT = () => `<a href="mailto:${LEGAL.contact}">${LEGAL.contact}</a>`;
 const ED = () => LEGAL.editeur
   ? `<b>${LEGAL.editeur}</b>${LEGAL.ville ? ", " + LEGAL.ville : ""}`
   : "NEXUS AI est édité à titre <b>non professionnel</b> par une personne physique. Conformément à l'article 6, III-2 de la loi n° 2004-575 du 21 juin 2004 (LCEN), son identité a été communiquée à l'hébergeur et peut être obtenue par l'autorité judiciaire";
-const MAJ = "29 novembre 2026";
+const MAJ = "30 novembre 2026";
 
 export const PAGES = {
   mentions: ["Mentions légales", () => `
@@ -14,7 +14,7 @@ export const PAGES = {
 <p><b>Contact :</b> ${CT()} (réponse sous un délai raisonnable).</p>
 <p><b>Hébergement de l'application :</b> GitHub, Inc., 88 Colin P. Kelly Jr Street, San Francisco, CA 94107, États-Unis (GitHub Pages).</p>
 <p><b>Hébergement du relais technique :</b> Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, États-Unis (Cloudflare Workers, base de données D1).</p>
-<p><b>Nature du service :</b> NEXUS AI est un assistant conversationnel qui transmet tes demandes à des services d'intelligence artificielle tiers puis te renvoie leur réponse. Il est fourni gratuitement, « en l'état », sans garantie de disponibilité.</p>
+<p><b>Nature du service :</b> NEXUS AI est un assistant conversationnel qui transmet tes demandes à des services d'intelligence artificielle tiers puis te renvoie leur réponse. Il est actuellement fourni gratuitement, « en l'état », sans garantie de disponibilité. L'éditeur pourra proposer à l'avenir des fonctions ou des offres payantes : elles seront annoncées à l'avance, et rien ne sera facturé sans ton accord explicite.</p>
 <p><b>Propriété intellectuelle :</b> le code, le nom et l'avatar de NEXUS AI appartiennent à leur éditeur. Les bibliothèques et services tiers restent soumis à leurs propres licences (voir « Licences et crédits »).</p>
 <p><b>Signaler un contenu ou un problème :</b> écris à ${CT()}.</p>
 <p>Dernière mise à jour : ${MAJ}.</p>`],
@@ -27,7 +27,7 @@ export const PAGES = {
 
 <h3>2. Ce qui part vers des services tiers pour te répondre</h3>
 <p>Pour répondre, Nexus envoie ta demande (et, si tu en joins, une version <b>condensée</b> de ta pièce jointe ou de ton image) à un ou plusieurs services d'IA, choisis automatiquement selon la demande. Base légale : exécution du service que tu demandes. Selon le cas :</p>
-<ul><li><b>Cloudflare</b> (Workers AI et relais de l'éditeur), qui peut transmettre la demande à <b>Groq</b> ou <b>OpenRouter</b> (et aux modèles qu'ils hébergent). Le relais ne conserve pas le contenu de tes demandes ; il compte seulement, de façon globale et anonyme, le nombre de demandes réussies ou échouées de chaque modèle et leur temps de réponse. Cloudflare indique ne pas utiliser ces contenus pour entraîner des modèles d'IA. Certains modèles <b>gratuits</b> accessibles via OpenRouter sont servis par des hébergeurs dont la politique permet d'utiliser les demandes pour améliorer leurs modèles : c'est une raison de plus de ne jamais envoyer de données personnelles ou sensibles ;</li>
+<ul><li><b>Cloudflare</b> (Workers AI et relais de l'éditeur), qui peut transmettre la demande à <b>Groq</b> ou <b>OpenRouter</b> (et aux modèles qu'ils hébergent). Le relais ne conserve pas le contenu de tes demandes ; il compte seulement, de façon globale et anonyme, le nombre de demandes réussies ou échouées de chaque modèle et leur temps de réponse. <b>L'éditeur a réglé ses comptes pour que ces fournisseurs n'utilisent pas tes demandes pour entraîner des modèles d'IA</b> : Cloudflare indique ne jamais utiliser ces contenus pour entraîner des modèles ; chez Groq, la conservation des demandes est désactivée (« Zero Data Retention ») ; chez OpenRouter, les hébergeurs qui entraînent leurs modèles sur les demandes ou les publient sont exclus. Ces garanties reposent sur les engagements de ces fournisseurs : ne leur transmets jamais de données personnelles ou sensibles ;</li>
 <li><b>Puter</b>, avec <b>ton propre compte</b> Puter (tes échanges relèvent alors de la politique de Puter). Le script de Puter est chargé au démarrage de l'application, ce qui lui permet de voir ton adresse IP même sans connexion ;</li>
 <li><b>tes IA personnelles</b>, si tu en ajoutes : le fournisseur choisi par toi reçoit ta demande avec ta clé ;</li>
 <li><b>Wikipédia (Wikimedia)</b>, <b>DuckDuckGo</b> et un moteur de recherche web (via le relais) : les mots de ta question peuvent leur être envoyés pour une recherche ;</li>
