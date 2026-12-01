@@ -1,4 +1,4 @@
-# NEXUS AI v2.4
+# NEXUS AI v2.6
 
 > **© 2026 — Tous droits réservés.** NEXUS AI est un logiciel propriétaire : toute copie, modification, réutilisation ou redistribution, même partielle, est interdite sans l'accord écrit de l'auteur. Voir le fichier [`LICENSE`](LICENSE).
 
@@ -6,14 +6,14 @@ Assistant IA en français. App web 100 % statique (HTML / JS, ES Modules), hébe
 (`https://leboulisteval-commits.github.io/NEXUS-IA/`) + un Worker Cloudflare (relais).
 
 ## Fichiers à mettre à la racine du dépôt GitHub
-`index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `medias.js`, `assistants.js`, `icones.js`, `actions.js`, `miniapps.js`, `transfert.js`, `fautes.js`, `execution.js`, `document.js`, `vocal.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
+`index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `medias.js`, `assistants.js`, `icones.js`, `actions.js`, `miniapps.js`, `transfert.js`, `fautes.js`, `execution.js`, `document.js`, `prompts.js`, `vocal.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
 `manifest.json`, `sw.js`, `LICENSE`, `logo.webp`, `avatar.webp`, `logo.png`, `avatar.png`, `icon-180.png`, `icon-192.png`, `icon-512.png`.
 (`worker.js` va dans Cloudflare, pas dans GitHub. `README.md`, `.gitignore` et le dossier `tests/` sont facultatifs : ils ne sont pas utilisés par l'application.)
 À supprimer s'ils existent encore : `comptes.js`, `vision.js`, `nexus-brain.js`.
 
 ## Mise en ligne
 1. Mets les fichiers dans ton dépôt, puis Settings → Pages → branche `main`, dossier `/ (root)`.
-2. Cloudflare → ton Worker → Edit code → colle `worker.js` → Deploy. **Worker version 8 (v2.0 : à redéployer pour l'économie des quotas et l'effacement dans /admin ; l'appli fonctionne aussi avec un Worker 7)** (transcription audio, retouche photo par IA, en plus du streaming, du catalogue vérifié et des statistiques) (réponses diffusées mot à mot, catalogue des modèles vérifié auprès des fournisseurs, statistiques des IA, modèles non conformes retirés). Avec un ancien Worker, l'application fonctionne toujours, avec moins de fonctions.
+2. Cloudflare → ton Worker → Edit code → colle `worker.js` → Deploy. **Worker version 13 (v2.6 : à redéployer — flux transmis tel quel, chiffres conservés, recherche web récente ; l'appli fonctionne aussi avec un Worker plus ancien, mais les longues réponses peuvent y être coupées)** (transcription audio, retouche photo par IA, en plus du streaming, du catalogue vérifié et des statistiques) (réponses diffusées mot à mot, catalogue des modèles vérifié auprès des fournisseurs, statistiques des IA, modèles non conformes retirés). Avec un ancien Worker, l'application fonctionne toujours, avec moins de fonctions.
 3. Worker → Settings → **Variables and Secrets** (type *Secret*) — déjà en place chez toi, mêmes noms :
    - `ACCOUNT_ID`, `API_TOKEN` : Workers AI.
    - `GROQ_API_KEY`, `OPENROUTER_API_KEY` : sans elles, le fournisseur est simplement ignoré.
@@ -88,6 +88,18 @@ Ces catalogues bougent vite : relis-les de temps en temps (console.groq.com/docs
 - **Photo** : éditeur sur l'appareil (rotation, miroir, recadrage carré / 4:3 / 16:9 / 9:16, lumière, contraste, couleurs, N&B, taille, enregistrement) ; transformation par IA (« transforme-la en aquarelle ») avec Stable Diffusion v1.5 img2img (Cloudflare, licence CreativeML OpenRAIL-M, règles d'usage reprises dans les CGU), affichée seulement si le catalogue vérifié confirme que le modèle est disponible.
 - **Non ajouté** : génération de vidéo et de musique (aucune offre gratuite utilisable légalement pour une app publique) ; voix « naturelle » de Cloudflare (MeloTTS, retiré le 20 nov. 2026) : la lecture à voix haute reste celle de l'appareil.
 - **Réflexion approfondie** (🧠, ou « réfléchis bien ») : deux IA de fournisseurs différents rédigent un brouillon en parallèle, une IA forte en fait la synthèse (3 appels, seulement sur demande).
+
+## v2.6 : un vrai routeur, qualité d'abord (Worker v13 — à redéployer)
+- **Routeur pur** : en mode normal, chaque réponse est rédigée par la meilleure IA disponible. Ce que Nexus calcule ou obtient lui-même (météo Open-Meteo, taux BCE, calculs exacts, dates, heure) est donné à l'IA comme données vérifiées (`indice`), jamais réponse à sa place. Si aucune IA ne répond, le résultat local est donné quand même. Le mot de passe reste créé sur l'appareil (il ne transite jamais par un serveur).
+- **Mode hors ligne** (✦ → Mode hors ligne, automatique sans connexion) : toutes les réponses locales d'avant (calculs, conversions, dates, minuteurs, dés, petites phrases…), sans IA.
+- **Qualité d'abord** : réponses jusqu'à 8 192 / 12 288 jetons, plus de raisonnement, contexte de conversation complet ; les 👍/👎 et les votes de comparaison font monter ou descendre une IA pour chaque type de demande (`noterAvis`, `bonusAvis`).
+- **Fiabilité** : le relais transmet le flux tel quel (`brut`) — avant, il recalculait tout le texte à chaque mot et dépassait la limite de calcul de Cloudflare sur les longues réponses (mini-applis vides) ; les chiffres envoyés comme nombres par Cloudflare AI ne disparaissent plus ; une demande trop longue pour Groq (8 000 jetons/min) va à une autre IA sans mettre Groq de côté 6 h ; délai exact des quotas lu dans le message (Gemini « 20 par jour » : seul ce modèle attend) ; clés perso : longueur de réponse transmise.
+- **Mini-applis** : réparations et modifications par **retouches ciblées** (seules les lignes à changer), version complète seulement si besoin ; vraies erreurs et numéros de ligne même quand Safari les masque (« Script error. »).
+- **Interface** : 4 boutons d'accueil (Écrire, Coder, Apprendre, Imaginer) ; « Compris : … » sous un message corrigé, avec « Ce n'est pas ça » (mots plus jamais corrigés) ; questions de clarification avec réponses à toucher (`[CHOIX: …|…]`) ; mode **Simple / Expert** (trace du routage sous chaque réponse) ; fiche « Comment Nexus a choisi ».
+- **Comparer des IA** (3 IA de fournisseurs différents, côte à côte) et **duel à l'aveugle** (2 IA anonymes, noms révélés après le vote) : le vote apprend au routeur.
+- **Bibliothèque de prompts** (`prompts.js`, 41 prompts revus + les prompts de l'utilisateur) et **export d'une conversation** (Markdown, PDF, Word, texte, JSON).
+- **Recherche web fiable** : pour une question d'actualité, recherche avant de répondre (année en cours, pages récentes d'abord avec le Worker v13, date de publication), sources numérotées que l'IA cite [1], [2], liens cliquables dans la réponse.
+- Tests : `tests/interface.cjs` (33), routeur (45), relais (67), mini-applis (142 + 50 navigateur).
 
 ## v2.5 : plus rapide, plusieurs tâches, choix de l'IA, meilleures mini-applis (Worker v12)
 - Vitesse : course entre IA (si la première n'a pas commencé après quelques secondes, une 2e démarre en parallèle ; la première qui parle gagne), vitesse apprise de chaque IA, modèles rapides pour les petites tâches.

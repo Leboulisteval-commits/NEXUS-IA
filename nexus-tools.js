@@ -564,38 +564,55 @@ async function wikiSearch(q, timeout) {
   } finally { clearTimeout(t); }
 }
 /** Recherche web réelle via le Worker (Tavily/Brave si configurés + réponse instantanée DuckDuckGo), puis Wikipédia en direct. */
-async function workerWeb(workerUrl, q, timeout) {
+async function workerWeb(workerUrl, q, timeout, frais = false, actu = false) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeout + 2500);
   try {
-    const r = await fetch(workerUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'web', q }), signal: ctl.signal });
+    const r = await fetch(workerUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'web', q, ...(frais ? { frais: true } : {}), ...(actu ? { actu: true } : {}) }), signal: ctl.signal });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.json();
   } finally { clearTimeout(t); }
 }
-export async function searchWeb(question, { timeout = 6000, workerUrl = '', workerWebOk = false } = {}) {
-  const q = searchQuery(question);
+/** La réponse dépend-elle du moment présent (personne en poste, dernier résultat, prix, actualité) ? */
+export function estFrais(text) {
+  const n = norm(text);
+  if (n.length < 6 || n.length > 260) return false;
+  return /\b(actuel|actuelle|actuels|actuelles|actuellement|en ce moment|a l heure actuelle|aujourd hui|cette (?:annee|semaine|saison)|ce mois ci|toujours en poste|en exercice|actualite|actualites|news|recemment)\b/.test(n)
+    || /\b(?:dernier|derniere|derniers|dernieres|prochain|prochaine)s? (?:ballon|vainqueur|gagnant|gagnante|champion|championne|resultat|resultats|match|matchs|election|elections|film|album|iphone|version|modele|episode|saison|nouvelle|nouvelles|sondage|record|seisme|tremblement|coupe|tournoi|grand prix|jeux|sortie|mise a jour|loi|reforme|budget|gouvernement|remaniement)\b/.test(n)
+    || /\bqui (?:est|sont) (?:le|la|l|les) (?:president|presidente|premier|premiere|ministre|ministres|pdg|patron|patronne|directeur|directrice|maire|champion|championne|entraineur|selectionneur|roi|reine|pape|chancelier|chanceliere)\b|\bqui (?:dirige|gouverne|preside)\b/.test(n)
+    || /\b(?:prix|cours|valeur|cotation) (?:du|de la|de l|des|d un|d une) (?:bitcoin|ethereum|crypto|action|actions|bourse|cac|or|argent|petrole|baril|essence|gazole|diesel|electricite|gaz|euro|dollar|livre|yen|immobilier|loyer)\b/.test(n)
+    || /\b(?:score|classement|resultat|resultats) (?:du|de la|de l|des) /.test(n);
+}
+export async function searchWeb(question, { timeout = 6000, workerUrl = '', workerWebOk = false, frais = null } = {}) {
+  let q = searchQuery(question);
+  // Actualité : on cherche avec l'année en cours, et le relais privilégie les pages récentes.
+  const fr = frais == null ? estFrais(question) : !!frais, an = String(new Date().getFullYear());
+  // « actualité du jour », « les infos », « quoi de neuf » : le relais cherche dans les articles de presse récents
+  const actu = /\b(actualite|actualites|actus?|infos? du jour|informations du jour|news|nouvelles du jour|dernieres nouvelles|quoi de neuf|ce qui se passe)\b/.test(norm(question));
+  if (fr && !actu && !q.includes(an)) q = (q + ' ' + an).trim();
   const erreurs = {};
   const [wiki, w] = await Promise.all([
-    wikiSearch(q, timeout).catch((e) => { erreurs.wikipedia = String(e && e.message || e); return null; }),
-    (workerUrl && workerWebOk ? workerWeb(workerUrl, q, timeout) : Promise.resolve(null)).catch((e) => { erreurs.web = String(e && e.message || e); return null; })
+    wikiSearch(searchQuery(question), timeout).catch((e) => { erreurs.wikipedia = String(e && e.message || e); return null; }),
+    (workerUrl && workerWebOk ? workerWeb(workerUrl, q, timeout, fr, actu) : Promise.resolve(null)).catch((e) => { erreurs.web = String(e && e.message || e); return null; })
   ]);
   const ddg = w && w.instantane ? { text: w.instantane.texte, source: w.instantane.source || '', url: w.instantane.url || '' } : null;
   const web = w && Array.isArray(w.resultats) ? w.resultats.filter((x) => x && x.url && x.extrait) : [];
-  const parts = [];
-  if (wiki) parts.push('[Wikipédia — ' + wiki.title + '] ' + wiki.text);
-  if (ddg) parts.push('[DuckDuckGo' + (ddg.source ? ' — ' + ddg.source : '') + '] ' + ddg.text);
-  web.forEach((x, i) => parts.push('[Web ' + (i + 1) + ' — ' + x.titre + ' (' + x.url + ')] ' + x.extrait));
-  const sources = [];
-  if (wiki) sources.push({ t: 'Wikipédia — ' + wiki.title, u: wiki.url });
-  web.forEach((x) => sources.push({ t: x.titre || x.url, u: x.url }));
-  if (ddg && ddg.url) sources.push({ t: ddg.source || 'DuckDuckGo', u: ddg.url });
+  // Une seule liste numérotée [1], [2]… : la même pour l'IA (qui cite les numéros) et pour l'affichage des sources.
+  const items = [];
+  web.forEach((x) => items.push({ t: x.titre || x.url, u: x.url, site: hote(x.url), date: x.date || '', texte: x.extrait }));
+  if (wiki) items.push({ t: 'Wikipédia — ' + wiki.title, u: wiki.url, site: 'fr.wikipedia.org', date: '', texte: wiki.text });
+  if (ddg) items.push({ t: ddg.source || 'DuckDuckGo', u: ddg.url || '', site: ddg.url ? hote(ddg.url) : 'duckduckgo.com', date: '', texte: ddg.text });
+  const jour = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  const sources = items.filter((x) => x.u).map((x) => ({ t: x.t, u: x.u }));
+  const lignes = items.map((x, i) => '[' + (i + 1) + '] ' + x.t + ' (' + x.site + (x.date ? ', publié le ' + dateFr(x.date) : '') + ') : ' + x.texte);
   return {
-    wiki, ddg, web, sources, erreurs, found: parts.length,
+    wiki, ddg, web, sources, erreurs, found: items.length, frais: fr,
     summary: '📖 Wikipédia ' + (wiki ? '✓' : '✗') + ' · 🌐 Web ' + (web.length ? '✓ (' + web.length + ')' : '✗') + ' · 🦆 DuckDuckGo ' + (ddg ? '✓' : '✗'),
-    context: parts.length ? "Sources trouvées sur Internet pour t'aider (elles peuvent être incomplètes ou hors sujet) :\n" + parts.join('\n') + "\n\nConsigne : compare ces sources. Si elles se contredisent, ou si elles ne répondent pas à la question, dis-le clairement ; sinon appuie ta réponse dessus et cite la source (nom du site). N'invente rien qui ne soit pas dans les sources ou dans ce que tu sais avec certitude." : ''
+    context: items.length ? "Résultats de la recherche Internet faite par Nexus aujourd'hui (" + jour + "), numérotés :\n" + lignes.join('\n') + "\n\nConsigne : appuie ta réponse sur ces sources et cite-les par leur numéro entre crochets, comme [1] ou [2][3], juste après l'information. " + (fr ? "La question porte sur la situation ACTUELLE : des sources anciennes peuvent décrire une situation dépassée ; donne la priorité à l'information la plus récente (datée, ou présentée comme actuelle par une source récente), et précise sa date si tu la connais. " : "") + "Si les sources se contredisent, dis-le et explique laquelle est la plus fiable ; si elles ne répondent pas à la question, dis-le clairement. N'invente rien qui ne soit pas dans les sources." : ''
   };
 }
 
+const hote = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const dateFr = (d) => { const x = new Date(d); return isNaN(x) ? String(d).slice(0, 20) : x.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }); };
 /** Lit une page web (adresse collée par l'utilisateur) via le Worker. -> { url, titre, texte } ou { erreur } */
 export async function readPage(workerUrl, adresse, timeout = 12000) {
   const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeout);

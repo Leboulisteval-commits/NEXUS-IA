@@ -86,14 +86,14 @@ const ACCENT_MAP = {
 
 const CREATIVE_T = [
   "histoire", "conte", "fable", "poeme", "fiction",
-  "recit", "blague", "chanson", "scenario", "personnage",
+  "recit", "blague", "chanson", "scenario", "personnage", "haiku", "slogan",
 ];
 
 const CODE_T = [
   "code", "coder", "script", "scripter", "bug", "debug", "fonction", "variable",
   "python", "javascript", "html", "css", "sql", "react", "json", "regex",
   "github", "bash", "serveur", "appli", "site", "depot", "branches", "git",
-  "requete", "fetch", "trie", "shell", "corrige", "route", "endpoint",
+  "requete", "fetch", "trie", "shell", "route", "endpoint", // v2.6 : « corrige » retiré (un texte se corrige aussi) ; « corrige … script/code » reste reconnu plus bas
 ];
 
 
@@ -512,7 +512,10 @@ function leadingIntent(norm) {
   if (/resume|resumer|synthese|tldr/.test(w)) return "long_context";
   if (/calcule|calculer|convertis|resous|combien/.test(w)) return "math";
   if (/raconte|invente|imagine|chanson|poeme|histoire/.test(w)) return "creative";
-  if (/ecris|corrige|aide|programme/.test(w)) return "code";
+  // v2.6 : « écris », « corrige », « aide » valent pour un mail, un poème ou un texte autant que pour du code :
+  // ils ne décident plus seuls (les vrais signaux de code — python, fonction, script… — le font). « programme » reste du code.
+  if (/programme/.test(w)) return "code";
+  if (/ecris|corrige|aide/.test(w)) return null;
   if (/explique/.test(w)) return "general";
   return null;
 }
@@ -610,7 +613,9 @@ export function routeRequest(rawText = "", sessionState = null) {
   const hasCre = fuzzyMatch(fuzzyProbeText, CREATIVE_T);
   const hasCode =
     inputKind !== "url_or_data" &&
-    (fuzzyMatch(fuzzyProbeText, CODE_T) || /\bcorrige\b.*\b(?:route|endpoint|script|code|fonction)\b/.test(normCurr));
+    // v2.6 : fautes tolérées seulement pour les mots longs (« pyton », « fonctoin ») ; un mot court doit être exact,
+    // sinon « vite » devenait « site », « mode » → « code », « patron » → « python » (un mail à son patron classé en code).
+    (fuzzyMatch(fuzzyProbeText, CODE_T.filter((t) => t.length >= 7)) || new RegExp("\\b(?:" + CODE_T.filter((t) => t.length < 7).join("|") + ")s?\\b").test(fuzzyProbeText) || /\bcorrige\b.*\b(?:route|endpoint|script|code|fonction)\b/.test(normCurr));
   const hasTrans =
     !negativeConstraints.includes("no_translation") &&
     fuzzyMatch(fuzzyProbeText, ["traduis", "traduit", "traduire", "traduction", "comment on dit"]);
@@ -677,6 +682,10 @@ export function routeRequest(rawText = "", sessionState = null) {
   if (hasGen && !isIdiomGeneral && !hasCode && !hasExplicitMath && !leadsWithLc) {
     scores.general += 4.8;
   }
+  // v2.6 : rédiger ou corriger un TEXTE (mail, lettre, message, orthographe…) n'est pas du code, même si la phrase
+  // ressemble un peu aux exemples « corrige … sur mon site » : la conversation générale (IA les plus fortes) s'en charge.
+  const hasRedac = /\b(?:redige|rediger|redigez|ecris|ecrire|mail|mails|e mail|courriel|lettre|message|sms|texte|article|discours|post|cv|biographie|orthographe|fautes?|grammaire|reformule|paraphrase|invitation|remerciement|excuses?)\b/.test(normCurr);
+  if (hasRedac && !hasCode && !hasCre && !hasTrans) scores.general += 4.6;
 
   for (const intent of INTENTS) {
     let bestSim = 0;
@@ -1553,6 +1562,13 @@ export function recoller(a, b){
   if(/[\p{L}\p{N}]$/u.test(a) && /^[\p{Ll}\p{N}]/u.test(b)) return a+b; // mot coupé en plein milieu
   return a+(/^[.,;:!?)\]»]/.test(b) ? "" : " ")+b;
 }
+/** Nombre approximatif de jetons du texte d'une liste de messages (les images ne comptent pas). */
+export function estimerJetons(messages){
+  let n=0; for(const m of messages||[]){ const c=m&&m.content; if(typeof c==="string") n+=c.length; else if(Array.isArray(c)) for(const p of c) if(p&&p.type==="text") n+=String(p.text||"").length; }
+  return Math.ceil(n/3.3);
+}
+// Fournisseurs dont l'offre gratuite limite la taille d'une demande (jetons par minute) : Groq, 8 000 jetons, marge comprise.
+export const limiteEntree = (urlOuFournisseur) => /groq/i.test(String(urlOuFournisseur||"")) ? 7000 : null;
 export async function appelerFonctionnalite({fonctionnalite, messages, transport, timeoutMs=15000, maxEssais=2, onToken=null, signal=null}){
   if(typeof transport!=="function"){
     const e=new Error("Transport non configuré : branchement vers les IA externes manquant");
@@ -2376,7 +2392,7 @@ const CATALOGUE_CF = [
   ["@cf/openai/gpt-oss-120b", 8, { general: 5, explication_simple: 5, code: 5, long_context: 4, creative: 4 }],
   ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", 8, _N(4)],
   ["@cf/qwen/qwen3.8-27b", 9, { general: 5, explication_simple: 5, code: 4, translation: 4, long_context: 4, creative: 4 }],
-  ["@cf/qwen/qwen2.5-coder-32b-instruct", 10, { code: 5 }],
+  ["@cf/qwen/qwen2.5-coder-32b-instruct", 10, { code: 4 }], // ancien (2024) : suit mal les consignes longues, jamais devant les meilleurs
 ];
 // Puter : crédits du compte de l'utilisateur (« User-Pays »). Identifiants vérifiés sur developer.puter.com (nov. 2026).
 const CATALOGUE_PUTER = [
@@ -2575,6 +2591,7 @@ export function equipeDepuisExamen(resultats) {
   ajouter(tri.find((r) => CODE.test(r.id)), "code");
   ajouter(tri.find((r) => RAISON.test(r.id)), "raisonnement");
   if (rapide && (pris.length === 0 || rapide.ms < Math.min(...pris.map((x) => x.lat)) * 0.7)) ajouter(rapide, "rapide");
+  else if (rapide && !CODE.test(rapide.id) && !RAISON.test(rapide.id) && pris.filter((x) => x.role === "général").length < 3) ajouter(rapide, "général"); // pas vraiment plus rapide : elle reste une bonne IA générale
   if (!pris.some((x) => x.role === "général") && tri[0]) ajouter(tri[0], "général");
   return pris;
 }
@@ -2633,14 +2650,16 @@ const NOMS_OUTILS = new Set(["minuteur", "mail", "sms", "agenda", "appli", "imag
 /** Lit les demandes d'outils et les souvenirs dans une réponse d'IA. -> { outils:[{nom,args}], souvenirs:[texte], texte } */
 export function lireOutils(texte) {
   let t = String(texte || "");
-  const outils = [], souvenirs = [];
+  const outils = [], souvenirs = [], choix = [];
+  t = t.replace(/\[CHOIX\s*:\s*([^\]\n]{2,400})\]/gi, (_, l) => { for (const x of l.split("|")) { const c = x.trim().replace(/^["«»“”\s]+|["«»“”\s]+$/g, ""); if (c && c.length <= 80 && choix.length < 4) choix.push(c); } return ""; });
   t = t.replace(/\[SOUVENIR\s*:\s*([^\]\n]{3,200})\]/gi, (_, s) => { souvenirs.push(s.trim().replace(/[.\s]+$/, "") + "."); return ""; });
+  t = t.replace(/\[SOUVENIR\s*:[^\]\n]{0,2}\]/gi, ""); // balise vide ou presque : jamais affichée
   t = t.replace(/\[OUTIL\s*:\s*([a-zà-ÿ]+)\s*(\{[^\n]*?\})?\s*\]/gi, (m, nom, js) => {
     const n = nom.toLowerCase(); if (!NOMS_OUTILS.has(n)) return m;
     let args = {}; try { args = js ? JSON.parse(js) : {}; } catch { try { args = JSON.parse(String(js).replace(/'/g, '"')); } catch { args = {}; } }
     outils.push({ nom: n, args: args && typeof args === "object" ? args : {} }); return "";
   });
-  return { outils: outils.slice(0, 6), souvenirs: souvenirs.slice(0, 3), texte: t.replace(/\n{3,}/g, "\n\n").trim() };
+  return { outils: outils.slice(0, 6), souvenirs: souvenirs.slice(0, 3), choix: choix.length >= 2 ? choix : [], texte: t.replace(/\n{3,}/g, "\n\n").trim() };
 }
 /** Un souvenir proposé par l'IA n'est gardé que s'il parle de l'utilisateur (« je… », « mon… ») ET s'appuie sur ses propres mots. */
 export function souvenirValable(souvenir, messageUtilisateur, dejaConnus = []) {
@@ -2660,17 +2679,22 @@ export function souvenirValable(souvenir, messageUtilisateur, dejaConnus = []) {
 }
 /** Pendant l'affichage progressif : cache une ligne [SOUVENIR…] ou [OUTIL…] en cours d'écriture. */
 export function masquerBalises(t) {
-  let s = String(t || "").replace(/\[(?:SOUVENIR|OUTIL)\s*:[^\]\n]*\]/gi, "");
+  let s = String(t || "").replace(/\[(?:SOUVENIR|OUTIL|CHOIX)\s*:[^\]\n]*\]/gi, "");
   const k = s.lastIndexOf("[");
-  if (k >= 0) { const q = s.slice(k, k + 9).toUpperCase(); if ("[SOUVENIR".startsWith(q) || "[OUTIL".startsWith(q.slice(0, 6)) || /^\[(SOUVENIR|OUTIL)/i.test(s.slice(k))) s = s.slice(0, k); }
+  if (k >= 0) { const q = s.slice(k, k + 9).toUpperCase(); if ("[SOUVENIR".startsWith(q) || "[OUTIL".startsWith(q.slice(0, 6)) || "[CHOIX".startsWith(q.slice(0, 6)) || /^\[(SOUVENIR|OUTIL|CHOIX)/i.test(s.slice(k))) s = s.slice(0, k); }
   return s.replace(/\s+$/, (m) => (m.includes("\n") ? "" : m));
+}
+// Les 7 prochains jours écrits en clair : les IA se trompent souvent sur « vendredi prochain » ou « dans 3 jours ».
+export function prochainsJours(date = new Date()) {
+  const l = []; for (let i = 1; i <= 7; i++) { const x = new Date(date.getFullYear(), date.getMonth(), date.getDate() + i); l.push(x.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })); }
+  return l.join(", ");
 }
 export function promptSysteme(date = new Date(), { recherche = false, outils = false } = {}) {
   const d = date.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return [
-    "Tu es NEXUS, assistant d'une application française. Date : " + d + ".",
+    "Tu es NEXUS, assistant d'une application française. Aujourd'hui : " + d + ". Jours suivants : " + prochainsJours(date) + ".",
     "- Réponds dans la langue de l'utilisateur (français par défaut), naturel, chaleureux, direct, sans formule creuse ni présentation de toi.",
-    "- Comprends l'intention réelle, même mal écrite, familière ou sous-entendue, en tenant compte de toute la conversation (« et lui ? », « plus court », « oui » répondent à ce qui précède). Si c'est vraiment ambigu, choisis l'interprétation la plus probable et réponds ; pose une seule question courte seulement si c'est indispensable.",
+    "- Comprends l'intention réelle, même mal écrite, familière ou sous-entendue, en tenant compte de toute la conversation (« et lui ? », « plus court », « oui » répondent à ce qui précède). Si c'est vraiment ambigu, choisis l'interprétation la plus probable et réponds ; pose une seule question courte seulement si c'est indispensable, et termine-la alors par une ligne [CHOIX: réponse possible 1 | réponse possible 2] (2 à 4 réponses courtes que l'utilisateur pourrait donner, il n'aura qu'à toucher la bonne).",
     "- Pour un problème (calcul, logique, planning, comparaison), raisonne étape par étape et vérifie ton résultat avant de répondre ; montre les étapes utiles, pas ton brouillon.",
     "- Adapte-toi à la personne : son niveau, son ton, son émotion (empathie si elle va mal). Si elle te corrige, vérifie honnêtement : reconnais l'erreur si elle est réelle.",
     "- L'essentiel d'abord. Bref si la question est simple, structuré et complet si elle est complexe. Pas de répétition de la question ni de conclusion inutile.",
@@ -2696,7 +2720,7 @@ export async function lireFlux(r, onToken) {
     return { texte, finishReason: j?.choices?.[0]?.finish_reason || "stop" };
   }
   const rd = r.body.getReader(), dec = new TextDecoder();
-  let tampon = "", brut = "", fin = "stop", montre = "";
+  let tampon = "", brut = "", fin = "stop", montre = "", pensee = false;
   for (;;) {
     const { done, value } = await rd.read();
     if (done) break;
@@ -2709,11 +2733,14 @@ export async function lireFlux(r, onToken) {
       if (j.erreur || j.error) throw Object.assign(new Error(String(j.erreur || j.error?.message || j.error)), { kind: "unknown", status: 502 });
       if (j.fin) { fin = j.fin; continue; }
       const c = j.choices?.[0];
-      const m = typeof j.t === "string" ? j.t : (c?.delta?.content ?? "");
+      // Formats lus : relais Nexus ({ t }), OpenAI ({ choices[0].delta.content }), Cloudflare AI ({ response }, parfois un nombre)
+      const m = typeof j.t === "string" ? j.t : (j.response != null && typeof j.response !== "object") ? String(j.response) : (c?.delta?.content ?? c?.text ?? "");
       if (c?.finish_reason) fin = c.finish_reason;
-      if (!m) continue;
+      if (typeof m !== "string" || !m) continue;
+      // Coût constant par morceau (une mini-appli = des milliers de morceaux) : on ne relit tout le texte que s'il contient une réflexion <think>.
+      if (!pensee && (brut.slice(-8) + m).includes("think>")) pensee = true;
       brut += m;
-      const v = sansPensee(brut);
+      const v = pensee ? sansPensee(brut) : /^\s/.test(brut) ? brut.replace(/^\s+/, "") : brut;
       if (v !== montre) { montre = v; if (onToken) onToken(v); }
     }
   }
@@ -2743,6 +2770,21 @@ class NexusAnnuaire {
     try { this.surStats && this.surStats(e); } catch {}
   }
   fiabilite(e) { const st = e.st || { n: 0, ok: 0 }; return (st.ok + 2) / (st.n + 3); }
+  // AVIS DE L'UTILISATEUR (👍/👎, duel à l'aveugle) : le routeur apprend quelle IA répond le mieux à chaque type de demande.
+  // avis[id][fonctionnalité] = { p: votes pour, n: votes contre }. Il faut au moins 2 votes pour bouger un niveau.
+  noterAvis(id, fonctionnalite = "general", dp = 0, dn = 0) {
+    if (!id) return;
+    const f = String(fonctionnalite || "general").toLowerCase(), a = ((this.avis ??= {})[id] ??= {}), v = (a[f] ??= { p: 0, n: 0 });
+    v.p = Math.max(0, v.p + dp); v.n = Math.max(0, v.n + dn);
+    try { this.surAvis && this.surAvis(this.avis); } catch {}
+  }
+  bonusAvis(e, f) {
+    const a = this.avis && this.avis[e.id]; if (!a) return 0;
+    const v = a[f] || a.general; if (!v) return 0;
+    const tot = v.p + v.n; if (tot < 2) return 0;
+    const score = (v.p + 1) / (tot + 2);
+    return score >= 0.72 ? 1 : score <= 0.34 ? -1 : 0;
+  }
   coutEffectif(e) {
     const base = (e.meta?.cout ?? e.priorite ?? 5) * (e.meta?.poids ?? 1);
     const lat = Math.min((e.st && e.st.lat) || 4000, 20000);
@@ -2788,6 +2830,12 @@ class NexusAnnuaire {
   signalerEchec(entree, err) {
     const f = this.fournisseurDe(entree), cls = classifierErreur(err), msg = texteErreur(err), now = Date.now();
     if (typeof navigator !== "undefined" && navigator.onLine === false) return { niveau: "aucun", fournisseur: f, kind: cls.kind }; // pas de réseau : la faute d'aucune IA
+    // Demande trop longue pour CE fournisseur (Groq gratuit : 8 000 jetons par minute) : ce n'est ni une panne ni un manque
+    // de crédit (le message de Groq parle pourtant de « billing ») : on ne met rien de côté, l'IA suivante prend la demande.
+    if (/request too large|too large for model|reduce your message size|context.?length|maximum context|too many tokens|prompt is too long|input is too long/i.test(msg)) return { niveau: "aucun", fournisseur: f, kind: "trop_long" };
+    // Délai exact donné par le fournisseur (« Please retry in 8h32m43s », « try again in 7.66s ») : on l'utilise tel quel.
+    const dm = msg.match(/(?:retry|try again)\s+in\s+((?:\d+(?:\.\d+)?\s*(?:h|m(?!s)|s|ms)\s*)+)/i);
+    const attente = dm ? [...dm[1].matchAll(/(\d+(?:\.\d+)?)\s*(ms|h|m|s)/gi)].reduce((t, [, v, u]) => t + Number(v) * ({ h: 3600e3, m: 60e3, s: 1e3, ms: 1 }[u.toLowerCase()] || 0), 0) : 0;
     const journalier = /per.?day|daily|jour|quotidien|month|mois|insufficient|credit|crédit|balance|funds|allowance|usage.?limit/i.test(msg);
     const sansCredit = /pre-?paid|purchase|payment method|billing|top[- ]?up|paid balance|subscribe|plans|add usage credits|out of credits/i.test(msg);
     const fenetre = (this.echecsRecents.get(f) || []).filter((x) => now - x.t < 120000);
@@ -2795,14 +2843,17 @@ class NexusAnnuaire {
     const distincts = (ks) => new Set(fenetre.filter((x) => ks.includes(x.kind)).map((x) => x.id)).size;
     const modele = (ms) => { entree.panneJusqua = now + ms; try { this.surPanne && this.surPanne({ niveau: "modele", fournisseur: f, id: entree.id, kind: cls.kind, jusqua: entree.panneJusqua, raison: msg.slice(0, 120) }); } catch {} return { niveau: "modele", fournisseur: f, kind: cls.kind }; };
     const fourn = (ms) => { this.poserPanneFournisseur(f, { kind: cls.kind, raison: msg, dureeMs: ms, id: entree.id }); return { niveau: "fournisseur", fournisseur: f, kind: cls.kind }; };
+    // Quota propre à UN modèle (Gemini : « model: gemini-3-flash … per day ») : seul ce modèle attend, les autres du fournisseur continuent.
+    if (cls.kind === "quota" && attente > 0 && /\bmodel\s*[:=]|for model|per model/i.test(msg)) return modele(Math.min(attente + 5e3, 24 * 3600e3));
     // Compte sans crédit ou moyen de paiement exigé : inutile de réessayer ce fournisseur avant plusieurs heures
-    if (sansCredit && f !== "puter") return fourn(6 * 3600e3);
+    if (sansCredit && f !== "puter" && !(cls.kind === "quota" && attente > 0)) return fourn(6 * 3600e3);
     // Modèle introuvable, retiré, non autorisé par le relais ou sans hébergeur compatible (OpenRouter : « No endpoints found
     // matching your data policy ») : inutile de le réessayer avant demain. Les autres modèles du fournisseur restent utilisés.
     if (cls.status === 404 || cls.status === 410 || /no endpoints|data policy|not found|does not exist|model_not_found|non autoris|retir/i.test(msg)) return modele(24 * 3600e3);
     if (cls.kind === "auth") return fourn(f === "puter" ? 6 * 3600e3 : 30 * 60e3);
     if (cls.kind === "network") return fourn(90e3);
     if (cls.kind === "quota") {
+      if (attente > 0) return attente > 10 * 60e3 ? fourn(Math.min(attente + 5e3, 24 * 3600e3)) : modele(Math.max(attente + 2e3, 15e3));
       if (journalier) return fourn(f === "puter" ? 3 * 3600e3 : 30 * 60e3);
       if (distincts(["quota"]) >= 2) return fourn(90e3);
       return modele(60e3);
@@ -2849,7 +2900,7 @@ class NexusAnnuaire {
     if (f === "vision" || !cands.some((e) => e.meta)) return cands.sort((a, b) => (this.estLente(a) ? 1 : 0) - (this.estLente(b) ? 1 : 0) || (a.priorite - b.priorite) || a.id.localeCompare(b.id));
     const rg = this.reglage || {};
     const niv = (f === "code" && (rg.niveau || 3) >= 4) ? 5 : (rg.niveau || 3);
-    const lvl = (e) => e.meta?.niveau?.[f] ?? 3, cout = (e) => this.coutEffectif(e), lat = (e) => this.latAttendue(e);
+    const lvl = (e) => Math.max(1, Math.min(6, (e.meta?.niveau?.[f] ?? 3) + this.bonusAvis(e, f))), cout = (e) => this.coutEffectif(e), lat = (e) => this.latAttendue(e);
     const vitesse = (e) => { const l = lat(e); return l <= 3000 ? 0 : l <= 8000 ? 1 : 2; };
     const lente = (e) => (this.estLente(e) ? 1 : 0);
     const ok = (e) => (lvl(e) >= niv ? 0 : 1);
@@ -2872,15 +2923,21 @@ class NexusAnnuaire {
     const enFlux = typeof onToken === "function";
     return await new Promise((resolve, reject) => {
       let idx = 0, fini = false, leader = null, lastErr = null;
+      // TRACE (affichée en mode Expert et dans « Comment cette réponse a été faite ») : chaque IA essayée et ce qui s'est passé.
+      const t00 = Date.now(), essais = [], saute = [];
+      const noter = (e, issue, extra = {}) => { const x = essais.find((k) => k.id === e.id && !k.issue); if (x) Object.assign(x, { issue, ms: Date.now() - t00 - x.t, ...extra }); };
+      const tracer = (choisi) => { const tr = { f, niveau: this.reglage?.niveau || null, raison: this.reglage?.raison || "", essais: essais.map(({ id, issue, kind, ms, t }) => ({ id, issue: issue || "arrêtée", kind, ms, t })), saute, choisi, total: Date.now() - t00 }; this.derniereTrace = tr; return tr; };
       const enCours = new Set();
       const delai = (e) => relanceMs || Math.max(3000, Math.min(this.latAttendue(e) * 2, 7000));   // délai limité : 7 s au plus avant qu'une 2e IA démarre
-      const prochain = () => { while (idx < liste.length) { const e = liste[idx++]; if (e.actif && !this.fournisseurEnPause(this.fournisseurDe(e)) && !this.modeleEnPause(e)) return e; } return null; };
-      const echec = () => { fini = true; const err = new Error(lastErr?.message || `Toutes les IA ont échoué pour « ${f} ».`); err.status = lastErr?.status || 0; err.kind = lastErr?.kind || "annuaire_tous_echecs"; reject(err); };
+      // Taille de la demande (environ 3,3 caractères par jeton) : une IA qui ne peut pas la recevoir n'est pas appelée.
+      const jetons = estimerJetons(messages);
+      const prochain = () => { while (idx < liste.length) { const e = liste[idx++]; if (e.meta?.maxEntree && jetons > e.meta.maxEntree) { saute.push({ id: e.id, pourquoi: "demande trop longue pour elle" }); continue; } if (e.actif && !this.fournisseurEnPause(this.fournisseurDe(e)) && !this.modeleEnPause(e)) return e; } return null; };
+      const echec = () => { fini = true; const err = new Error(lastErr?.message || `Toutes les IA ont échoué pour « ${f} ».`); err.status = lastErr?.status || 0; err.kind = lastErr?.kind || "annuaire_tous_echecs"; err.trace = tracer(null); reject(err); };
       const lancer = () => {
         if (fini) return;
         const entree = prochain();
         if (!entree) { if (!enCours.size) echec(); return; }
-        entree.appels++;
+        entree.appels++; essais.push({ id: entree.id, t: Date.now() - t00 });
         const run = { entree, ctrl: new AbortController() }, t0 = Date.now();
         let premier = 0;
         enCours.add(run);
@@ -2897,13 +2954,14 @@ class NexusAnnuaire {
             fini = true; for (const o of enCours) o.ctrl.abort();
             entree.panneJusqua = 0; this.echecsRecents.delete(this.fournisseurDe(entree));
             this.noterResultat(entree, true, premier || (Date.now() - t0));
-            resolve({ ok: true, texte: res.texte, fonctionnalite: f, via: `annuaire:${entree.id}`, transportId: entree.id });
+            noter(entree, "réponse", { premier }); for (const o of essais) if (!o.issue) o.issue = "arrêtée";
+            resolve({ ok: true, texte: res.texte, fonctionnalite: f, via: `annuaire:${entree.id}`, transportId: entree.id, trace: tracer(entree.id) });
           })
           .catch((e) => {
             clearTimeout(relance); enCours.delete(run);
-            if (e && e.kind === "annule") { if (!fini && !enCours.size) lancer(); return; }   // arrêtée car une autre a pris la main
+            if (e && e.kind === "annule") { noter(entree, "arrêtée"); if (!fini && !enCours.size) lancer(); return; }   // arrêtée car une autre a pris la main
             if (fini) return;
-            lastErr = e; entree.pannes++;
+            lastErr = e; entree.pannes++; noter(entree, "échec", { kind: e && e.kind || "inconnu" });
             if (!(typeof navigator !== "undefined" && navigator.onLine === false)) this.noterResultat(entree, false, 0);
             this.signalerEchec(entree, e);
             if (leader === run) leader = null;           // elle avait commencé puis a échoué : la suivante recommence l'affichage
@@ -3355,10 +3413,10 @@ export class NexusMains{
   // Le même contexte sert pour toutes les IA : on peut changer d'IA sans recommencer.
   construireMessages(charge){
     // Contexte proportionné à la difficulté : une question simple n'emporte pas 12 000 caractères d'historique (moins de jetons).
-    const rgl = this.corps?.annuaire?.reglage || {}, niv = rgl.budget || rgl.niveau || 3, suiteConv = (this.corps?.echanges || []).length > 0, budget = niv<=2 ? (suiteConv ? 8000 : 4000) : niv===3 ? 8000 : 12000;
+    const rgl = this.corps?.annuaire?.reglage || {}, niv = rgl.budget || rgl.niveau || 3, suiteConv = (this.corps?.echanges || []).length > 0, budget = niv<=2 && !suiteConv ? 6000 : 16000;
     const ctx = (this.corps && typeof this.corps.contexteConversation === "function") ? this.corps.contexteConversation(budget) : { fiche:[], resume:"", recents:[] };
     const fiche = [...new Set([...(ctx.fiche||[]), ...(charge?.memoire||[])])].slice(0,6);
-    const recherche = !!(this.corps && typeof this.corps.rechercheWeb === "function" && !this.corps.rechercheBloquee && !this.corps.webCourant && !charge?.fichierExtrait);
+    const recherche = !!(this.corps && typeof this.corps.rechercheWeb === "function" && !this.corps.rechercheBloquee && !this.corps.webCourant && !this.corps.indiceApp && !charge?.fichierExtrait);
     const sys = [promptSysteme(new Date(), { recherche, outils: !!this.corps?.outilsActifs && !charge?.fichierExtrait })];
     // Instructions personnalisées (« réponds court, je suis prof de maths ») puis rôle de l'assistant choisi pour cette conversation.
     const perso = String(this.corps?.instructionsPerso || "").trim().slice(0, 1500), as = this.corps?.assistant;
@@ -3366,13 +3424,15 @@ export class NexusMains{
     if(as && as.consignes) sys.push("Rôle pour cette conversation — " + String(as.nom || "assistant").slice(0, 60) + " : " + String(as.consignes).slice(0, 1500));
     if(as && as.savoir) sys.push("Documents de référence de cet assistant (passages choisis pour la question ; « […] » marque un passage omis). Appuie-toi d'abord sur eux, cite le document concerné, et dis clairement quand la réponse n'y figure pas :\n" + String(as.savoir).slice(0, 4500));
     const pj = this.corps?.projet; if(pj && pj.nom) sys.push("Cette conversation fait partie du projet « " + String(pj.nom).slice(0, 60) + " »" + (String(pj.notes || "").trim() ? ". Notes et consignes du projet (à prendre en compte) : " + String(pj.notes).slice(0, 4000) : "."));
+    if(this.corps?.indiceApp) sys.push("Données exactes obtenues à l'instant par Nexus (fiables : appuie ta réponse dessus, garde les chiffres et la source tels quels, n'invente rien d'autre) :\n"+String(this.corps.indiceApp).slice(0,1500));
     if(this.corps?.indiceLocal) sys.push("Résultat exact déjà calculé par Nexus sur l'appareil (fiable : utilise-le tel quel, ne le recalcule pas) : "+String(this.corps.indiceLocal).slice(0,600));
     if(fiche.length) sys.push("Faits à retenir sur l'utilisateur : "+fiche.join(" ; "));
     if(ctx.resume) sys.push("Résumé de ce qui a été dit avant : "+ctx.resume);
     const h=charge?.humeur; if(h && h.humeur && !["neutre","content"].includes(h.humeur)) sys.push("Ton à adopter : l'utilisateur semble "+({enerve:"agacé",presse:"pressé",fatigue:"fatigué"}[h.humeur]||h.humeur)+" ; réponds "+h.adaptation+".");
+    const web = this.corps?.webCourant || "";
+    if(web && /\[\d+\]/.test(web)) sys.push("RECHERCHE INTERNET : Nexus vient de chercher sur Internet pour cette question ; les résultats, numérotés [1], [2]…, sont joints à la question. Appuie-toi dessus et cite le numéro entre crochets juste après chaque information qui en vient, par exemple « … en 2025 [2]. » (les numéros deviennent des liens cliquables). C'est Nexus qui a fait ces recherches : ne parle jamais de « tes sources » ni des « sources que tu as trouvées ».");
     const msgs=[{ role:"system", content:sys.join("\n") }];
     for(const e of (ctx.recents||[])) msgs.push({ role:"user", content:e.q }, { role:"assistant", content:e.a });
-    const web = this.corps?.webCourant || "";
     let u="";
     if(charge?.fichierExtrait) u+="Fichier « "+(charge.fichierNom||"")+" » (extrait) :\n"+charge.fichierExtrait+"\n\n";
     if(web) u+=web+"\n\n";
@@ -3462,6 +3522,8 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   configurerNexus({ workerUrl = "", workerVersion = 1, workerCaps = {}, puterChat = null, perso = [], fetchFn = null } = {}) {
     const ff = fetchFn || (typeof fetch === "function" ? (...a) => fetch(...a) : null);
     this._byokWorker = (workerUrl && workerCaps && workerCaps.byok) ? workerUrl : "";
+    // Relais v13+ : le flux est transmis tel quel (« brut »), sans calcul dans le relais (sinon coupé sur les longues réponses).
+    this._fluxBrut = Number(workerVersion) >= 13;
     // Fournisseurs perso qui bloquent le navigateur (CORS) : retenus d'une session à l'autre, pour aller droit au relais.
     if (!this._persoViaWorker) { let l = []; try { l = JSON.parse((typeof localStorage !== "undefined" && localStorage.getItem("nexus_cors")) || "[]"); } catch {} this._persoViaWorker = new Set(Array.isArray(l) ? l : []); }
     const ajoutes = [], refuses = [];
@@ -3477,13 +3539,14 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       const en = this.annuaire.entrees.get(id);
       if (en) { const fam = ["groq", "cloudflare", "openrouter", "puter"].find((x) => (tags || []).includes(x)); const mid = modele || String(id);
         const latPrior = VITESSES[mid] || Object.entries(VITESSES).find(([k]) => mid.endsWith(slug(k.replace("@cf/", ""))))?.[1] || (fam ? VITESSE_DEFAUT[fam] : null);
-        en.meta = { niveau, cout, poids, modele, latPrior }; this.annuaire.restaurerStats(en); }
+        en.meta = { niveau, cout, poids, modele, latPrior, maxEntree: fam === "groq" ? limiteEntree("groq") : null }; this.annuaire.restaurerStats(en); }
       ajoutes.push(id);
     };
     // --- IA personnelles (OpenAI-compatibles) : toujours en premier ---
     for (const p of perso || []) {
       if (!p || !p.url || !p.apiKey || !p.model || p.actif === false) continue;
-      const base = "perso-" + slug(p.nom || p.model), cat = CATALOGUES[p.cat];
+      const base = "perso-" + slug(p.nom || p.model), cat = CATALOGUES[p.cat], avant = new Set(this.annuaire.entrees.keys());
+      try {
       if (p.model === "*" && cat) {
         // Clé personnelle d'un fournisseur que Nexus connaît : tous ses modèles passent par TA clé, les crédits partagés sont épargnés.
         for (const [m, , niveau] of cat) {
@@ -3502,6 +3565,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
         const t = this.creerTransportPerso({ url: p.url, apiKey: p.apiKey, model: p.model, fetchFn: ff, cle: base });
         reg(base, t, nv(5), 0, 0, ["perso", "fourn:" + base]);
       }
+      } finally { const lim = limiteEntree(p.url); if (lim) for (const [id, en] of this.annuaire.entrees) if (!avant.has(id) && en.meta) en.meta.maxEntree = lim; }
     }
     // --- Cloudflare via ton Worker ---
     if (workerUrl && ff) {
@@ -3515,7 +3579,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       const flux = workerVersion >= 5 && workerCaps.stream !== false; // relais v5 : réponses diffusées mot à mot
       const binding = { stream: flux, run: async (model, { messages, signal, onToken }) => {
         const enFlux = flux && typeof onToken === "function";
-        const r = await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, model, ...this.economie(), ...(enFlux ? { stream: true } : {}) }), signal });
+        const r = await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages, model, ...this.economie(), ...(enFlux ? { stream: true, ...(this._fluxBrut ? { brut: true } : {}) } : {}) }), signal });
         if (!r.ok) await erreurWorker(r, "Cloudflare");
         if (enFlux) return lireFlux(r, onToken);
         return r.json();
@@ -3523,7 +3587,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       // Groq / OpenRouter : mêmes modèles pour tous, clés gardées en secret dans le Worker.
       const viaWorker = (provider, model) => { const t = async ({ messages, signal, onToken }) => {
         const enFlux = flux && typeof onToken === "function";
-        const r = await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, model, messages: messages.map((x) => ({ role: x.role, content: x.content })), ...this.economie(), ...(enFlux ? { stream: true } : {}) }), signal });
+        const r = await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider, model, messages: messages.map((x) => ({ role: x.role, content: x.content })), ...this.economie(), ...(enFlux ? { stream: true, ...(this._fluxBrut ? { brut: true } : {}) } : {}) }), signal });
         if (!r.ok) await erreurWorker(r, provider);
         if (enFlux) return lireFlux(r, onToken);
         const j = await r.json();
@@ -3565,7 +3629,8 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   // pour les demandes courantes ; raisonnement plus poussé seulement pour les vrais problèmes (niveau 5).
   economie(){
     const rg=this.annuaire?.reglage||{}, b=rg.budget||rg.niveau||3;
-    return { max_tokens: rg.maxTokens || (rg.niveau>=5 ? 8192 : b<=2 ? 3072 : b===3 ? 6144 : 8192), effort: rg.effort || (rg.niveau>=5 ? "high" : rg.difficulte==="difficile" ? "medium" : "low") };
+    // Qualité d'abord : jamais de réponse coupée faute de place, et un vrai temps de réflexion dès que la demande le mérite.
+    return { max_tokens: rg.maxTokens || (rg.niveau>=5 || b>=4 ? 12288 : 8192), effort: rg.effort || (rg.niveau>=5 || rg.difficulte==="difficile" ? "high" : b<=2 ? "low" : "medium") };
   }
   // IA personnelle : n'importe quelle API compatible OpenAI (Groq, OpenRouter, Mistral, DeepSeek, OpenAI, Together, Cerebras…)
   creerTransportPerso({ url, apiKey, model, fetchFn, cle = "" }) {
@@ -3575,15 +3640,12 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     const estReseau = (e) => { const m = String(e && e.message || e).toLowerCase(); return (e && (e.name === "TypeError" || e.status === 0)) || /failed to fetch|load failed|networkerror|cors|réseau|reseau/.test(m); };
     const enLigne = () => !(typeof navigator !== "undefined" && navigator.onLine === false);
     // Appel direct : la clé reste sur l'appareil (fonctionne avec Groq, OpenRouter, Mistral, Cloudflare…).
-    const direct = async ({ messages, signal, onToken, enFlux }) => {
-      const r = await fetchFn(u, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey }, body: JSON.stringify({ model, messages: messages.map((x) => ({ role: x.role, content: x.content })), ...(enFlux ? { stream: true } : {}) }), signal });
-      return r;
-    };
+    // Longueur de réponse demandée (sans elle, certains fournisseurs coupent vite) ; si le fournisseur la refuse, on réessaie sans.
+    const avecLongueur = async (envoyer) => { const mt = Math.min(16384, Number(corps.economie?.().max_tokens) || 8192); let r = await envoyer({ max_tokens: mt });
+      if (r && r.status === 400) { let txt = ""; try { txt = await r.clone().text(); } catch {} if (/max_?(?:completion_)?tokens|max.?output|maximum.*tokens|tokens.*(?:exceed|limit|max)/i.test(txt)) r = await envoyer({}); } return r; };
+    const direct = async ({ messages, signal, onToken, enFlux }) => avecLongueur((x) => fetchFn(u, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey }, body: JSON.stringify({ model, messages: messages.map((m) => ({ role: m.role, content: m.content })), ...x, ...(enFlux ? { stream: true } : {}) }), signal }));
     // Relais par le Worker (quand le fournisseur bloque le navigateur). La clé n'y est ni stockée ni journalisée.
-    const viaRelais = async ({ messages, signal, onToken, enFlux }) => {
-      const r = await fetchFn(corps._byokWorker, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "perso", url: u, key: apiKey, model, messages: messages.map((x) => ({ role: x.role, content: x.content })), ...(enFlux ? { stream: true } : {}) }), signal });
-      return r;
-    };
+    const viaRelais = async ({ messages, signal, onToken, enFlux }) => avecLongueur((x) => fetchFn(corps._byokWorker, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "perso", url: u, key: apiKey, model, messages: messages.map((m) => ({ role: m.role, content: m.content })), ...x, ...(enFlux ? { stream: true, ...(corps._fluxBrut ? { brut: true } : {}) } : {}) }), signal }));
     const lire = async (r, onToken, enFlux) => {
       if (!r.ok) { let d = {}; try { d = await r.clone().json(); } catch {} const e = new Error("IA perso " + r.status + " : " + raisonErreurFournisseur(d, r.status)); e.status = r.status; e.kind = d.kind || (r.status === 401 || r.status === 403 ? "auth" : r.status === 429 || r.status === 402 ? "quota" : r.status >= 400 && r.status < 600 ? "unknown" : "network"); throw e; }
       if (enFlux) return lireFlux(r, onToken);
@@ -3659,6 +3721,33 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     const r=await this.annuaire.appelerViaAnnuaire({ fonctionnalite:"creative", messages:msgs, onToken, forcer:this.forcerIA||null });
     return voixNexus(String(r.texte||"")).replace(/^```\w*\n([\s\S]*?)\n```$/,"$1");
   }
+  // COMPARAISON / DUEL À L'AVEUGLE : la même question, avec le même contexte, posée en parallèle aux meilleures IA de
+  // fournisseurs DIFFÉRENTS. L'utilisateur choisit la meilleure : son vote apprend au routeur (noterAvis).
+  // -> { fonctionnalite, reps:[{ id, texte, ms, erreur }] } (dans l'ordre des IA choisies ; l'appli mélange pour le duel)
+  async comparerIA(texte, { n = 2, onProgres = null, timeoutMs = 60000 } = {}){
+    const q = String(texte || "").trim(); if(!q) throw new Error("question vide");
+    const comp = comprendre(q, this.historique, null);
+    const f = this.annuaire.listerPour(comp.fonctionnalite).length ? comp.fonctionnalite : "general";
+    const nq = normTxt(q), raisonnement = /\b(enigme|logique|probleme|raisonne|demontre|prouve|calcule|combien)\b/.test(nq);
+    this.annuaire.reglage = { niveau: raisonnement ? 5 : 4, budget: 4, difficulte: "difficile", raison: "comparaison" };
+    // Une IA par fournisseur, les meilleures d'abord ; si l'une échoue (quota, panne), la suivante d'un AUTRE fournisseur la remplace.
+    const file = this.annuaire.listerPour(f), pris = new Set(), nb = Math.max(2, Math.min(4, n));
+    const fourn = (e) => this.annuaire.fournisseurDe(e);
+    const suivante = () => { const e = file.find((x) => !pris.has(fourn(x))); if(e) pris.add(fourn(e)); return e || null; };
+    if(new Set(file.map(fourn)).size < 2) { const e = new Error("Il faut au moins deux IA de fournisseurs différents pour comparer : une seule est disponible en ce moment."); e.kind = "pas_assez"; throw e; }
+    const charge = this.mains.preparerOrdonnance({ question: q, memoires: this.memoires });
+    const messages = this.mains.construireMessages(charge);
+    const place = async () => { let derniere = null, essais = 0;
+      for(let e = suivante(); e && essais < 3; e = suivante(), essais++){ const t0 = Date.now();
+        try { const r = await appelerFonctionnalite({ fonctionnalite: f, messages, transport: e.transport, timeoutMs, maxEssais: 1, onToken: (t) => { if(onProgres) try { onProgres(e.id, t); } catch {} } }); // en flux : même chemin que le chat
+          const lu = lireOutils(String(r.texte || "")); this.annuaire.noterResultat(e, true, Date.now() - t0);
+          return { id: e.id, texte: this.mains.donnerMedicament(lu.texte, null), ms: Date.now() - t0 }; }
+        catch(err){ this.annuaire.noterResultat(e, false, 0); try { this.annuaire.signalerEchec(e, err); } catch {} derniere = { id: e.id, texte: "", ms: Date.now() - t0, erreur: messagePanne(classifierErreur(err).kind) }; } }
+      return derniere; };
+    const reps = (await Promise.all(Array.from({ length: Math.min(nb, new Set(file.map(fourn)).size) }, place))).filter(Boolean);
+    const bonne = reps.find((r) => !r.erreur); if(bonne) this.noterEchange(q, bonne.texte);
+    return { fonctionnalite: f, reps };
+  }
   // ACTIONS (v2.1) : l'IA prépare un mail, un SMS ou un événement d'agenda, sous forme de données structurées (JSON).
   // Nexus n'envoie rien lui-même : l'utilisateur valide ensuite dans SES applis. Aucune information personnelle inventée.
   async genererAction(type, demande, { contexte = "" } = {}){
@@ -3673,12 +3762,14 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     if(!formes[type]) throw new Error("action inconnue");
     const perso=String(this.instructionsPerso||"").trim();
     const msgs=[{ role:"system", content:promptSysteme()+"\nTâche : tu prépares une action pour l'utilisateur. Nous sommes le "+quand+" (date ISO : "+iso+")."
+      +" Jours suivants : "+prochainsJours(auj)+"."
       +" Réponds UNIQUEMENT par un objet JSON valide, sans texte autour, de la forme : "+formes[type]
       +(type==="agenda" ? ". Calcule la date exacte à partir d'aujourd'hui (« mardi » = le prochain mardi, « demain », « dans 2 semaines »…). Sans heure de fin, mets une durée d'une heure." : ". Écris en français sauf demande contraire, dans le ton adapté au destinataire (formel pour une administration, un propriétaire ou un employeur ; chaleureux pour un proche). N'invente aucune information personnelle (nom, adresse, numéro, date) : si elle manque, mets un espace réservé entre crochets, par exemple [ton prénom].")
       +(perso ? "\nConsignes permanentes de l'utilisateur : "+perso.slice(0,800) : "") },
       { role:"user", content:(contexte ? "Contexte de la conversation : "+String(contexte).slice(0,1500)+"\n\n" : "")+"Demande : "+String(demande).slice(0,1500) }];
-    this.annuaire.reglage={ niveau:4, budget:3, difficulte:"simple", premium:false, maxTokens:1500 };
-    const r=await this.annuaire.appelerViaAnnuaire({ fonctionnalite: type==="agenda" ? "general" : "creative", messages:msgs, rapide:!this.forcerIA, forcer:this.forcerIA||null });
+    // Qualité d'abord : un mail ou un rendez-vous mal daté est pire qu'une seconde d'attente (plus de « l'IA la plus rapide »).
+    this.annuaire.reglage={ niveau:4, budget:3, difficulte:"simple", premium:false, maxTokens:2000, raison:"brouillon de "+type };
+    const r=await this.annuaire.appelerViaAnnuaire({ fonctionnalite: "general", messages:msgs, forcer:this.forcerIA||null });
     const m=String(r.texte||"").replace(/```(?:json)?/gi,"").match(/\{[\s\S]*\}/);
     if(!m) throw new Error("réponse illisible");
     let o; try{ o=JSON.parse(m[0]); }catch{ throw new Error("réponse illisible"); }
@@ -3690,10 +3781,13 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   }
   // MINI-APPLI : l'IA écrit une application web complète (un seul fichier HTML) qui sera jouée dans un cadre isolé.
   // base : l'appli actuelle (modification) ; problemes : ce que le test automatique a trouvé (réparation).
-  async genererAppli(demande, { base = "", problemes = null, contexte = "", onToken = null, peaufiner = false } = {}){
+  async genererAppli(demande, { base = "", problemes = null, contexte = "", onToken = null, peaufiner = false, retouches = false } = {}){
     const perso=String(this.instructionsPerso||"").trim();
     const sys="Tu es un développeur front-end et un designer d'interfaces de très haut niveau. Tu crées une MINI-APPLI web interactive qui s'affiche dans une conversation, sur téléphone comme sur ordinateur, dans un cadre isolé sans Internet."
-      +"\nRéponds UNIQUEMENT avec un seul bloc ```html contenant un document HTML complet : <!doctype html>, <html lang=\"fr\">, <head> avec <meta charset=\"utf-8\">, <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">, un <title> court et parlant, un <style>, puis le <body> et un seul <script> juste avant </body>. Rien avant le bloc, rien après."
+      +(retouches && base
+        ? "\nTu reçois une appli existante à corriger ou modifier. Réponds UNIQUEMENT avec des RETOUCHES CIBLÉES, une ou plusieurs, chacune exactement sous cette forme (sans bloc ```) :\n<<<<<<< CHERCHER\n(lignes copiées À L'IDENTIQUE du code actuel, assez pour être uniques)\n=======\n(les lignes qui les remplacent)\n>>>>>>> REMPLACER\nPour ajouter du code, cherche la ligne voisine et remets-la avec l'ajout. Rien d'autre que les retouches. Si la modification change plus de la moitié du code, renvoie plutôt le document complet dans un seul bloc ```html."
+          +"\nLe document complet (si tu le renvoies) suit ces règles : <!doctype html>, <html lang=\"fr\">, <head> avec <meta charset=\"utf-8\">, <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">, un <title>, un <style>, puis le <body> et un seul <script> juste avant </body>."
+        : "\nRéponds UNIQUEMENT avec un seul bloc ```html contenant un document HTML complet : <!doctype html>, <html lang=\"fr\">, <head> avec <meta charset=\"utf-8\">, <meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">, un <title> court et parlant, un <style>, puis le <body> et un seul <script> juste avant </body>. Rien avant le bloc, rien après.")
       +"\n\nRÈGLES TECHNIQUES (obligatoires) :"
       +"\n- Un seul fichier en HTML, CSS et JavaScript moderne sans bibliothèque. AUCUNE ressource externe : pas de CDN, pas de police web, pas d'image distante, pas de fetch ni d'appel réseau (tout est bloqué). Pour les visuels : SVG, émojis, dégradés CSS ou canvas."
       +"\n- N'utilise jamais alert, confirm ni prompt : messages, confirmations et saisies se font dans la page."
@@ -3721,13 +3815,13 @@ export class NexusCorpsV12 extends NexusCorpsV11{
         +(peaufiner
           ? "C'est une première version, demandée ainsi : « "+String(demande).slice(0,1200)+" ».\nJoue le rôle d'un testeur exigeant puis d'un designer : repère ce qui manque pour qu'elle soit excellente (jouabilité ou utilité, contenu, finitions visuelles, animations, retours, sons pour un jeu, sauvegarde, confort sur téléphone, bugs possibles), puis applique les améliorations les plus utiles. Garde tout ce qui fonctionne, ne casse rien, et renvoie le document COMPLET amélioré."
           : problemes && problemes.length
-          ? "En la testant automatiquement, Nexus a trouvé ces problèmes :\n- "+problemes.slice(0,8).join("\n- ")+"\n\nCorrige-les tous, sans rien retirer de ce qui fonctionne, et renvoie le document COMPLET corrigé."+(demande ? "\nRappel de la demande : "+String(demande).slice(0,600) : "")
-          : "Modification demandée : "+String(demande).slice(0,1500)+"\n\nApplique-la en gardant tout ce qui fonctionne déjà (contenu, design, données), puis renvoie le document COMPLET mis à jour.");
+          ? "En la testant automatiquement, Nexus a trouvé ces problèmes (les numéros de ligne sont ceux du code ci-dessus) :\n- "+problemes.slice(0,8).join("\n- ")+"\n\nTrouve la cause de chacun et corrige-les tous, sans rien retirer de ce qui fonctionne"+(retouches ? ", avec des retouches ciblées." : ", et renvoie le document COMPLET corrigé.")+(demande ? "\nRappel de la demande : "+String(demande).slice(0,600) : "")
+          : "Modification demandée : "+String(demande).slice(0,1500)+"\n\nApplique-la en gardant tout ce qui fonctionne déjà (contenu, design, données)"+(retouches ? ", avec des retouches ciblées." : ", puis renvoie le document COMPLET mis à jour."));
     } else {
       user=(contexte ? "Contexte de la conversation (à utiliser si la demande y fait référence) :\n"+String(contexte).slice(0,2500)+"\n\n" : "")+"Demande : "+String(demande).slice(0,1500);
     }
     // Qualité d'abord : la meilleure IA de code a 25 s pour commencer avant qu'une autre ne soit lancée en parallèle
-    this.annuaire.reglage={ niveau:5, budget:4, difficulte:"difficile", premium:true, maxTokens:16000, effort:"medium" };
+    this.annuaire.reglage={ niveau:5, budget:4, difficulte:"difficile", premium:true, maxTokens:retouches && base ? 8000 : 16000, effort:"medium" };
     const r=await this.annuaire.appelerViaAnnuaire({ fonctionnalite:"code", messages:[{ role:"system", content:sys }, { role:"user", content:user }], timeoutMs:90000, onToken, forcer:this.forcerIA||null, relanceMs:25000 });
     return { texte:String(r.texte||""), via:r.via, transportId:r.transportId };
   }
@@ -3766,11 +3860,15 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     const niveauQualite = Math.max(4, raisonnement || outilProbable ? 5 : niveau);
     this.annuaire.reglage = {
       niveau: niveauQualite,
+      raison: niveau === 5 ? "qualité maximale demandée" : raisonnement ? "problème à raisonner" : outilProbable ? "action de l'appli" : niveau === 4 ? "demande complexe" : "conversation",
       budget: niveau,
       difficulte: ((texte||"").length>500 || /\b(analyse|raisonne|raisonnement|demontre|algorithme|architecture|optimis\w*|complexe|approfondi\w*|en detail|pas a pas)\b/.test(n)) ? "difficile" : "simple",
       premium: /\b(meilleure qualite|haute qualite|qualite maximale|le meilleur modele|mode pro|reflechis bien|reflechis longuement)\b/.test(n),
     };
     this.webCourant = String(contexteWeb||"").slice(0,Math.min(Number(opts.budgetWeb)||2500,12000));
+    // Données exactes trouvées par l'appli (météo, taux, calcul, heure…) : l'IA s'en sert pour répondre, sans les inventer.
+    this.indiceApp = String(opts.indice||"").slice(0,1500);
+    this.sansLocal = !!opts.sansLocal; // l'appli sait déjà ce que c'est (ex. minuteur) : pas de « résultat » local deviné
     try{
       // VISION : une image va à une IA qui voit (gratuite d'abord). Sinon panne honnête, jamais d'invention.
       if(fichier && fichier.kind==="image" && fichier.img){
@@ -3794,7 +3892,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       const fSansImg = (fichier && fichier.kind==="image") ? null : fichier;
       // CACHE : une question générale déjà répondue (début de conversation, sans fichier ni contexte personnel) = 0 crédit.
       this.reflexionDemandee = !!(opts.reflexion || this.annuaire.reglage?.premium);
-      const cle = !opts.sansCache && !this.reflexionDemandee && this.cacheEligible(texte, fSansImg, contexteWeb) ? normTxt(texte).replace(/[^\p{L}\p{N}]+/gu," ").trim() : null;
+      const cle = !opts.sansCache && !this.indiceApp && !this.reflexionDemandee && this.cacheEligible(texte, fSansImg, contexteWeb) ? normTxt(texte).replace(/[^\p{L}\p{N}]+/gu," ").trim() : null;
       const hit = cle && this.cacheLire(cle);
       if(hit){ this.noterEchange(texte, hit.texte); return { from:"Nexus", intent:"general", chemin:"pharmacie-cache", cache:true, texte:hit.texte, sources:hit.sources||null, version:this.version }; }
       // Tant que le début de la réponse peut être une demande de recherche « [RECHERCHE: … ] », rien n'est affiché.
@@ -3818,17 +3916,17 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       let avecOutils = false;
       if(this.outilsActifs && res && !res.panne && res.texte){
         const lu = lireOutils(res.texte);
-        if(lu.outils.length || lu.souvenirs.length){
+        if(lu.outils.length || lu.souvenirs.length || lu.choix.length || /\[(?:SOUVENIR|CHOIX)\s*:/i.test(res.texte)){
           for(const s of lu.souvenirs){ if(souvenirValable(s, texte, this.memoires) && !this.memoires.some(m=>normTxt(m.texte)===normTxt(s))) this.memoires.push({ categorie:"ia", texte:s, date:new Date().toISOString() }); }
           avecOutils = lu.outils.length > 0;
-          res = { ...res, texte:lu.texte, outils:lu.outils, souvenirs:lu.souvenirs };
+          res = { ...res, texte:lu.texte, outils:lu.outils, souvenirs:lu.souvenirs, ...(lu.choix.length ? { choix:lu.choix } : {}) };
         }
       }
       const ok = res && !res.panne && !res.bloque && !/panne|quota-pause|contrat-invalide|fermee/.test(res.chemin||"") && (res.texte || avecOutils);
       if(ok) this.noterEchange(texte, avecOutils ? "(Nexus a lancé : "+res.outils.map(o=>o.nom).join(", ")+")"+(res.texte?" "+res.texte:"") : res.texte, fSansImg);
-      if(ok && cle && !mr && !avecOutils && !(res.souvenirs||[]).length && /externe/.test(res.chemin||"")) this.cacheEcrire(cle, res.texte);
+      if(ok && cle && !mr && !this.indiceLocal && !avecOutils && !(res.souvenirs||[]).length && /externe/.test(res.chemin||"")) this.cacheEcrire(cle, res.texte);
       return res;
-    } finally { this.webCourant=""; this.reflexionDemandee=false; this.indiceLocal=""; }
+    } finally { this.webCourant=""; this.reflexionDemandee=false; this.indiceLocal=""; this.indiceApp=""; this.sansLocal=false; }
   }
   async _recevoirAutonomeInterne({ texte, fichier=null, transport=null, enLigne=true, onToken=null }={}){
     // 1. CLIENT ENTRE DANS LA PHARMACIE
@@ -3889,12 +3987,15 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     // Elle ne vole jamais : code / créatif / traduction / long sans texte / factuel dehors restent externes.
     // OUTILS LOCAUX PLUS : calcul exact, dates, TVA, conversions… gratuits et instantanés, avant tout le reste (sauf fichier joint).
     // GARDE-FOU DE SENS : demande riche → l'IA répond, avec le résultat exact local en appui (indiceLocal).
-    const complexe=!fichier && demandeComplexe(ordonnance.texte);
+    // ROUTEUR PUR (mode normal) : c'est toujours une IA qui répond ; ce que Nexus calcule sur l'appareil lui sert d'appui.
+    // Le mode « Hors ligne » (ou l'absence de connexion) garde les réponses locales.
+    const pur=!!this.routeurPur;
+    const complexe=!fichier && (pur || demandeComplexe(ordonnance.texte));
     this.indiceLocal="";
-    if(!fichier){ try{ const op=outilsLocauxPlus(ordonnance.texte); if(op && complexe){ this.indiceLocal=String(op.texte||""); } else if(op){ const fin={ from:"Nexus", intent:comprehension.intent, fonctionnalite:comprehension.fonctionnalite, chemin:"pharmacie-sacoche", via:"outils-0-credit", outilSacoche:op.outil, texte:op.texte, humeur:humeur.humeur, version:this.version }; this.nerfs.emit("reponse", fin); return fin; } }catch{} }
+    if(!fichier && !this.sansLocal){ try{ const op=outilsLocauxPlus(ordonnance.texte); if(op && complexe){ this.indiceLocal=String(op.texte||""); } else if(op){ const fin={ from:"Nexus", intent:comprehension.intent, fonctionnalite:comprehension.fonctionnalite, chemin:"pharmacie-sacoche", via:"outils-0-credit", outilSacoche:op.outil, texte:op.texte, humeur:humeur.humeur, version:this.version }; this.nerfs.emit("reponse", fin); return fin; } }catch{} }
     try {
-      const sacocheRes = this.sacoche ? this.sacoche.executer({ texte: ordonnance.texte, comprehension, fichier }) : null;
-      if (sacocheRes && sacocheRes.traite && complexe) { if(!this.indiceLocal && !/^(Mot de passe|Pile|Face|🎲)/.test(String(sacocheRes.texte||""))) this.indiceLocal=String(sacocheRes.texte||""); }
+      const sacocheRes = this.sacoche && !this.sansLocal ? this.sacoche.executer({ texte: ordonnance.texte, comprehension, fichier }) : null;
+      if (sacocheRes && sacocheRes.traite && complexe) { if(!this.indiceLocal && !(pur ? /Mot de passe|^\W*(Pile|Face)\b|🎲|D[ée] à \d+ faces|au hasard|tirage/i : /^(Mot de passe|Pile|Face|🎲)/).test(String(sacocheRes.texte||""))) this.indiceLocal=String(sacocheRes.texte||""); }
       else if (sacocheRes && sacocheRes.traite) {
         const texteSacoche = this.mains.donnerMedicament(sacocheRes.texte, humeur);
         const finalSacoche = { from: "Nexus", intent: comprehension.intent, fonctionnalite: comprehension.fonctionnalite, chemin: "pharmacie-sacoche", via: "sacoche-0-credit", outilSacoche: sacocheRes.outil, texte: texteSacoche, humeur: humeur.humeur, version: this.version };
@@ -3912,12 +4013,12 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     // 6a. MÉDICAMENT DÉJÀ EN RAYON (local, 0 crédit) : le pharmacien l'a déjà, il le donne
     const localGenerique=(t)=>/^je suis nexus\. dis-moi ce dont tu as besoin\.?$/i.test(String(t||"").trim());
     let localOk=false, local=null;
-    if(chemin==="local"){
+    if(chemin==="local" && !this.sansLocal){
       local=await super.recevoir({ texte:ordonnance.texte, fichier, transport:null });
       // Le calcul local n'a rien trouvé (ex. « résous 2x + 3 = 7 ») : on ne renvoie pas une phrase vide de sens, on demande à une IA.
       localOk=!localGenerique(local && local.texte);
     }
-    if(chemin==="local" && localOk && complexe){ if(!this.indiceLocal && !/^(Il est |Pile|Face)/.test(String(local.texte||""))) this.indiceLocal=String(local.texte||""); localOk=false; }
+    if(chemin==="local" && localOk && complexe){ if(!this.indiceLocal && !(pur ? /^Je suis nexus/i : /^(Il est |Pile|Face)/).test(String(local.texte||""))) this.indiceLocal=String(local.texte||""); localOk=false; }
     if(chemin==="local" && localOk){
       const texteFinal=this.mains.donnerMedicament(local.texte, humeur);
       const final={ ...local, texte:texteFinal, humeur:humeur.humeur, chemin:"pharmacie-local", version:this.version };
@@ -3952,7 +4053,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     // FIX v1.8 POINT 3 : garder le chemin décidé. "outils_recherche_puis_externe" ne devient pas "pharmacie-externe" générique.
     const cheminFinal = chemin==="outils_recherche_puis_externe" ? "pharmacie-recherche-puis-externe" : chemin==="outils_fichier" ? "pharmacie-fichier-externe" : "pharmacie-externe";
     const viaFinal = chemin==="outils_recherche_puis_externe" ? "recherche-puis-externe" : chemin==="outils_fichier" ? "externe-fichier" : "externe-fonctionnalite";
-    const final={ from:"Nexus", intent:comprehension.intent, fonctionnalite:comprehension.fonctionnalite, factuel:comprehension.factuel||false, chemin:cheminFinal, via:viaFinal, texte:texteFinal, humeur:humeur.humeur, version:this.version, ...(medicament.brut?.reflexion ? { reflexion:true } : {}) };
+    const final={ from:"Nexus", intent:comprehension.intent, fonctionnalite:comprehension.fonctionnalite, factuel:comprehension.factuel||false, chemin:cheminFinal, via:viaFinal, texte:texteFinal, humeur:humeur.humeur, version:this.version, ...(medicament.brut?.reflexion ? { reflexion:true } : {}), ...(medicament.brut?.trace ? { trace:medicament.brut.trace } : {}) };
     this.nerfs.emit("reponse", final);
     this.nerfs.emit("externe", final);
     if(!estDoublonHistorique(this.historique, ordonnance.texte)) this.historique.push({ text:ordonnance.texte, c:ordonnance.texte, date:new Date().toISOString() });

@@ -63,6 +63,29 @@ export function extraireHtml(texte) {
   return html;
 }
 
+// ---------- Retouches ciblées : l'IA renvoie seulement les passages à changer (plus rapide et plus sûr qu'un fichier entier) ----------
+// Format :  <<<<<<< CHERCHER  /  lignes exactes actuelles  /  =======  /  nouvelles lignes  /  >>>>>>> REMPLACER
+const RE_RETOUCHE = /<{5,9}[ \t]*CHERCHER[^\n]*\n([\s\S]*?)\n?={5,9}[^\n]*\n([\s\S]*?)\n?>{5,9}[ \t]*REMPLACER[^\n]*/g;
+export function contientRetouches(texte) { RE_RETOUCHE.lastIndex = 0; const ok = RE_RETOUCHE.test(String(texte || "")); RE_RETOUCHE.lastIndex = 0; return ok; }
+/** Applique les retouches au document. -> { html, n } si TOUTES s'appliquent sans ambiguïté, sinon null. */
+export function appliquerRetouches(html, texte) {
+  let out = String(html || ""), n = 0; const src = String(texte || ""); RE_RETOUCHE.lastIndex = 0; let m;
+  while ((m = RE_RETOUCHE.exec(src))) {
+    const avant = m[1], apres = m[2];
+    if (!avant.trim()) return null;
+    const i = out.indexOf(avant);
+    if (i >= 0 && out.indexOf(avant, i + 1) < 0) { out = out.slice(0, i) + apres + out.slice(i + avant.length); n++; continue; }
+    // Tolérance : mêmes lignes à l'indentation près, à un seul endroit du document
+    const L = out.split("\n"), A = avant.split("\n").map((x) => x.trim()); while (A.length && !A[0]) A.shift(); while (A.length && !A[A.length - 1]) A.pop();
+    if (!A.length) return null;
+    const pos = [];
+    for (let k = 0; k + A.length <= L.length && pos.length < 2; k++) { let ok = true; for (let j = 0; j < A.length; j++) if (L[k + j].trim() !== A[j]) { ok = false; break; } if (ok) pos.push(k); }
+    if (pos.length !== 1) return null;
+    L.splice(pos[0], A.length, ...apres.replace(/\n$/, "").split("\n")); out = L.join("\n"); n++;
+  }
+  return n ? { html: out, n } : null;
+}
+
 const texteBrut = (s) => String(s || "").replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
 /** Titre de l'appli : <title>, sinon premier <h1>, sinon tiré de la demande. */
 export function titreAppli(html, demande = "") {
@@ -119,7 +142,17 @@ export function preparerDocument(html, { id = "x", theme = null, etat = null, mo
   const amorce = `(function(){"use strict";var ID=${JSON.stringify(String(id))},MODE=${JSON.stringify(mode)};
 var P=function(m){try{m.nexusAppli=ID;parent.postMessage(m,"*")}catch(e){}};var vus={};
 var err=function(msg){msg=String(msg||"Erreur").slice(0,300);if(vus[msg])return;vus[msg]=1;P({type:"erreur",message:msg})};
-addEventListener("error",function(e){if(e instanceof ErrorEvent)err((e.message||"Erreur")+(e.lineno?" (ligne "+e.lineno+")":""))});
+var DEC=__NX_DEC__,ligne=function(n){n=+n-DEC;return n>0?" (ligne "+n+")":""};
+var lieu=function(x){var m=String(x&&x.stack||"").match(/:(\\d+):\\d+/);return m?ligne(m[1]):""};
+var masque=0;addEventListener("error",function(e){if(!(e instanceof ErrorEvent))return;var m=String(e.message||"Erreur");
+if(/^Script error\\.?$/i.test(m)){masque++;setTimeout(function(){if(!Object.keys(vus).length)err("Erreur JavaScript pendant le chargement de la page (le navigateur en cache le détail) : vérifie le code exécuté au démarrage")},60);return}
+err(m+(e.lineno?ligne(e.lineno):lieu(e.error)))});
+// Safari masque souvent le détail des erreurs (« Script error. ») : chaque fonction appelée plus tard (minuteries, animation,
+// événements) est enveloppée pour lire la vraie erreur et sa ligne, que Nexus donne à l'IA pour réparer.
+var envs=new WeakMap(),W=function(f){if(typeof f!=="function")return f;var g=envs.get(f);if(g)return g;g=function(){try{return f.apply(this,arguments)}catch(x){err((x&&x.message||String(x))+lieu(x))}};envs.set(f,g);return g};
+try{var sT=window.setTimeout,sI=window.setInterval,rA=window.requestAnimationFrame;window.setTimeout=function(f,d){var a=[].slice.call(arguments,2);return sT.call(window,typeof f==="function"?function(){return W(f).apply(this,a)}:f,d)};window.setInterval=function(f,d){var a=[].slice.call(arguments,2);return sI.call(window,typeof f==="function"?function(){return W(f).apply(this,a)}:f,d)};if(rA)window.requestAnimationFrame=function(f){return rA.call(window,W(f))};
+var ET=EventTarget.prototype,aE=ET.addEventListener,rE=ET.removeEventListener;ET.addEventListener=function(t,f,o){return aE.call(this,t,W(f),o)};ET.removeEventListener=function(t,f,o){return rE.call(this,t,typeof f==="function"&&envs.get(f)||f,o)};
+["onclick","oninput","onchange","onkeydown","onkeyup","onpointerdown","onpointerup","onpointermove","ontouchstart","ontouchend","ontouchmove","onmousedown","onmouseup","onmousemove","onsubmit","onload","onresize","onfocus","onblur"].forEach(function(k){[HTMLElement.prototype,Document.prototype,window].forEach(function(o){var d=Object.getOwnPropertyDescriptor(o,k);if(!d||!d.set||!d.configurable)return;Object.defineProperty(o,k,{configurable:true,enumerable:d.enumerable,get:d.get,set:function(f){d.set.call(this,W(f))}})})})}catch(e){}
 addEventListener("unhandledrejection",function(e){var r=e.reason;err("Promesse rejetée : "+(r&&r.message||r))});
 var mem=${JSON.stringify(etatInitial).replace(/</g, "\\u003c")},t=0;
 var sauver=function(){clearTimeout(t);t=setTimeout(function(){var s=JSON.stringify(mem);if(s.length<200000)P({type:"etat",etat:mem})},250)};
@@ -143,7 +176,8 @@ var suivant=function(){if(i>=el.length){setTimeout(function(){P({type:"fin-test"
 try{if(x.tagName==="INPUT"&&!/^(button|submit|reset|checkbox|radio|range|color|file)$/i.test(x.type)){x.focus();x.value=/number|range/i.test(x.type)?"12":/date/i.test(x.type)?"2026-12-01":"Paris";x.dispatchEvent(new Event("input",{bubbles:true}));x.dispatchEvent(new Event("change",{bubbles:true}))}else if(x.tagName==="SELECT"){if(x.options.length>1){x.selectedIndex=1;x.dispatchEvent(new Event("change",{bubbles:true}))}}else if(x.tagName==="TEXTAREA"){x.value="Bonjour";x.dispatchEvent(new Event("input",{bubbles:true}))}else if(x.isConnected){x.click()}}catch(e){err((e&&e.message||e)+" (en cliquant sur « "+String(x.textContent||x.getAttribute("aria-label")||x.id||x.tagName).trim().slice(0,40)+" »)")}
 setTimeout(suivant,90)};suivant()};
 })();`;
-  const tete = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${base}</style><script>${amorce.replace(/<\/script/gi, "<\\/script")}</script>`;
+  let tete = `<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${CSP}"><style>${base}</style><script>${amorce.replace(/<\/script/gi, "<\\/script")}</script>`;
+  tete = tete.replace("__NX_DEC__", String((tete.match(/\n/g) || []).length)); // les numéros de ligne des erreurs restent ceux du code de l'appli
   let doc = String(html || "").replace(/<meta[^>]+http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi, "").replace(/<base\b[^>]*>/gi, "");
   if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + tete);
   else if (/<html[^>]*>/i.test(doc)) doc = doc.replace(/<html[^>]*>/i, (m) => m + "<head>" + tete + "</head>");

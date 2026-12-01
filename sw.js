@@ -2,8 +2,8 @@
 // Stratégie « réseau d'abord, avec délai » : la version en ligne est prise si elle répond en moins de 3 s ;
 // sinon (réseau lent ou absent) la copie locale s'affiche aussitôt au lieu de faire attendre l'utilisateur.
 // Après une mise à jour, change le numéro ci-dessous : l'ancienne copie est alors effacée.
-const CACHE = "nexus-ai-v2.5";
-const SHELL = ["./", "./index.html", "./app.js", "./config.js", "./journal.js", "./stockage.js", "./medias.js", "./assistants.js", "./icones.js", "./actions.js", "./miniapps.js", "./transfert.js", "./fautes.js", "./execution.js", "./document.js", "./vocal.js", "./compression.js", "./legal.js", "./guide.js", "./nexus-corps.mjs", "./nexus-tools.js", "./manifest.json", "./logo.webp", "./avatar.webp", "./logo.png", "./avatar.png", "./icon-180.png", "./icon-192.png", "./icon-512.png"];
+const CACHE = "nexus-ai-v2.6";
+const SHELL = ["./", "./index.html", "./app.js", "./config.js", "./journal.js", "./stockage.js", "./medias.js", "./assistants.js", "./icones.js", "./actions.js", "./miniapps.js", "./transfert.js", "./fautes.js", "./execution.js", "./document.js", "./vocal.js", "./compression.js", "./legal.js", "./guide.js", "./prompts.js", "./nexus-corps.mjs", "./nexus-tools.js", "./manifest.json", "./logo.webp", "./avatar.webp", "./logo.png", "./avatar.png", "./icon-180.png", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", (e) => {
   // un fichier manquant (ex. une image) ne doit pas bloquer les autres
   e.waitUntil(caches.open(CACHE).then((c) => Promise.allSettled(SHELL.map((u) => c.add(new Request(u, { cache: "reload" }))))));

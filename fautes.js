@@ -34,7 +34,7 @@ const AVANT = {
 const DEBUT = new Set(["mais", "mai", "met", "mé", "mait", "fait", "fai", "fe", "ecrit", "écrit", "envoi", "envoye", "envoies", "rappel", "cre", "calcul"]);
 
 /** Demande redressée (mêmes mots sauf les fautes sûres). */
-export function redresser(texte) {
+export function redresser(texte, sauf = null) {
   let t = String(texte || "");
   if (t.length > 600) return t;                               // un long texte collé : on n'y touche pas
   t = t.replace(/\bc\s?(?:koi|quoi|koa)\b/gi, "c'est quoi").replace(/\bc ki\b/gi, "c'est qui").replace(/\bya\b/gi, "il y a").replace(/\bqd\b/gi, "quand");
@@ -50,7 +50,7 @@ export function redresser(texte) {
     const m = w.match(/^([^\p{L}\p{N}]*)([\p{L}\p{N}]+)([^\p{L}\p{N}]*)$/u);
     if (m) {
       const bas = m[2].toLowerCase(), rempl = MOTS[bas];
-      if (rempl && rempl !== bas) {
+      if (rempl && rempl !== bas && !(sauf && sauf.has(bas))) {
         const suite = mots.slice(i + 1).join("").trim().toLowerCase(), cond = AVANT[bas];
         const ok = (!DEBUT.has(bas) || premier) && (!cond || cond.test(suite.replace(/^-/, "")));
         if (ok) { const r = m[2][0] === m[2][0].toUpperCase() && m[2][0] !== m[2][0].toLowerCase() ? rempl[0].toUpperCase() + rempl.slice(1) : rempl; mots[i] = m[1] + r + m[3]; }
