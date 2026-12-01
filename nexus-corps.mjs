@@ -2876,6 +2876,9 @@ class NexusAnnuaire {
     const fourn = (ms) => { this.poserPanneFournisseur(f, { kind: cls.kind, raison: msg, dureeMs: ms, id: entree.id }); return { niveau: "fournisseur", fournisseur: f, kind: cls.kind }; };
     // Quota propre à UN modèle (Gemini : « model: gemini-3-flash … per day ») : seul ce modèle attend, les autres du fournisseur continuent.
     if (cls.kind === "quota" && attente > 0 && /\bmodel\s*[:=]|for model|per model/i.test(msg)) return modele(Math.min(attente + 5e3, 24 * 3600e3));
+    // Google Gemini (offre gratuite) : « You exceeded your current quota » vise UN modèle (quota par modèle et par jour) ;
+    // les autres modèles Gemini restent utilisables (journal 3.2 : tout Gemini mis en pause 3 h 40 pour un seul modèle).
+    if (/gemini/.test(f) && (cls.kind === "quota" || cls.status === 429)) return modele(attente > 0 ? Math.min(attente + 5e3, 24 * 3600e3) : 60 * 60e3);
     // Compte sans crédit ou moyen de paiement exigé : inutile de réessayer ce fournisseur avant plusieurs heures
     if (sansCredit && f !== "puter" && !(cls.kind === "quota" && attente > 0)) return fourn(6 * 3600e3);
     // Modèle introuvable, retiré, non autorisé par le relais ou sans hébergeur compatible (OpenRouter : « No endpoints found
@@ -2964,7 +2967,9 @@ class NexusAnnuaire {
     if (rapide || rg.rapide) { const vite = (e) => (lat(e) <= 4000 ? 0 : 1), poids = (e) => this.charge(e) + (this.estPrecieux(e) ? 4 : 0);
       // un très gros modèle (2 niveaux au-dessus du besoin) passe après : inutile de dépenser une grosse IA (ou le quota d'une clé) pour un mot
       const gros = (e) => (lvl(e) >= niv + 2 ? 1 : 0);
-      return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || vite(a) - vite(b) || gros(a) - gros(b) || poids(a) - poids(b) || lat(a) - lat(b) || cout(a) - cout(b) || a.id.localeCompare(b.id)); }
+      // fournisseur payé au crédit (Pollinations…) : jamais dépensé pour une petite tâche interne s'il y a une autre IA
+      const credit = (e) => (/pollinations/.test(this.fournisseurDe(e)) ? 1 : 0);
+      return cands.sort((a, b) => ok(a) - ok(b) || credit(a) - credit(b) || lente(a) - lente(b) || vite(a) - vite(b) || gros(a) - gros(b) || poids(a) - poids(b) || lat(a) - lat(b) || cout(a) - cout(b) || a.id.localeCompare(b.id)); }
     // Réponse : à qualité et rapidité égales, le modèle le moins sollicité de la dernière minute passe devant (répartition).
     const occupe = (e) => (this.charge(e, true) >= 3 ? 1 : 0);
     // Règle de choix (décidée avec l'éditeur) : QUALITÉ d'abord, puis DÉLAI (rapide, moyen, lent), puis COÛT en jetons.

@@ -522,7 +522,10 @@ const DESSIN_REQ = /^(?:(?:peux|pourrais)[- ]tu\s+|tu peux\s+|pouvez[- ]vous\s+)
 export function parseImageRequest(text) {
   const t = String(text).trim();
   const m = t.match(IMG_REQ) || t.match(DESSIN_REQ);
-  const p = m && m[1] ? m[1].replace(/[.!?\s]+$/, '').trim() : '';
+  let p = m && m[1] ? m[1].replace(/[.!?\s]+$/, '').trim() : '';
+  // « une image simple d'une maison » : le style placé avant « de » rejoint la fin (« une maison, simple ») au lieu de « simple d'une maison »
+  const st = p.match(/^((?:tr[eè]s |assez |plut[oô]t )?(?:simple|r[ée]aliste|jolie?|belle?|beau|r[ée]elle?|dessin[ée]e?|minimaliste|color[ée]e?|mignonn?e?|dr[oô]le|en noir et blanc|en couleurs?|photor[ée]aliste|cartoon|artistique)(?: et [a-zéèêà]+)?)\s+(?:de |d['’]|du |des )(.+)$/i);
+  if (st) p = st[2].trim() + ', ' + st[1].trim();
   return p.length >= 3 ? p : null;
 }
 export async function saveRemoteImage(url, name = 'nexus-image.jpg') {
