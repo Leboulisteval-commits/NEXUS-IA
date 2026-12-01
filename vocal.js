@@ -157,7 +157,7 @@ export function ouvrirVocal(o = {}) {
       if (!actif) return;
       etat("parle", "Nexus parle… (touche l'avatar pour l'interrompre)");
       ctl = new AbortController();
-      const res = await parler(ph, { voix: o.voix ? o.voix() : null, signal: ctl.signal });
+      const res = (o.parler && (await o.parler(ph, { signal: ctl.signal }))) || await parler(ph, { voix: o.voix ? o.voix() : null, signal: ctl.signal }); // voix d'une clé perso si choisie, sinon celle de l'appareil
       if (!actif) return;
       if (!res.demarre && !ctl.signal.aborted) {
         // Voix bloquée par le téléphone : un toucher sur l'avatar la débloque (la lecture se lance dans ce geste).

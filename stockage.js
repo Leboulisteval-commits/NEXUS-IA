@@ -23,7 +23,7 @@ export async function garder(src, id = nouvelId()) {
   try {
     const d = await ouvrir(); if (!d) return null;
     const blob = await versBlob(src);
-    if (!blob || !blob.size || !/^image\//.test(blob.type || "image/jpeg")) return null;
+    if (!blob || !blob.size || !/^(image|video|audio)\//.test(blob.type || "image/jpeg")) return null; // images, et aussi vidéos et musiques créées avec une clé perso
     const ok = await new Promise((res) => { try { const tx = d.transaction(ST, "readwrite"); tx.objectStore(ST).put({ id, blob, t: Date.now(), n: blob.size }); tx.oncomplete = () => res(true); tx.onerror = () => res(false); tx.onabort = () => res(false); } catch { res(false); } });
     if (!ok) return null;
     elaguer();

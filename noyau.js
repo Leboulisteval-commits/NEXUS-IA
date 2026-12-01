@@ -167,12 +167,14 @@ export const COMMUNS = {
 };
 
 export class Registre {
-  constructor(stock = null) { this.stock = stock; this.fiches = new Map(); this.obs = []; this.partage = {}; try { const g = stock && stock.lire("registre"); if (g && g.v === 1) for (const f of g.l) this.fiches.set(f.c, f); const p = stock && stock.lire("registre_partage"); if (p) this.partage = p; } catch {} }
+  constructor(stock = null) { this.stock = stock; this.fiches = new Map(); this.obs = []; this.qual = []; this.qualPartage = {}; this.partage = {}; try { const g = stock && stock.lire("registre"); if (g && g.v === 1) for (const f of g.l) this.fiches.set(f.c, f); const p = stock && stock.lire("registre_partage"); if (p) this.partage = p; const q = stock && stock.lire("registre_qualite"); if (q) this.qualPartage = q; } catch {} }
   /** Ajoute (ou complète) la fiche d'un modèle vu chez un fournisseur. */
-  ajouter(fournisseur, modele, { type = "perso", url = "", meta = {}, niveaux = null, lat = null } = {}) {
+  // QUALITÉ PAR MODÈLE (pas par fournisseur) : un niveau MESURÉ (examen, catalogue vérifié) est gardé dans la fiche du modèle ;
+  // un même modèle vu ailleurs (autre fournisseur, autre nom) reprend ce niveau au lieu d'une simple estimation d'après son nom.
+  ajouter(fournisseur, modele, { type = "perso", url = "", meta = {}, niveaux = null, lat = null, mesure = false } = {}) {
     const c = idCanon(modele), fct = fonctionsDe(modele, meta); if (!fct.length) return null;
     const f = this.fiches.get(c) || { c, fct: [], niv: niveauxPour(modele), src: {} };
-    f.fct = [...new Set([...f.fct, ...fct])]; if (niveaux) f.niv = { ...f.niv, ...niveaux };
+    f.fct = [...new Set([...f.fct, ...fct])]; if (niveaux && (mesure || !f.ex)) { f.niv = { ...f.niv, ...niveaux }; if (mesure) { f.ex = 1; if (!f.envoye && fct.includes("chat") && niveaux.general) { f.envoye = 1; this.qual.push({ c, sorte: "general", niv: niveaux.general }); } } }
     f.src[fournisseur] = { m: modele, a: Object.fromEntries(fct.map((x) => [x, adaptateurPour(type, x, url)])), t: type, ...(lat ? { lat } : {}) };
     this.fiches.set(c, f); return f;
   }
@@ -187,8 +189,14 @@ export class Registre {
     clearTimeout(this._t); this._t = setTimeout(() => this.sauver(), 800);
   }
   /** Vote de l'utilisateur (👍 / 👎 / comparaison) pour ce modèle et cette sorte de demande. */
-  noterAvis(modele, sorte = "general", dp = 0, dn = 0) { const f = this.fiches.get(idCanon(modele)); if (!f) return; const a = ((f.av ??= {})[sorte] ??= { p: 0, n: 0 }); a.p = Math.max(0, a.p + dp); a.n = Math.max(0, a.n + dn); this.sauver(); }
-  bonusAvis(modele, sorte) { const f = this.fiches.get(idCanon(modele)), a = f && f.av && (f.av[sorte] || f.av.general); if (!a) return 0; const tot = a.p + a.n; if (tot < 2) return 0; const sc = (a.p + 1) / (tot + 2); return sc >= 0.72 ? 1 : sc <= 0.34 ? -1 : 0; }
+  noterAvis(modele, sorte = "general", dp = 0, dn = 0) { const f = this.fiches.get(idCanon(modele)); if (!f) return; if (dp > 0 || dn > 0) { this.qual.push({ c: f.c, sorte, dp: Math.min(1, Math.max(0, dp)), dn: Math.min(1, Math.max(0, dn)) }); if (this.qual.length > 120) this.qual.shift(); } const a = ((f.av ??= {})[sorte] ??= { p: 0, n: 0 }); a.p = Math.max(0, a.p + dp); a.n = Math.max(0, a.n + dn); this.sauver(); }
+  /** Niveau connu (mesuré) d'un modèle, quel que soit le fournisseur : null si on ne le connaît que par son nom. */
+  niveauConnu(modele) { const c = idCanon(modele), f = this.fiches.get(c); if (f && f.ex) return f.niv; const q = this.qualPartage[c + "|general"]; if (q && q.nn >= 1 && q.niv >= 1) { const v = Math.max(1, Math.min(6, Math.round(q.niv))); return { general: v, code: v, creatif: v, long: v, explication: v }; } return null; } // mesuré ici, sinon par les autres utilisateurs (registre partagé)
+  prendreQualites() { return this.qual.splice(0); }
+  fusionnerQualites(liste = []) { const o = {}; for (const x of liste || []) if (x && x.c && x.s) o[x.c + "|" + x.s] = { p: +x.p || 0, n: +x.n || 0, niv: +x.niv || 0, nn: +x.nn || 0 }; this.qualPartage = o; try { this.stock && this.stock.ecrire("registre_qualite", o); } catch {} }
+  bonusAvis(modele, sorte) { const c = idCanon(modele), f = this.fiches.get(c), a0 = f && f.av && (f.av[sorte] || f.av.general), q = this.qualPartage[c + "|" + sorte] || this.qualPartage[c + "|general"];
+    // tes avis comptent double ; ceux des autres utilisateurs complètent (plafonnés pour qu'ils ne décident pas seuls)
+    const a = { p: (a0 ? a0.p * 2 : 0) + (q ? Math.min(q.p, 20) : 0), n: (a0 ? a0.n * 2 : 0) + (q ? Math.min(q.n, 20) : 0) }; if (!a.p && !a.n) return 0; const tot = a.p + a.n; if (tot < 2) return 0; const sc = (a.p + 1) / (tot + 2); return sc >= 0.72 ? 1 : sc <= 0.34 ? -1 : 0; }
   debit(fournisseur, modele) { const f = this.fiches.get(idCanon(modele)), s = f && f.src[fournisseur]; return (s && s.p && s.p.deb) || null; }
   latence(fournisseur, modele) { const f = this.fiches.get(idCanon(modele)), s = f && f.src[fournisseur]; const pp = this.partage[idCanon(modele) + "@" + fournisseur.replace(/^perso:/, "").toLowerCase()]; return (s && s.p && s.p.lat) || (pp && pp.ms) || (s && s.lat) || null; }
   fiabilite(fournisseur, modele) { const f = this.fiches.get(idCanon(modele)), s = f && f.src[fournisseur], p = s && s.p, pp = this.partage[idCanon(modele) + "@" + fournisseur.replace(/^perso:/, "").toLowerCase()]; const n = (p ? p.n : 0) + (pp ? Math.min(pp.n, 20) : 0), ok = (p ? p.ok : 0) + (pp ? Math.min(pp.n, 20) * pp.taux : 0); return (ok + 2) / (n + 3); }

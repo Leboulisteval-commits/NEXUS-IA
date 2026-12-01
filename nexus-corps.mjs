@@ -2446,7 +2446,7 @@ const VITESSE_DEFAUT = { groq: 1500, cloudflare: 7000, openrouter: 15000, puter:
 // Les noms de modèles d'un fournisseur inconnu ne disent pas tout : on estime leur niveau d'après leur nom (taille en
 // milliards de paramètres, famille connue, « mini / flash / nano »…), on écarte ce qui n'est pas une IA de conversation
 // (embeddings, images, audio, modération…), puis on garde une petite équipe complémentaire.
-const PAS_CHAT = /(starcoder2?(?!.*instruct)|santacoder|codegen|(?:^|[-/_])base(?:$|[-_])|-pretrain|completion|embed|rerank|retriev|guard|safety|moderat|reward|tts|whisper|transcri|speech|audio|asr\b|image|dall-?e|stable-?diff|sdxl|flux|clip|ocr|parse|detect|segment|vision-only|cosmos|nemo-?retriever|nv-?ingest|deplot|kosmos|paligemma|-base$|-base-|realtime|search-preview|computer-use|davinci|babbage|text-similarity|aqa|bge|e5-|gte-)/i;
+const PAS_CHAT = /(starcoder2?(?!.*instruct)|santacoder|codegen|(?:^|[-/_])base(?:$|[-_])|-pretrain|completion|embed|rerank|retriev|guard|safety|moderat|reward|tts|whisper|transcri|speech|audio|asr\b|image|dall-?e|stable-?diff|sdxl|flux|clip|ocr|parse|detect|segment|vision-only|cosmos|nemo-?retriever|nv-?ingest|deplot|kosmos|paligemma|-base$|-base-|realtime|search-preview|computer-use|davinci|babbage|text-similarity|aqa|bge|e5-|gte-|sora|veo-|lyria|music|kling|hailuo|seedance|runway|(?:^|[-_/])video|kontext|imagen)/i; // + vidéo, musique, retouche : rangés dans leur propre fonction
 const FORTS = /(gpt-?5|gpt-?4\.1|gpt-?4o|claude|gemini-?[23](?:\.\d)?-?(?:pro|flash)|grok-?[34]|(?:^|[-/])large\b|mistral-large|deepseek-(?:v[3-9]|r1|chat|reasoner)|kimi-k2|qwen[2-9]?(?:\.\d)?-?max|nemotron-?(?:ultra|super)|o[134](?:-|$)|llama-?4-?maverick)/i;
 const LEGERS = /((?:^|[-_/.\s])(?:mini|nano|lite|tiny|small|haiku)(?=$|[-_/.\s\d])|flash-?8b|(?:^|[^0-9.])[1-4](?:\.\d)?b(?![a-z0-9]))/i;
 const RAISON = /(\br1\b|-r1|reason|think|qwq|\bo[134](?:-|$)|magistral)/i;
@@ -2544,14 +2544,222 @@ export function preselectionner(modeles, max = 8) {
 export const EXAMEN = { question: "Réponds exactement sur trois lignes, sans rien ajouter :\nLigne 1 : le résultat de 17 × 23.\nLigne 2 : la capitale de l'Australie.\nLigne 3 : le mot « bonjour » écrit à l'envers.",
   noter: (t) => { const s = sansPensee(String(t || "")).toLowerCase(); return (/\b391\b/.test(s) ? 1 : 0) + (/canberra/.test(s) ? 1 : 0) + (/ruojnob/.test(s) ? 1 : 0); } };
 /** Un appel simple à un modèle perso (direct, ou via le relais si le navigateur est bloqué). -> texte */
+// ---------- ADAPTATEURS : les fournisseurs qui ne parlent pas le format commun (OpenAI) ----------
+// Un adaptateur se place devant fetch : il traduit la demande au format du fournisseur et sa réponse au format commun.
+// Tout le reste de Nexus (examen, flux, pannes, relais) fonctionne donc sans rien changer. Ajouter un fournisseur = un adaptateur.
+const ADAPTATEURS = [
+  { // Anthropic (Claude) : API « Messages » native, en-têtes x-api-key + anthropic-version ; appel direct autorisé depuis le navigateur
+    nom: "anthropic", repere: (u) => /^https:\/\/api\.anthropic\.com\//.test(u),
+    async fetch(ff, u, o = {}) {
+      const h = o.headers || {}, cle = String(h.Authorization || h.authorization || "").replace(/^Bearer\s+/i, "");
+      const H = { "x-api-key": cle, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" };
+      if (/\/models\/?(\?|$)/.test(u)) return ff(u.replace(/\/models\/?(\?.*)?$/, "/models?limit=1000"), { headers: H, signal: o.signal });
+      if (!/\/chat\/completions\/?$/.test(u)) return ff(u, o);
+      const b = JSON.parse(o.body || "{}"), systeme = [], msgs = [];
+      const bloc = (p) => { if (typeof p === "string") return [{ type: "text", text: p }];
+        return (p || []).map((x) => x.type === "image_url" ? ((m) => m ? { type: "image", source: { type: "base64", media_type: m[1], data: m[2] } } : { type: "image", source: { type: "url", url: x.image_url.url } })(String(x.image_url?.url || "").match(/^data:([^;]+);base64,(.+)$/)) : { type: "text", text: String(x.text || "") }); };
+      for (const m of b.messages || []) { if (m.role === "system") { systeme.push(typeof m.content === "string" ? m.content : (m.content || []).map((x) => x.text || "").join("\n")); continue; }
+        msgs.push({ role: m.role === "assistant" ? "assistant" : "user", content: bloc(m.content) }); }
+      if (!msgs.length || msgs[0].role !== "user") msgs.unshift({ role: "user", content: [{ type: "text", text: "…" }] });
+      const corps = { model: b.model, max_tokens: Math.min(b.max_tokens || 4096, 64000), messages: msgs, ...(systeme.length ? { system: systeme.join("\n\n") } : {}), ...(b.stream ? { stream: true } : {}), ...(b.temperature != null ? { temperature: b.temperature } : {}) };
+      const r = await ff(u.replace(/\/chat\/completions\/?$/, "/messages"), { method: "POST", headers: { ...H, "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: o.signal });
+      if (!r.ok || !b.stream) { if (!r.ok) return r; const j = await r.json(); const texte = (j.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+        return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: texte }, finish_reason: j.stop_reason === "max_tokens" ? "length" : "stop" }] }), { status: 200, headers: { "content-type": "application/json" } }); }
+      // Flux : événements Anthropic → lignes « data: » au format commun
+      const rd = r.body.getReader(), dec = new TextDecoder(), enc = new TextEncoder(); let tampon = "";
+      const flux = new ReadableStream({ async pull(c) { for (;;) { const { done, value } = await rd.read(); if (done) { c.enqueue(enc.encode("data: [DONE]\n\n")); c.close(); return; }
+        tampon += dec.decode(value, { stream: true }); const l = tampon.split(/\r?\n/); tampon = l.pop(); let sortie = "";
+        for (const x of l) { if (!x.startsWith("data:")) continue; let j; try { j = JSON.parse(x.slice(5)); } catch { continue; }
+          if (j.type === "content_block_delta" && j.delta?.type === "text_delta") sortie += "data: " + JSON.stringify({ choices: [{ delta: { content: j.delta.text } }] }) + "\n\n";
+          else if (j.type === "message_delta" && j.delta?.stop_reason) sortie += "data: " + JSON.stringify({ choices: [{ delta: {}, finish_reason: j.delta.stop_reason === "max_tokens" ? "length" : "stop" }] }) + "\n\n";
+          else if (j.type === "error") sortie += "data: " + JSON.stringify({ error: { message: j.error?.message || "erreur Anthropic" } }) + "\n\n"; }
+        if (sortie) { c.enqueue(enc.encode(sortie)); return; } } }, cancel() { try { rd.cancel(); } catch {} } });
+      return new Response(flux, { status: 200, headers: { "content-type": "text/event-stream" } });
+    } },
+];
+/** Le fetch vu par Nexus : passe par l'adaptateur du fournisseur s'il en a un, sinon tel quel (format commun). */
+export function fetchAdapte(ff) {
+  const base = ff || ((...a) => fetch(...a));
+  return (u, o) => { const a = ADAPTATEURS.find((x) => x.repere(String(u || ""))); return a ? a.fetch(base, String(u), o) : base(u, o); };
+}
+export const adaptateurDe = (url) => (ADAPTATEURS.find((x) => x.repere(String(url || ""))) || { nom: "commun" }).nom;
 export async function appelPersoSimple({ url, apiKey, model, messages, fetchFn, workerUrl = "", timeoutMs = 25000, maxTokens = 600 }) {
-  const ff = fetchFn || ((...a) => fetch(...a)), u = String(url).replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "") + "/chat/completions";
+  const ff = fetchAdapte(fetchFn), u = String(url).replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "") + "/chat/completions";
   const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
   const lire = async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(raisonErreurFournisseur(d, r.status)); e.status = r.status; throw e; } return String(d?.choices?.[0]?.message?.content ?? d?.response ?? ""); };
   try {
     try { return await lire(await ff(u, { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ model, messages, max_tokens: maxTokens }), signal: ctrl.signal })); }
     catch (e) { if (e && e.status) throw e; if (!workerUrl || ctrl.signal.aborted) throw e; }
     return await lire(await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "perso", url: u, key: apiKey, model, messages, max_tokens: maxTokens }), signal: ctrl.signal }));
+  } finally { clearTimeout(t); }
+}
+// ---------- Clés perso : les modèles qui ne sont PAS de conversation servent aussi (images, transcription) ----------
+// Un modèle de chaque clé est rangé dans sa fonction d'après son nom. Ils passent AVANT les quotas gratuits pour leur fonction ;
+// en cas d'échec (crédit, refus, format), Nexus repasse aux suivants sans rien demander.
+const RX_IMAGES = /(dall-?e|gpt-image|imagen-|(?:^|[-_/])flux|sdxl|stable-?diffusion|(?:^|[-_/])sd-?3|playground-v|ideogram|recraft|seedream|kandinsky|hidream|qwen-image|grok-[\w.-]*image|image-gen|hunyuan-?image|cogview|juggernaut|dreamshaper)/i;
+const RX_PAS_IMAGES = /(vision|-vl\b|image-to-text|img2txt|caption|edit|inpaint|upscal|embed|detect|segment|ocr)/i;
+const RX_TRANSCRIPTION = /(whisper|transcri|speech-to-text|(?:^|[-_/])stt\b|(?:^|[-_/])asr\b|canary-|parakeet)/i;
+const RX_VIDEO = /(sora|veo-|(?:^|[-_/])video|wan-?2|kling|hailuo|seedance|ltx-?video|runway|(?:^|[-_/])gen-?4|(?:^|[-_/])ray-|mochi|hunyuan-?video|cogvideo|pika)/i;
+const RX_MUSIQUE = /(lyria|music|musicgen|stable-?audio|suno|udio|ace-?step|riffusion)/i;
+const RX_VOIX = /(tts|text-to-speech|(?:^|[-_/])speech|playai|kokoro|orpheus|eleven|aura-|sonic)/i;
+export function modelesParFonction(ids = []) {
+  const out = { images: [], retouche: [], transcription: [], video: [], musique: [], voix: [] };
+  for (const brut of ids || []) { const id = String(brut && brut.id || brut || ""); if (!id) continue;
+    if (RX_VIDEO.test(id) && !/understand|caption|vision|-vl\b|embed/i.test(id)) out.video.push(id);
+    else if (RX_MUSIQUE.test(id) && !/embed|caption/i.test(id)) out.musique.push(id);
+    else if (/gemini-[\w.-]*-image(?!n)/i.test(id) && !/vision/i.test(id)) { out.images.push(id); out.retouche.push(id); } // Gemini qui dessine (et retouche) une image
+    else if (/kontext/i.test(id)) out.retouche.push(id); // Flux Kontext : modèle de retouche (il lui faut une photo)
+    else if (RX_IMAGES.test(id) && !RX_PAS_IMAGES.test(id) && !/gemini-(?!.*imagen)/i.test(id)) { out.images.push(id); if (/gpt-image|dall-?e-?2/i.test(id)) out.retouche.push(id); }
+    else if (RX_TRANSCRIPTION.test(id) && !/tts|text-to-speech/i.test(id)) out.transcription.push(id);
+    else if (RX_VOIX.test(id) && !/transcri|whisper|speech-to-text|stt/i.test(id)) out.voix.push(id); }
+  // Le meilleur d'abord (qualité connue), puis l'ordre du fournisseur
+  const noteImg = (m) => (/gpt-image|gemini-[\w.-]*-image/i.test(m) ? 9 : /imagen-?4|flux[-_.]?(?:1[-_.])?(?:1\.1-)?pro|flux-2-pro|ideogram|recraft|seedream/i.test(m) ? 8 : /dall-?e-?3|imagen|flux[-_.]?(?:1[-_.])?dev|flux-2/i.test(m) ? 7 : /sdxl|sd-?3|stable/i.test(m) ? 5 : /schnell|dall-?e-?2|turbo|lite|mini/i.test(m) ? 4 : 6);
+  const noteStt = (m) => (/gpt-4o(?!-mini).*transcri/i.test(m) ? 9 : /large-v3(?!-turbo)/i.test(m) ? 8 : /large-v3-turbo|gpt-4o-mini.*transcri/i.test(m) ? 7 : /whisper/i.test(m) ? 6 : 5);
+  out.images.sort((a, b) => noteImg(b) - noteImg(a)); out.transcription.sort((a, b) => noteStt(b) - noteStt(a));
+  return out;
+}
+const basePerso = (url) => String(url || "").replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
+/** Crée une image avec la clé de l'utilisateur (format commun /images/generations). -> URL de l'image (data: ou https:). */
+export async function genererImagePerso({ url, apiKey, model, prompt, fetchFn, timeoutMs = 90000 }) {
+  const ff = fetchFn || ((...a) => fetch(...a)), ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    if (estGoogle(url)) return await imageGoogle({ ff, apiKey, model, prompt, signal: ctrl.signal });
+    if (estReplicate(url)) return await versDataUrl(await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), aspect_ratio: "1:1" }, signal: ctrl.signal }));
+    const corps = { model, prompt: String(prompt).slice(0, 3000), n: 1, size: "1024x1024", ...(/dall-?e/i.test(model) ? { response_format: "b64_json" } : {}) };
+    const r = await ff(basePerso(url) + "/images/generations", { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: ctrl.signal });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(raisonErreurFournisseur(d, r.status)); e.status = r.status; throw e; }
+    const x = (d.data || d.images || [])[0] || {}, b64 = x.b64_json || x.b64 || (typeof x === "string" && !/^https?:/.test(x) ? x : "");
+    if (b64) return /^data:/.test(b64) ? b64 : "data:image/png;base64," + b64;
+    const u = x.url || (typeof x === "string" ? x : ""); if (u) return u;
+    throw Object.assign(new Error("image vide"), { status: 502 });
+  } finally { clearTimeout(t); }
+}
+const estGoogle = (url) => /generativelanguage\.googleapis\.com/.test(String(url || ""));
+// ---- Adaptateur REPLICATE : des milliers de modèles (images, vidéo, musique, voix, retouche) avec une seule clé ----
+// Replicate refuse les appels venant d'un navigateur : tout passe par la transmission sécurisée du relais (v17).
+let RELAIS_ADAPTATEURS = "";
+export const definirRelaisAdaptateurs = (u) => { RELAIS_ADAPTATEURS = String(u || ""); };
+const estReplicate = (url) => /api\.replicate\.com/.test(String(url || ""));
+// Catalogue des modèles officiels connus (Replicate ne donne pas de liste courte : des centaines de milliers de modèles publics)
+export const CATALOGUE_REPLICATE = ["black-forest-labs/flux-1.1-pro", "google/imagen-4", "ideogram-ai/ideogram-v3-turbo", "black-forest-labs/flux-schnell", "black-forest-labs/flux-kontext-pro", "google/veo-3", "kwaivgi/kling-v2.1", "minimax/hailuo-02", "wan-video/wan-2.2-t2v-fast", "meta/musicgen", "minimax/music-1.5", "minimax/speech-02-turbo"];
+async function viaRelais(ff, { url, key, methode = "POST", corps = null, auth = "bearer", prefer = "" }) {
+  if (!RELAIS_ADAPTATEURS) throw Object.assign(new Error("le relais Nexus n'est pas joignable"), { status: 0 });
+  const r = await ff(RELAIS_ADAPTATEURS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "persohttp", url, key, methode, auth, ...(corps ? { corps: JSON.stringify(corps) } : {}), ...(prefer ? { prefer } : {}) }) });
+  return r;
+}
+async function replicate({ ff, apiKey, model, input, signal, maxMs = 10 * 60e3, surProgres = null }) {
+  const t0 = Date.now();
+  let r = await viaRelais(ff, { url: "https://api.replicate.com/v1/models/" + model + "/predictions", key: apiKey, corps: { input }, prefer: "wait=60" });
+  if (!r.ok) throw await lireErreur(r);
+  let p = await r.json();
+  while (!/succeeded|failed|canceled/.test(p.status || "")) { if (Date.now() - t0 > maxMs) throw Object.assign(new Error("trop long à préparer"), { status: 408 }); await attendre(5000, signal); surProgres && surProgres(null);
+    const g = await viaRelais(ff, { url: p.urls?.get || ("https://api.replicate.com/v1/predictions/" + p.id), key: apiKey, methode: "GET" }); if (!g.ok) throw await lireErreur(g); p = await g.json(); }
+  if (p.status !== "succeeded") throw Object.assign(new Error(String(p.error || "refusé par le fournisseur").slice(0, 200)), { status: 400 });
+  const sortie = Array.isArray(p.output) ? p.output[0] : (p.output && typeof p.output === "object" ? (p.output.audio || p.output.video || p.output.image || Object.values(p.output)[0]) : p.output);
+  if (!sortie || typeof sortie !== "string") throw Object.assign(new Error("résultat vide"), { status: 502 });
+  const f = await viaRelais(ff, { url: sortie, key: "", methode: "GET" }); if (!f.ok) throw await lireErreur(f); return await f.blob();
+}
+const versDataUrl = async (blob) => { const b = new Uint8Array(await blob.arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return "data:" + (blob.type || "application/octet-stream") + ";base64," + btoa(s); };
+// Google natif : Imagen (:predict) ou Gemini qui dessine (:generateContent avec une image en sortie, et une photo en entrée pour retoucher)
+async function imageGoogle({ ff, apiKey, model, prompt, image = null, signal }) {
+  const R = "https://generativelanguage.googleapis.com/v1beta/models/" + String(model).replace(/^models\//, ""), H = { "x-goog-api-key": apiKey, "Content-Type": "application/json" };
+  if (/imagen/i.test(model) && !image) {
+    const r = await ff(R + ":predict", { method: "POST", headers: H, body: JSON.stringify({ instances: [{ prompt: String(prompt).slice(0, 2000) }], parameters: { sampleCount: 1 } }), signal });
+    if (!r.ok) throw await lireErreur(r); const d = await r.json(), p = (d.predictions || [])[0];
+    if (!p || !p.bytesBase64Encoded) throw Object.assign(new Error("image vide (refusée par le filtre du fournisseur ?)"), { status: 502 });
+    return "data:" + (p.mimeType || "image/png") + ";base64," + p.bytesBase64Encoded;
+  }
+  const parts = [{ text: String(prompt).slice(0, 2000) }];
+  if (image) { const b = new Uint8Array(await image.arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); parts.push({ inlineData: { mimeType: image.type || "image/png", data: btoa(s) } }); }
+  const r = await ff(R + ":generateContent", { method: "POST", headers: H, body: JSON.stringify({ contents: [{ parts }], generationConfig: { responseModalities: ["TEXT", "IMAGE"] } }), signal });
+  if (!r.ok) throw await lireErreur(r); const d = await r.json(), part = (d.candidates?.[0]?.content?.parts || []).find((x) => x.inlineData && /image/.test(x.inlineData.mimeType || ""));
+  if (!part) throw Object.assign(new Error("image vide (refusée par le filtre du fournisseur ?)"), { status: 502 });
+  return "data:" + part.inlineData.mimeType + ";base64," + part.inlineData.data;
+}
+const racineGoogle = (url) => "https://generativelanguage.googleapis.com/v1beta";
+const attendre = (ms, signal) => new Promise((ok, ko) => { const t = setTimeout(ok, ms); if (signal) signal.addEventListener("abort", () => { clearTimeout(t); ko(Object.assign(new Error("annulé"), { kind: "annule" })); }, { once: true }); });
+async function lireErreur(r) { const d = await r.json().catch(() => ({})); const e = new Error(raisonErreurFournisseur(d, r.status)); e.status = r.status; return e; }
+/** Retouche une photo avec la clé de l'utilisateur (format commun /images/edits). -> data: URL */
+export async function retoucherImagePerso({ url, apiKey, model, image, prompt, fetchFn, timeoutMs = 120000 }) {
+  const ff = fetchFn || ((...a) => fetch(...a)), ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    if (estGoogle(url)) return await imageGoogle({ ff, apiKey, model, prompt, image, signal: ctrl.signal });
+    if (estReplicate(url)) { const d = await versDataUrl(image); return await versDataUrl(await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), input_image: d, image: d }, signal: ctrl.signal })); }
+    const fd = new FormData(); fd.append("model", model); fd.append("prompt", String(prompt).slice(0, 3000)); fd.append("image", image, image.name || "photo.png"); if (/dall-?e/i.test(model)) fd.append("response_format", "b64_json");
+    const r = await ff(basePerso(url) + "/images/edits", { method: "POST", headers: { Authorization: "Bearer " + apiKey }, body: fd, signal: ctrl.signal });
+    if (!r.ok) throw await lireErreur(r);
+    const d = await r.json().catch(() => ({})), x = (d.data || [])[0] || {};
+    if (x.b64_json) return "data:image/png;base64," + x.b64_json; if (x.url) return x.url;
+    throw Object.assign(new Error("image vide"), { status: 502 });
+  } finally { clearTimeout(t); }
+}
+/**
+ * Crée une vidéo avec la clé de l'utilisateur. Deux formats : OpenAI (Sora : /videos puis suivi) et Google (Veo : predictLongRunning).
+ * Une vidéo prend 1 à 5 min : surProgres(pourcentage|null) est appelé pendant l'attente. -> Blob (vidéo mp4)
+ */
+export async function genererVideoPerso({ url, apiKey, model, prompt, secondes = 8, fetchFn, surProgres = null, signal = null, maxMs = 10 * 60e3 }) {
+  const ff = fetchFn || ((...a) => fetch(...a)), t0 = Date.now(), pas = (ms) => attendre(ms, signal);
+  if (estReplicate(url)) return await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000) }, signal, maxMs, surProgres });
+  if (estGoogle(url)) {
+    const H = { "x-goog-api-key": apiKey, "Content-Type": "application/json" }, R = racineGoogle(url);
+    const r = await ff(R + "/models/" + model.replace(/^models\//, "") + ":predictLongRunning", { method: "POST", headers: H, body: JSON.stringify({ instances: [{ prompt: String(prompt).slice(0, 2000) }] }), signal });
+    if (!r.ok) throw await lireErreur(r);
+    const op = await r.json(); let etat = op;
+    while (!etat.done) { if (Date.now() - t0 > maxMs) throw Object.assign(new Error("vidéo trop longue à préparer"), { status: 408 }); await pas(8000); surProgres && surProgres(null);
+      const s = await ff(R + "/" + op.name, { headers: { "x-goog-api-key": apiKey }, signal }); if (!s.ok) throw await lireErreur(s); etat = await s.json(); }
+    if (etat.error) throw Object.assign(new Error(etat.error.message || "vidéo refusée"), { status: 400 });
+    const uri = etat.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri; if (!uri) throw Object.assign(new Error("vidéo vide (demande peut-être refusée par le filtre du fournisseur)"), { status: 502 });
+    const v = await ff(uri, { headers: { "x-goog-api-key": apiKey }, signal }); if (!v.ok) throw await lireErreur(v); return await v.blob();
+  }
+  const B = basePerso(url), H = { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" };
+  const sec = [4, 8, 12].reduce((a, b) => (Math.abs(b - secondes) < Math.abs(a - secondes) ? b : a), 8);
+  const r = await ff(B + "/videos", { method: "POST", headers: H, body: JSON.stringify({ model, prompt: String(prompt).slice(0, 2000), seconds: String(sec), size: "1280x720" }), signal });
+  if (!r.ok) throw await lireErreur(r);
+  let job = await r.json();
+  while (!/completed|succeeded|failed|error|cancel/i.test(job.status || "")) { if (Date.now() - t0 > maxMs) throw Object.assign(new Error("vidéo trop longue à préparer"), { status: 408 }); await pas(6000);
+    const s = await ff(B + "/videos/" + job.id, { headers: { Authorization: "Bearer " + apiKey }, signal }); if (!s.ok) throw await lireErreur(s); job = await s.json(); surProgres && surProgres(typeof job.progress === "number" ? job.progress : null); }
+  if (!/completed|succeeded/i.test(job.status)) throw Object.assign(new Error((job.error && (job.error.message || job.error)) || "vidéo refusée par le fournisseur"), { status: 400 });
+  const v = await ff(B + "/videos/" + job.id + "/content", { headers: { Authorization: "Bearer " + apiKey }, signal }); if (!v.ok) throw await lireErreur(v); return await v.blob();
+}
+/** Crée une musique avec la clé de l'utilisateur (Google Lyria par generateContent). -> Blob (audio) */
+export async function genererMusiquePerso({ url, apiKey, model, prompt, fetchFn, signal = null }) {
+  const ff = fetchFn || ((...a) => fetch(...a));
+  if (estReplicate(url)) return await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), duration: 30 }, signal });
+  if (!estGoogle(url)) throw Object.assign(new Error("création de musique pas encore prise en charge pour ce fournisseur"), { status: 501 });
+  const r = await ff(racineGoogle(url) + "/models/" + model.replace(/^models\//, "") + ":generateContent", { method: "POST", headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: String(prompt).slice(0, 2000) }] }] }), signal });
+  if (!r.ok) throw await lireErreur(r);
+  const d = await r.json(), part = (d.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData && /audio/.test(p.inlineData.mimeType || ""));
+  if (!part) throw Object.assign(new Error("musique vide"), { status: 502 });
+  const bin = Uint8Array.from(atob(part.inlineData.data), (c) => c.charCodeAt(0)); return new Blob([bin], { type: part.inlineData.mimeType });
+}
+/** Lit un texte avec une voix de la clé de l'utilisateur (format commun /audio/speech). -> Blob (audio) */
+export async function voixPerso({ url, apiKey, model, texte, voix = "", fetchFn, signal = null }) {
+  const ff = fetchFn || ((...a) => fetch(...a));
+  if (estReplicate(url)) return await replicate({ ff, apiKey, model, input: { text: String(texte).slice(0, 4000) }, signal });
+  if (estGoogle(url)) { // Gemini TTS : son brut (PCM 16 bits, 24 kHz) emballé en WAV pour être lu partout
+    const r = await ff("https://generativelanguage.googleapis.com/v1beta/models/" + String(model).replace(/^models\//, "") + ":generateContent", { method: "POST", headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: String(texte).slice(0, 4000) }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voix || "Kore" } } } } }), signal });
+    if (!r.ok) throw await lireErreur(r); const d = await r.json(), p = (d.candidates?.[0]?.content?.parts || []).find((x) => x.inlineData);
+    if (!p) throw Object.assign(new Error("voix vide"), { status: 502 });
+    const pcm = Uint8Array.from(atob(p.inlineData.data), (c) => c.charCodeAt(0)), taux = +((p.inlineData.mimeType || "").match(/rate=(\d+)/) || [])[1] || 24000;
+    if (/wav|mpeg|mp3|ogg/i.test(p.inlineData.mimeType || "")) return new Blob([pcm], { type: p.inlineData.mimeType });
+    const h = new DataView(new ArrayBuffer(44)), ecr = (o, s) => [...s].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+    ecr(0, "RIFF"); h.setUint32(4, 36 + pcm.length, true); ecr(8, "WAVE"); ecr(12, "fmt "); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true); h.setUint32(24, taux, true); h.setUint32(28, taux * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); ecr(36, "data"); h.setUint32(40, pcm.length, true);
+    return new Blob([h.buffer, pcm], { type: "audio/wav" });
+  }
+  const r = await ff(basePerso(url) + "/audio/speech", { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ model, input: String(texte).slice(0, 4000), voice: voix || (/playai/i.test(model) ? "Celeste-PlayAI" : "alloy"), response_format: "mp3" }), signal });
+  if (!r.ok) throw await lireErreur(r); return await r.blob();
+}
+/** Transcrit un son avec la clé de l'utilisateur (format commun /audio/transcriptions). -> texte */
+export async function transcrirePerso({ url, apiKey, model, fichier, langue = "", indice = "", fetchFn, timeoutMs = 45000 }) {
+  const ff = fetchFn || ((...a) => fetch(...a)), ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const fd = new FormData(); fd.append("file", fichier, fichier.name || "audio.webm"); fd.append("model", model); fd.append("response_format", "json");
+    if (/^[a-z]{2}$/.test(langue)) fd.append("language", langue); if (indice) fd.append("prompt", String(indice).slice(0, 400));
+    const r = await ff(basePerso(url) + "/audio/transcriptions", { method: "POST", headers: { Authorization: "Bearer " + apiKey }, body: fd, signal: ctrl.signal });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(raisonErreurFournisseur(d, r.status)); e.status = r.status; throw e; }
+    return String(d.text || "").trim();
   } finally { clearTimeout(t); }
 }
 /** Fait passer l'examen aux candidats (en parallèle). -> [{ id, note (0-3), ms, erreur }] */
@@ -2636,7 +2844,8 @@ export function raisonErreurFournisseur(d, status) {
  */
 export async function listerModelesPerso({ url, apiKey, fetchFn, workerUrl = "", detail = new Map() }) {
   const base = String(url || "").replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
-  const ff = fetchFn || ((...a) => fetch(...a));
+  const ff = fetchAdapte(fetchFn);
+  if (estReplicate(base)) { if (workerUrl) RELAIS_ADAPTATEURS ||= workerUrl; const r = await viaRelais(fetchFn || ((...a) => fetch(...a)), { url: "https://api.replicate.com/v1/account", key: apiKey, methode: "GET" }); if (!r.ok) { const e = await lireErreur(r); e.kind = r.status === 401 || r.status === 403 ? "auth" : "erreur"; throw e; } return CATALOGUE_REPLICATE.slice(); }
   const lire = async (r) => {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) { const e = new Error(d && d.error && !d.error.message && typeof d.error === "string" ? d.error : raisonErreurFournisseur(d, r.status)); e.status = r.status; e.kind = r.status === 401 || r.status === 403 || d.kind === "auth" ? "auth" : d.kind === "network" ? "network" : "erreur"; throw e; }
@@ -2806,10 +3015,12 @@ class NexusAnnuaire {
     if (!id) return;
     const f = String(fonctionnalite || "general").toLowerCase(), a = ((this.avis ??= {})[id] ??= {}), v = (a[f] ??= { p: 0, n: 0 });
     v.p = Math.max(0, v.p + dp); v.n = Math.max(0, v.n + dn);
+    try { const e = this.entrees.get(id); if (e && e.meta && e.meta.reg && this.registre) this.registre.noterAvis(e.meta.reg.m, f, dp, dn); } catch {}
     try { this.surAvis && this.surAvis(this.avis); } catch {}
   }
   bonusAvis(e, f) {
-    const a = this.avis && this.avis[e.id]; if (!a) return 0;
+    const a = this.avis && this.avis[e.id];
+    if (!a) { try { return e.meta && e.meta.reg && this.registre ? this.registre.bonusAvis(e.meta.reg.m, f) : 0; } catch { return 0; } } // avis donnés à ce modèle chez un autre fournisseur
     const v = a[f] || a.general; if (!v) return 0;
     const tot = v.p + v.n; if (tot < 2) return 0;
     const score = (v.p + 1) / (tot + 2);
@@ -3610,14 +3821,14 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     // REGISTRE (v3) : chaque modèle, d'où qu'il vienne, est rangé par FONCTION (conversation, vision, images, transcription,
     // voix, embeddings, tri) sous un nom unique ; ses mesures (réussite, temps) sont partagées par le relais entre tous les
     // utilisateurs, et servent au classement d'une IA encore jamais essayée sur cet appareil.
-    const registre = (this.registre ??= new Registre(stock));
+    const registre = (this.registre ??= new Registre(stock)); this.annuaire.registre = registre;
     const fournReg = (tags, id) => { const t = (tags || []).find((x) => String(x).startsWith("fourn:")); const f = t ? String(t).slice(6) : id; return /^perso-/.test(f) ? "perso:" + f.slice(6) : f; };
     this.annuaire.surMesure = (e, ok, ms) => { if (e && e.meta && e.meta.reg) registre.noter(e.meta.reg.f, e.meta.reg.m, { ok, ms, fonction: e.fonctionnalites.includes("vision") && e.fonctionnalites.length === 1 ? "vision" : "chat" }); };
     const ajoutes = [], refuses = [];
     const T = ["general", "explication_simple", "code", "creative", "translation", "long_context"];
     const nv = (n, extra = {}) => { const o = {}; for (const k of T) o[k] = n; return { ...o, ...extra }; };
     const slug = (m) => String(m).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-    const reg = (id, transport, niveau, cout, poids, tags, modele = null) => {
+    const reg = (id, transport, niveau, cout, poids, tags, modele = null, mesure = true) => {
       if (!transport) { refuses.push({ id, raison: "transport indisponible" }); return; }
       // v1.1 : chaque IA porte l'étiquette de son fournisseur (fourn:xxx) pour séparer panne de modèle et panne de fournisseur
       if (!(tags || []).some((x) => String(x).startsWith("fourn:"))) tags = [...(tags || []), "fourn:" + (["cloudflare", "puter", "groq", "openrouter"].find((x) => (tags || []).includes(x)) || id)];
@@ -3627,7 +3838,9 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       if (en) { const fam = ["groq", "cloudflare", "openrouter", "puter"].find((x) => (tags || []).includes(x)); const mid = modele || String(id);
         const latPrior = VITESSES[mid] || Object.entries(VITESSES).find(([k]) => mid.endsWith(slug(k.replace("@cf/", ""))))?.[1] || (fam ? VITESSE_DEFAUT[fam] : null);
         en.meta = { niveau, cout, poids, modele, latPrior, maxEntree: fam === "groq" ? limiteEntree("groq") : null, reg: { f: fournReg(tags, id), m: mid } }; this.annuaire.restaurerStats(en);
-        try { registre.ajouter(en.meta.reg.f, mid, { type: (tags || []).includes("perso") ? "perso" : "commun", niveaux: { general: niveau.general || 3, code: niveau.code || niveau.general || 3, creatif: niveau.creative || niveau.general || 3, long: niveau.long_context || niveau.general || 3, explication: niveau.explication_simple || niveau.general || 3 } }); } catch {} }
+        // Modèle seulement estimé ici, mais déjà mesuré ailleurs (autre fournisseur, autre utilisateur via le registre partagé) : on reprend son niveau connu
+        if (!mesure) { const k = registre.niveauConnu(mid); if (k) { const nv2 = { general: k.general, explication_simple: k.explication || k.general, code: k.code || k.general, creative: k.creatif || k.general, translation: k.general, long_context: k.long || k.general }; for (const x of Object.keys(en.meta.niveau)) if (nv2[x]) en.meta.niveau[x] = nv2[x]; en.meta.niveauConnu = true; } }
+        try { registre.ajouter(en.meta.reg.f, mid, { mesure, type: (tags || []).includes("perso") ? "perso" : "commun", niveaux: { general: niveau.general || 3, code: niveau.code || niveau.general || 3, creatif: niveau.creative || niveau.general || 3, long: niveau.long_context || niveau.general || 3, explication: niveau.explication_simple || niveau.general || 3 } }); } catch {} }
       ajoutes.push(id);
     };
     // --- IA personnelles (OpenAI-compatibles) : toujours en premier ---
@@ -3644,9 +3857,9 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       } else if (p.model === "*") {
         // Fournisseur ajouté sans choisir de modèle : Nexus a lu sa liste et choisi une équipe (choisirModeles) à l'ajout.
         for (const c of Array.isArray(p.choix) ? p.choix : []) {
-          if (!c || !c.id) continue;
+          if (!c || !c.id || c.indispo) continue; // modèle introuvable au sondage : pas proposé
           const t = this.creerTransportPerso({ url: p.url, apiKey: p.apiKey, model: c.id, fetchFn: ff, cle: base });
-          reg(base + "-" + slug(c.id), t, niveauxPour(c), 0, 0, ["perso", "fourn:" + base], c.id);
+          reg(base + "-" + slug(c.id), t, niveauxPour(c), 0, 0, ["perso", "fourn:" + base], c.id, !c.nonExamine);
           const en = this.annuaire.entrees.get(base + "-" + slug(c.id)); if (en && en.meta && c.lat > 0) en.meta.latPrior = c.lat;
         }
       } else {
@@ -3737,7 +3950,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   /** Envoie au relais les mesures anonymes (modèle, fournisseur, réussite, temps) et récupère celles de tous. */
   async partagerRegistre(workerUrl, fetchFn = null) {
     const R = this.registre, ff = fetchFn || (typeof fetch === "function" ? (...a) => fetch(...a) : null); if (!R || !workerUrl || !ff) return false;
-    try { const r = await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "registre", obs: R.prendreObservations() }) }); if (!r.ok) return false; const j = await r.json(); R.fusionnerPartage(j.perfs || []); R.sauver(); this.appliquerPartage(); return true; }
+    try { const r = await ff(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "registre", obs: R.prendreObservations(), qual: R.prendreQualites ? R.prendreQualites() : [] }) }); if (!r.ok) return false; const j = await r.json(); R.fusionnerPartage(j.perfs || []); if (R.fusionnerQualites && Array.isArray(j.qualites)) R.fusionnerQualites(j.qualites); R.sauver(); this.appliquerPartage(); return true; }
     catch { return false; }
   }
   // ÉCONOMIE DES QUOTAS (v2.0) : longueur maximale adaptée à la question et raisonnement caché réduit (modèles gpt-oss)
@@ -3761,8 +3974,9 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     return { max_tokens: rg.maxTokens || (rg.niveau>=5 || b>=4 ? 12288 : 8192), effort: rg.effort || (rg.niveau>=5 || rg.difficulte==="difficile" ? "high" : b<=2 ? "low" : "medium") };
   }
   // IA personnelle : n'importe quelle API compatible OpenAI (Groq, OpenRouter, Mistral, DeepSeek, OpenAI, Together, Cerebras…)
-  creerTransportPerso({ url, apiKey, model, fetchFn, cle = "" }) {
-    if (!url || !apiKey || !model || !fetchFn) return null;
+  creerTransportPerso({ url, apiKey, model, fetchFn: ff0, cle = "" }) {
+    if (!url || !apiKey || !model || !ff0) return null;
+    const fetchFn = fetchAdapte(ff0); // adaptateur du fournisseur (Claude…) si besoin
     const u = /\/chat\/completions\/?$/.test(url) ? url : url.replace(/\/+$/, "") + "/chat/completions";
     const corps = this;
     const estReseau = (e) => { const m = String(e && e.message || e).toLowerCase(); return (e && (e.name === "TypeError" || e.status === 0)) || /failed to fetch|load failed|networkerror|cors|réseau|reseau/.test(m); };
