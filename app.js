@@ -93,18 +93,13 @@ let fluxRaf=0;
 const presDuBas=el=>el.scrollHeight-el.scrollTop-el.clientHeight<160;
 function fluxPeindre(){fluxRaf=0;const e=document.getElementById('typ');if(!e||!st.flux)return;const box=$('#msgs'),colle=presDuBas(box);e.classList.add('flux');e.innerHTML=md(st.flux)+'<span class="caret" aria-hidden="true"></span>';if(colle)box.scrollTop=box.scrollHeight}
 const fluxRecevoir=tok=>t=>{if(!vivant(tok))return;const x=TACHES.get(tok);x.flux=t;if(x.c===st.cur&&!fluxRaf)fluxRaf=requestAnimationFrame(fluxPeindre)};
-// ---------- Accueil : salutation personnelle + 4 cartes tirées au hasard, qui montrent tout ce que Nexus sait faire ----------
-const CARTES=[{i:'nuage',t:'Météo',s:'Quel temps fait-il à Paris ?',q:'Météo Paris'},{i:'euro',t:'Devises',s:'100 euros en dollars'},{i:'calcul',t:'Calcul exact',s:'(12 + 8) × 3 / 4'},{i:'calendrier',t:'Dates',s:'Combien de jours avant Noël ?'},
- {i:'cerveau',t:'Comprendre',s:'Explique-moi les trous noirs simplement'},{i:'code',t:'Code',s:'Écris une fonction JavaScript qui trie une liste'},{i:'plume',t:'Écriture',s:'Aide-moi à écrire un message poli à mon propriétaire'},{i:'globe',t:'Traduction',s:'Traduis « bon appétit » en japonais'},
- {i:'image',t:'Créer une image',s:'Génère une image d\'un phare au coucher du soleil'},{i:'journal',t:'Actualité',s:'Quelles sont les dernières nouvelles de la science ?'},{i:'toque',t:'Cuisine',s:'Une idée de dîner rapide avec des œufs'},{i:'carte',t:'Voyage',s:'Idées de week-end en Bretagne'},
- {i:'trombone',t:'Fichiers',s:'Joins un PDF, une photo, un audio ou une vidéo : je les analyse'},{i:'micro',t:'Dictée',s:'Touche le micro et parle : j\'écris pour toi'},{i:'ampoule',t:'Idées',s:'Donne-moi 5 idées de cadeau originales'},{i:'crayon',t:'Corriger',s:'Corrige : je suis aller au marché hier'}];
+// ---------- Accueil : salutation personnelle + 4 façons de commencer ----------
 // Quatre façons de commencer : un début de phrase à compléter (Nexus choisit ensuite la meilleure IA pour ce type de demande)
 const INTENTS=[['ecrire','plume','Écrire','Écris '],['coder','code','Coder','Écris un code qui '],['apprendre','cerveau','Apprendre','Explique-moi simplement '],['imaginer','image','Imaginer','Génère une image de ']];
-function tirer(n){const a=[...CARTES];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a.slice(0,n)}
 const puterVisible=()=>!puterOK&&!!window.puter&&S.g('fr_ok',false);
 function pillsHtml(){let inst=false;try{inst=installVisible()}catch{}return'<div class="pills"><button id="pbadge" class="pbadge" data-a="pcn" type="button" style="display:'+(puterVisible()?'inline-flex':'none')+'">'+ic('etincelles',15)+' Débloquer plus d\'IA gratuites</button>'+(inst?'<button class="pbadge" data-a="instpill" type="button">'+ic('installer',15)+' Installer l\'appli</button>':'')+'</div>'}
-function welcome(){if(!st.sug)st.sug=tirer(4);const p=prenomMem(),h=new Date().getHours();
-  return'<div class="wel"><h1 class="wel-t">'+(h>=5&&h<18?'Bonjour':'Bonsoir')+(p?' '+esc(p):'')+'</h1><p class="wel-s">Comment puis-je t\'aider ?</p>'+'<div class="intents" role="group" aria-label="Commencer par">'+INTENTS.map(([k,ico,t,pre])=>'<button type="button" data-pre="'+esc(pre)+'">'+ic(ico,16)+' '+t+'</button>').join('')+'</div>'+(()=>{const a=assistantCourant();return'<button type="button" class="as-tete" data-a="asmenu">'+esc(a.e)+' '+esc(a.nom)+' ▾</button>'})()+'<div class="cartes">'+st.sug.map(x=>'<button class="carte" type="button" data-q="'+esc(/^(Joins|Touche)/.test(x.s)?'':(x.q||x.s))+'"><span class="ci" aria-hidden="true">'+ic(x.i,19)+'</span><b>'+esc(x.t)+'</b><small>'+esc(x.s)+'</small></button>').join('')+'</div>'+pillsHtml()+'</div>'}
+function welcome(){const p=prenomMem(),h=new Date().getHours();
+  return'<div class="wel"><h1 class="wel-t">'+(h>=5&&h<18?'Bonjour':'Bonsoir')+(p?' '+esc(p):'')+'</h1><p class="wel-s">Comment puis-je t\'aider ?</p>'+'<div class="intents" role="group" aria-label="Commencer par">'+INTENTS.map(([k,ico,t,pre])=>'<button type="button" data-pre="'+esc(pre)+'">'+ic(ico,16)+' '+t+'</button>').join('')+'</div>'+(()=>{const a=assistantCourant();return'<button type="button" class="as-tete" data-a="asmenu">'+esc(a.e)+' '+esc(a.nom)+' ▾</button>'})()+pillsHtml()+'</div>'}
 function syncAv(){const b=document.getElementById('bgav');if(!b)return;const c=cur0(),v=document.querySelector('.v.on'),chat=!v||v.id==='v-chat';const k=chat?((!c||!c.m.length)?'home':'chat'):'off';if(b.className!==k)b.className=k}
 const avw=document.querySelector('#bgav .avw');let dernierAv='';
 function animAv(){if(document.hidden||!avw)return;const c=cur0();if(c&&c.m.length&&Math.random()<.5)return;const k=['doWave','doWink','doSpin','doHop'].filter(x=>x!==dernierAv)[Math.floor(Math.random()*3)];dernierAv=k;avw.classList.add(k);setTimeout(()=>avw.classList.remove(k),2400)}
@@ -124,7 +119,6 @@ function demarrerTache(c,msg){const tok=st.req=(st.req||0)+1;TACHES.set(tok,{c:c
 function finirTache(tok){const t=TACHES.get(tok);if(!t)return;TACHES.delete(tok);try{rhistSiVisible()}catch{}
   // terminée dans une autre conversation que celle affichée : on le signale (toast + point dans l'historique)
   if(t.c!==st.cur){const c=st.convs.find(x=>x.id===t.c);if(c&&!t.stop){c.nonLu=1;save();toast('Réponse prête dans « '+String(c.t||'une conversation').slice(0,40)+' »');notifier('Nexus a terminé',String(c.t||'').slice(0,60))}}}
-const nbTachesAilleurs=()=>[...TACHES.values()].filter(t=>t.c!==st.cur).length;
 // st.busy / st.msg / st.flux : ceux de la conversation AFFICHÉE (l'interface ne bloque que celle-là)
 Object.defineProperty(st,'busy',{configurable:true,get(){return tacheAffichee()?1:0},set(v){if(!v){const k=tacheAffichee();if(k)TACHES.delete(k)}}});
 Object.defineProperty(st,'msg',{configurable:true,get(){const k=tacheAffichee();return k?TACHES.get(k).msg:''},set(v){const k=tacheAffichee();if(k)TACHES.get(k).msg=v}});
@@ -380,7 +374,13 @@ async function executerOutils(c,r,raw,tok){const dire=o=>{if(vivant(tok))say(c,o
   const o=r.outils.find(x=>x.nom!=='minuteur');if(!o)return fait;
   const d=String(o.args.demande||o.args.description||'').trim(),q=d.length>=6?d:raw;JN.log('outil_ia',{nom:o.nom});
   if(o.nom==='mail'||o.nom==='sms'||o.nom==='agenda'){const ac={...(ACT.detecterAction(raw)||{}),type:o.nom};await faireAction(c,ac,raw+(d&&d!==raw?'\n('+d+')':''),tok);return true}
-  if(o.nom==='appli'){await faireAppli(c,q,tok);return true}
+  if(o.nom==='appli'){
+    // Une mini-appli seulement si on en demande une (journal : « Lance un dé » donnait une appli au lieu d'un simple tirage).
+    const n0=nm(raw),veut=MA.estDemandeAppli(raw)||/\b(appli|application|jeu|quiz+|simulateur|calculatrice|calculateur|outil|generateur|chronometre|compteur|interactif|interactive|amuse|jouer)\b/.test(n0)||(n0.split(' ').length>=5&&!/^(ok|oui|non|merci|d accord|super|cool|parfait)\b/.test(n0)); // une phrase courte (« Lance un dé ») = une réponse simple
+    if(veut){await faireAppli(c,q,tok);return true}
+    JN.log('outil_ia_ecarte',{nom:'appli'});r.outils=[];
+    if(!String(r.texte||'').trim()){nx.outilsActifs=false;try{const r2=await nx.recevoirAutonome({texte:raw,enLigne:true,sansLocal:true,onToken:fluxRecevoir(tok)});r.texte=r2.texte;r.panne=r2.panne;r.via=r2.via;r.transportId=r2.transportId}catch{}finally{nx.outilsActifs=true}}
+    return fait}
   if(o.nom==='image'){await genImage(c,q,tok);return true}
   return fait}
 // ---------- Envoi d'un message ----------
@@ -401,7 +401,7 @@ async function send(t0){
   stopMic();st.card=null;$('#in').value='';$('#in').style.height='auto';S.s('brouillon','');
   const att=pf,c=cur();if(!c.m.length&&!c.assistant&&st.assistantSuivant)c.assistant=st.assistantSuivant;if(!c.m.length&&!c.projet&&st.projetSuivant)c.projet=st.projetSuivant;
   if(!horsLigne()&&restant('messages')===0){toast('Limite de messages du jour atteinte pour ton offre ('+infoOffre().nom+').');return}
-  nx.instructionsPerso=String(S.g('instructions','')||'');nx.outilsActifs=true;const HL=horsLigne();if(!HL)compter('messages');nx.routeurPur=!HL;const avantRed=preparerAssistant(raw);raw=redresser(avantRed,new Set(S.g('sanscorr',[])));
+  nx.instructionsPerso=String(S.g('instructions','')||'')+(st.vocal?'\nCONVERSATION VOCALE : ta réponse sera lue à voix haute. Réponds comme à l\'oral, en 2 à 4 phrases courtes et naturelles : pas de liste, pas de titre, pas de tableau, pas d\'emoji, pas de mise en forme. Si le sujet demande plus, donne l\'essentiel puis propose d\'en dire plus.':'');nx.outilsActifs=true;const HL=horsLigne();if(!HL)compter('messages');nx.routeurPur=!HL;const avantRed=preparerAssistant(raw);raw=redresser(avantRed,new Set(S.g('sanscorr',[])));
   // « Compris : … » : la demande a été comprise autrement qu'écrite (fautes, SMS) ; l'utilisateur peut dire « Ce n'est pas ça ».
   const sansPonct=x=>String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9%]+/g,' ').trim(),compris=sansPonct(avantRed)!==sansPonct(raw)&&avantRed===brut?raw:null;nx.forcerIA=forcerIci||c.ia||null;if(nx.forcerIA){const tk=tacheAffichee();if(tk)TACHES.get(tk).forcer=nx.forcerIA}{const p=projetDe(cur0());nx.projet=p?{nom:p.nom,notes:p.notes||''}:null}
   if(att){pf=null;chip()}
@@ -439,7 +439,9 @@ async function send(t0){
         const recents=c.m.slice(0,-1).filter(x=>x.r==='ai'&&!x.err).slice(-2),derniere=[...recents].reverse().find(x=>x.appli)||null,mentionne=/\b(appli|application|jeu|quiz+|simulateur|calculatrice|calculateur|outil)\b/.test(nm(raw));
         const baseA=choisie||(derniere&&MA.estModificationAppli(raw)?derniere:null)||(!AP.test(raw)&&mentionne&&MA.estModificationAppli(raw)?[...c.m].reverse().find(x=>x.r==='ai'&&x.appli):null);
         if(st.horsLigne){}else if(baseA&&!AP.test(raw)&&!(MA.estDemandeAppli(raw)&&!MA.estModificationAppli(raw))){await faireAppli(c,raw,tok,baseA);return}
-        if(st.appli||AP.test(raw)||(dec?AD==='appli':MA.estDemandeAppli(raw))){st.appli=false;majModes();await faireAppli(c,raw.replace(AP,'').trim()||raw,tok);return}}
+        // Le routeur seul ne suffit plus (journal : « Ok » et « Lance un dé » créaient une appli) : il faut une vraie demande de création,
+        // ou un mot d'appli (jeu, quiz, simulateur…) avec une décision sûre du routeur.
+        if(st.appli||AP.test(raw)||MA.estDemandeAppli(raw)||(dec&&AD==='appli'&&mentionne&&(dec.confiance==null||dec.confiance>=0.6))){st.appli=false;majModes();await faireAppli(c,raw.replace(AP,'').trim()||raw,tok);return}}
       const T0=await needTools().catch(()=>null);
       if(T0&&!st.horsLigne&&(dec?AD==='image':/image|photo|illustration|dessin|logo|affiche|portrait|paysage|visuel/i.test(raw))){const gp=T0.parseImageRequest(raw)||(AD==='image'?raw.replace(/^\s*(?:dessine|crée|cree|fais|génère|genere)(?:[- ]moi)?\s+/i,'').trim():null);if(gp){JN.log('route',{via:'image',prompt:gp});await genImage(c,gp,tok);return}}
       const RQ=/^\s*recherche approfondie\s*[:,\-–]?\s*/i;
@@ -469,7 +471,7 @@ async function send(t0){
       const suite=c.m.filter(x=>x.r==='ai').length>0&&(/^(et|mais|alors|du coup|ok et|d accord et)\b/.test(nm(raw))||/\b(il|elle|ils|elles|lui|leur|son|sa|ses|ce|cette|ces|ca|cela|celui|celle|le meme|la meme)\b/.test(nm(raw))&&nm(raw).split(' ').length<=9);
       if(!pageInfo&&!suite&&!HL&&T0&&!calc&&!l&&(dec?(dec.web||T0.needsWeb(raw)):(T0.isFactual(raw)||(T0.estFrais&&T0.estFrais(raw))||(webOk&&T0.needsWeb(raw))))){
         wait('Nexus cherche sur Internet…');
-        try{if(webOk)audCompte('web');let rq=[];if(webOk&&dec&&dec.web){try{rq=await Promise.race([nx.sousRequetes(raw,2),new Promise(r=>setTimeout(()=>r([]),5000))])}catch{rq=[]}rq=(rq||[]).filter(x=>norm(x)!==norm(raw))}webInfo=await T0.searchWeb(raw,{timeout:6000,workerUrl:WORKER_URL,workerWebOk:webOk,requetes:rq,lire:webOk?3:0});if(webInfo.found&&webInfo.sources.length)srcs=webInfo.sources;JN.log('recherche_web',{q:raw,wikipedia:!!webInfo.wiki,web:webInfo.web.length,duckduckgo:!!webInfo.ddg,erreurs:webInfo.erreurs,wiki:webInfo.wiki&&webInfo.wiki.title});if(webInfo.found)web=webInfo.context}catch(e){JN.log('recherche_web_erreur',{msg:String(e&&e.message||e)})}
+        try{if(webOk)audCompte('web');let rq=[];if(webOk&&dec&&dec.web&&!st.vocal){try{rq=await Promise.race([nx.sousRequetes(raw,2),new Promise(r=>setTimeout(()=>r([]),5000))])}catch{rq=[]}rq=(rq||[]).filter(x=>norm(x)!==norm(raw))}webInfo=await T0.searchWeb(raw,{timeout:6000,workerUrl:WORKER_URL,workerWebOk:webOk,requetes:rq,lire:webOk?3:0});if(webInfo.found&&webInfo.sources.length)srcs=webInfo.sources;JN.log('recherche_web',{q:raw,wikipedia:!!webInfo.wiki,web:webInfo.web.length,duckduckgo:!!webInfo.ddg,erreurs:webInfo.erreurs,wiki:webInfo.wiki&&webInfo.wiki.title});if(webInfo.found)web=webInfo.context}catch(e){JN.log('recherche_web_erreur',{msg:String(e&&e.message||e)})}
       }
     }
     let fichier=null,texte=raw;
@@ -512,7 +514,7 @@ async function send(t0){
     if(!err&&!st.routineEnCours)notifier('Nexus a répondu',String(r.texte||'').replace(/[*#_`>|]/g,'').slice(0,140));
     if(!err&&vivant(tok)){const bl=blocsCode(r.texte),b=bl.findIndex(x=>EXE.langageExecutable(x.lg)==='python');if(b>=0&&(att&&att.donnee||donnees(c).size&&/\b(analyse|graphique|courbe|diagramme|histogramme|statistique|moyenne|tableau|donnees)\w*/.test(nm(raw))||/\b(execute|lance|fais tourner|teste|simule|trace)\w*|\bcode python\b.*\b(calcul|affiche)/.test(nm(raw))))executerBloc(c,c.m.length-1,b)}
   }catch(e){L('send_error',{msg:String(e&&e.message||e),pile:String(e&&e.stack||'').slice(0,600)});dire(c,{p:'local',err:1,c:'Un problème inattendu m\'a empêché de répondre. Réessaie ; si cela recommence, signale-le dans Réglages → Aide et contact.'})}
-  finally{const ici=TACHES.has(tok)&&TACHES.get(tok).c===st.cur;finirTache(tok);nx.forcerIA=null;if(ici||!tacheAffichee()){st.sug=null;$('#sb').innerHTML=st.busy?IC_STOP:IC_SEND;updSb();render()}}
+  finally{const ici=TACHES.has(tok)&&TACHES.get(tok).c===st.cur;finirTache(tok);nx.forcerIA=null;if(ici||!tacheAffichee()){$('#sb').innerHTML=st.busy?IC_STOP:IC_SEND;updSb();render()}}
 }
 // Recherche approfondie : plusieurs recherches complémentaires, lecture des meilleures pages, puis un rapport structuré et sourcé.
 async function rechercheApprofondie(c,q,tok,T,mission=false){const dire=o=>{if(vivant(tok))say(c,o)};JN.log(mission?'mission':'recherche_approfondie',{});
@@ -718,7 +720,7 @@ const persoId=p=>'perso-'+slugp(p.nom||p.model);
 const INP='style="width:100%;margin-top:6px;padding:10px;border-radius:10px;border:1px solid var(--line);font:inherit;background:var(--card);color:var(--tx)"';
 const NOMS={cloudflare:'Cloudflare',puter:'Puter',groq:'Groq',openrouter:'OpenRouter'};
 const nomFourn=f=>NOMS[f]||(String(f).startsWith('perso-')?((st.perso.find(p=>persoId(p)===f)||{}).nom||f.slice(6)):f);
-function testHtml(){return st.tests.length?st.tests.map(t=>'<div class="set-line"><b style="font-weight:600">'+esc(t.nom)+'</b><span class="h">'+(t.ok?'✅ répond · '+esc(t.d):(t.ok===null?'— '+esc(t.d):'❌ '+esc(t.d)))+'</span></div>').join(''):''}
+function testHtml(){return st.tests.length?st.tests.map(t=>'<div class="set-line"><b style="font-weight:600">'+esc(t.nom)+'</b><span class="h">'+(t.enCours?'⏳ test en cours…':t.ok?'✅ répond · '+esc(t.d):(t.ok===null?'— '+esc(t.d):'❌ '+esc(t.d)))+'</span></div>').join(''):''}
 // ---- Apparence : thème (Nexus / Acier / Neutre) et mode (clair / sombre / automatique) ----
 const THEMES=[['nexus','Nexus','linear-gradient(135deg,#8b5cff,#c86bff)'],['acier','Acier','linear-gradient(135deg,#2f6fb0,#2a9d8f)'],['neutre','Neutre','linear-gradient(135deg,#2b2b2b,#9a9a9a)']];
 function appliquerApparence(){
@@ -795,7 +797,7 @@ b='<div class="set-note">Ce que Nexus doit savoir sur toi et la façon dont il d
 b+='<div class="set-sub">Mes routines</div>'+(routines().length?routines().map(r=>'<div class="set-line"><span style="flex:1"><b>'+esc(r.demande)+'</b><br><small class="h">'+esc(ACT.decrireRoutine(r))+'</small></span><button class="ib" data-a="rtdel" data-id="'+esc(r.id)+'" title="Supprimer" aria-label="Supprimer la routine '+esc(r.demande)+'">✕</button></div>').join(''):'<div class="set-note">Aucune pour l\'instant. Écris par exemple : « Chaque matin, fais-moi un résumé de l\'actualité ».</div>')+'<div class="set-note">Une routine se lance toute seule une fois par jour, quand tu ouvres Nexus après l\'heure prévue. Tout reste sur cet appareil.</div>';
 h+=acc('perso','etincelles','Personnalisation','Tes consignes pour Nexus, tes assistants, tes routines',b);
 // 4. Mémoire et voix
-b='<div class="set-note">Nexus retient, sur cet appareil, ce que tu lui demandes de retenir et les informations durables que tu lui confies (prénom, ville, goûts…). Jamais un état passager ni un message que tu fais écrire pour quelqu\'un d\'autre. Tu peux tout effacer ici.</div>'+memHtml()+'<div class="set-sub">Voix de Nexus</div><div class="set-note">Nexus lit les réponses avec la voix de ton appareil (gratuit, hors connexion).</div><select id="voxsel" aria-label="Voix de lecture" '+INP+'><option value="">Voix de l\'appareil : automatique</option>'+voixFR().map(v=>'<option value="'+esc(v.name)+'"'+(v.name===voixNom?' selected':'')+'>'+esc(v.name)+'</option>').join('')+'</select><button class="b2" data-a="voxt">'+ic('ecouter',16)+' Écouter un exemple</button>';
+b='<div class="set-note">Nexus retient, sur cet appareil, ce que tu lui demandes de retenir et les informations durables que tu lui confies (prénom, ville, goûts…). Jamais un état passager ni un message que tu fais écrire pour quelqu\'un d\'autre. Tu peux tout effacer ici.</div>'+memHtml()+'<div class="set-sub">Voix de Nexus</div><div class="set-note">Nexus lit les réponses avec la voix de ton appareil (gratuit, hors connexion) et choisit seul la plus naturelle. Sur iPhone, pour une voix bien plus naturelle : Réglages → Accessibilité → Contenu énoncé → Voix → Français → télécharge <b>Audrey (premium)</b> ou <b>Aurélie (premium)</b>. Les voix Siri ne sont pas accessibles aux applis web.</div><select id="voxsel" aria-label="Voix de lecture" '+INP+'><option value="">Voix de l\'appareil : automatique</option>'+voixTriees().map(v=>'<option value="'+esc(idVoix(v))+'"'+(idVoix(v)===voixNom||v.name===voixNom?' selected':'')+'>'+esc(nomVoix(v))+'</option>').join('')+'</select><button class="b2" data-a="voxt">'+ic('ecouter',16)+' Écouter un exemple</button>';
 h+=acc('mem','cerveau','Mémoire et voix','Ce que Nexus retient, voix de lecture',b);
 // 5. Confidentialité et données
 b='<label class="set-line sw" style="gap:10px"><input type="checkbox" id="aud-on"'+(audActif()?' checked':'')+'><span style="font-size:13px;flex:1">Mesure d\'audience <b>anonyme</b> : compter ma visite (aucun contenu, aucun identifiant conservé).</span></label>'
@@ -836,13 +838,16 @@ async function tests(){const b=$('#tt');b.disabled=true;b.textContent='Test en c
   // Un modèle qui échoue est signalé au routage (écarté 24 h s'il est introuvable) : la conversation ne tombera plus dessus.
   const par={};for(const e of entrees().filter(e=>e.actif!==false&&!e.horsCatalogue&&!(e.fonctionnalites||[]).includes('vision'))){const f=A.fournisseurDe(e);(par[f]??=[]).push(e)}
   const taches=Object.entries(par).map(([f,l])=>[f,l.sort((a,b)=>(a.meta?.cout??5)-(b.meta?.cout??5)).filter(e=>!A.modeleEnPause(e)).slice(0,4)]).filter(([,l])=>l.length);
-  const essai=async e=>{const ac2=new AbortController();return Promise.race([e.transport({fonctionnalite:e.fonctionnalites[0],messages:[{role:'user',content:'1'}],signal:ac2.signal,test:true}),new Promise((_,ko)=>setTimeout(()=>{ac2.abort();ko(Object.assign(new Error('délai dépassé'),{status:408,kind:'timeout'}))},15000))])};
+  const essai=async e=>{const ac2=new AbortController();return Promise.race([e.transport({fonctionnalite:e.fonctionnalites[0],messages:[{role:'user',content:'1'}],signal:ac2.signal,test:true}),new Promise((_,ko)=>setTimeout(()=>{ac2.abort();ko(Object.assign(new Error('délai dépassé (8 s)'),{status:408,kind:'timeout'}))},8000))])};
   const un=async([f,l])=>{const nom=nomFourn(f);let ecartes=0,der='';
     for(const e of l){const t0=Date.now();try{const r=await essai(e);if(r&&String(r.texte||'').trim()){A.leverPanneFournisseur(f);e.panneJusqua=0;return{nom,ok:true,d:((Date.now()-t0)/1000).toFixed(1)+' s'+(ecartes?' · '+ecartes+' modèle(s) indisponible(s) écarté(s)':'')}}der='réponse vide';A.signalerEchec(e,Object.assign(new Error('Réponse vide'),{kind:'empty'}))}
       catch(x){der=String(x&&x.message||x);ecartes++;A.signalerEchec(e,x);if(A.fournisseurEnPause(f))break}}
     const conseil=/data policy|no endpoints/i.test(der)?' · OpenRouter : sur openrouter.ai → Settings → Privacy, autorise les modèles gratuits, sinon Nexus utilise les autres IA':/401|403|auth/i.test(der)?' · clé refusée (vérifie que tu l\'as bien copiée)':(/failed to fetch|load failed|networkerror/i.test(der)&&/^perso-/.test(f))?' · ce fournisseur bloque l\'appel direct depuis le navigateur ; mets à jour le relais Nexus (Worker) pour que ta clé fonctionne quand même':'';
     return{nom,ok:false,d:der.replace(/^.*?(\d{3})\s*:?\s*/,'erreur $1 : ').slice(0,90)+conseil}};
-  st.tests=await Promise.all(taches.map(un));
+  // Tous les fournisseurs en même temps ; chaque résultat s'affiche dès qu'il arrive (on n'attend plus le plus lent).
+  // Un fournisseur a 20 s au plus en tout (chaque modèle : 8 s), puis il est noté « trop lent ».
+  st.tests=taches.map(([f])=>({nom:nomFourn(f),enCours:true}));const maj=()=>{const r=$('#tres');if(r)r.innerHTML=testHtml()};maj();
+  await Promise.all(taches.map((t,i)=>Promise.race([un(t),new Promise(r=>setTimeout(()=>r({nom:nomFourn(t[0]),ok:false,d:'trop lent (plus de 20 s) : Nexus utilise les autres IA en attendant'}),20000))]).then(res=>{st.tests[i]=res;maj()})));
   if(!puterOK)st.tests.push({nom:'Puter',ok:null,d:'non connecté'});
   st.tests.push({nom:'Relais Nexus (Worker)',ok:cfV>=2,d:cfV>=2?'v'+cfV+(cfV>=3?' · Groq '+(cfCaps.groq?'✓':'—')+' · OpenRouter '+(cfCaps.openrouter?'✓':'—')+' · Web '+(cfCaps.web?'✓':'—')+' · Journal '+(cfCaps.journal?'✓':'—'):' (à mettre à jour)'):'indisponible'});
   const ep=Object.values(A.etatFournisseurs()).reduce((a,o)=>a+o.modelesEnPanne.length,0);if(ep)st.tests.push({nom:'Modèles écartés',ok:null,d:ep+' modèle(s) en pause temporaire (les autres du même fournisseur restent utilisés)'});
@@ -853,7 +858,7 @@ $('#v-set').addEventListener('change',e=>{const t=e.target;
   if(t.id==='aud-on'){S.s('aud',t.checked);JN.log('audience_reglage',{etat:t.checked?'accepte':'refuse'});return}
   if(t.id==='tel-on'){S.s('tel',t.checked);JN.log('telemetrie',{etat:t.checked?'accepte':'refuse'});if(t.checked)envoyerRapport();return}
   if(t.id==='pa-tpl'){const m=MODELES_PERSO[+t.value];$('#pa-nom').value=m.nom==='Autre'?'':m.nom;$('#pa-url').value=m.url;$('#pa-model').value=m.model;$('#pa-dl').innerHTML=modelesDe(m).map(x=>'<option value="'+esc(x)+'">').join('');$('#pa-aide').textContent=m.aide?'Clé à créer sur : '+m.aide:'Indique l\'adresse de base de l\'API (elle se termine souvent par /v1).';return}
-  if(t.dataset.paOn!==undefined){const p=st.perso[+t.dataset.paOn];if(p){p.actif=t.checked;if(t.checked&&p.probleme){delete p.examen;delete p.probleme}S.s('perso',st.perso);JN.log('perso_bascule',{nom:p.nom,actif:t.checked});location.reload()}}});
+  if(t.dataset.paOn!==undefined){const p=st.perso[+t.dataset.paOn];if(p){p.actif=t.checked;if(t.checked&&p.probleme){delete p.examen;delete p.probleme}S.s('perso',st.perso);JN.log('perso_bascule',{nom:p.nom,actif:t.checked});const y=($('#v-set')||{}).scrollTop||0;configurer();rset();upd();const vs=$('#v-set');if(vs)vs.scrollTop=y;toast(p.nom+(t.checked?' activée':' désactivée'))}}});
 $('#v-set').addEventListener('click',async e=>{const el=e.target.closest('[data-a]');const a=el?el.dataset.a:null;if(!a)return;
   if(a==='ccm'){commentCaMarche();return}if(a==='rtdel'){S.s('routines',routines().filter(r=>r.id!==el.dataset.id));toast('Routine supprimée');rset();return}if(a==='revisite'){view('chat');setTimeout(()=>visite(0),300);return}
   if(a==='theme'){S.s('theme',el.dataset.k);appliquerApparence();rset();return}
@@ -914,7 +919,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(!b
 // Nouvelle conversation : l'avatar revient au centre ; une animation ponctuelle en cours (clin d'œil, tour…) est arrêtée proprement.
 function reAv(){const w=document.querySelector('#bgav .avw');if(!w)return;w.classList.remove('doWave','doWink','doSpin','doHop');const b=document.getElementById('bgav');if(b){b.style.removeProperty('opacity');b.style.removeProperty('transform')}}
 function rhistSiVisible(){const v=document.querySelector('#v-hist');if(v&&(v.classList.contains('on')||LARGE.matches))rhist()}
-function newChat(dansProjet=null){pf=null;chip();st.sug=null;st.cur=null;st.assistantSuivant=null;st.projetSuivant=typeof dansProjet==='string'?dansProjet:null;setTimeout(majModes,0);nx.effacerConversation();save();render();view('chat');syncAv();reAv();requestAnimationFrame(syncAv);setTimeout(syncAv,120)}
+function newChat(dansProjet=null){pf=null;chip();st.cur=null;st.assistantSuivant=null;st.projetSuivant=typeof dansProjet==='string'?dansProjet:null;setTimeout(majModes,0);nx.effacerConversation();save();render();view('chat');syncAv();reAv();requestAnimationFrame(syncAv);setTimeout(syncAv,120)}
 $('#sb').onclick=()=>send();
 function basculerMenu(b){const mm=b.parentElement.querySelector('.mmenu'),ouvrir=mm.hidden;fermerMenus();if(!ouvrir)return;{const sc=b.closest('#msgs,#v-hist');basculerMenu.pos=sc?{el:sc,top:sc.scrollTop}:null}mm.hidden=false;b.setAttribute('aria-expanded','true');const r=b.getBoundingClientRect(),w=mm.offsetWidth,h=mm.offsetHeight;mm.style.left=Math.max(8,Math.min(r.right-w,innerWidth-w-8))+'px';mm.style.top=Math.max(8,Math.min(r.top>innerHeight/2?r.top-h-6:r.bottom+6,innerHeight-h-8))+'px';const p=mm.querySelector('button');if(p)p.focus()}
 function fermerMenus(){for(const x of document.querySelectorAll('.mmenu:not([hidden])')){x.hidden=true;const bt=x.parentElement.querySelector('[data-a="plus"]');if(bt)bt.setAttribute('aria-expanded','false')}}
@@ -999,9 +1004,9 @@ async function ouvrirVocal(){fermerOutils();if(st.busy){toast('Attends la fin de
   // Phrase d'accueil dite tout de suite, dans le geste de l'utilisateur : c'est ce qui autorise la voix sur iPhone.
   try{const u=new SpeechSynthesisUtterance('Je t\'écoute.');u.lang='fr-FR';const v=meilleureVoix();if(v)u.voice=v;speechSynthesis.speak(u)}catch{}
   let V;try{V=await import('./vocal.js')}catch{toast('Conversation vocale indisponible');return}
-  V.ouvrirVocal({navigateur:navig,toast,journal:(t,d)=>JN.log(t,d),voix:meilleureVoix,preparer:t=>phrases(pourLire(t).slice(0,3000)),
-    transcrire:async b=>{const t=await MED.transcrire(new File([b],'vocal.'+(/mp4/.test(b.type)?'m4a':'webm'),{type:b.type}),WORKER_URL);return ponctuer(t.texte||'')},
-    repondre:async t=>{const n0=cur().m.length;await send(t);const c=cur0(),m=c&&c.m[c.m.length-1];return m&&m.r==='ai'&&c.m.length>n0+1?(m.img?'Voici l\'image demandée, elle est affichée à l\'écran.':m.c):''}})}
+  V.ouvrirVocal({navigateur:navig,toast,journal:(t,d)=>JN.log(t,d),voix:meilleureVoix,preparer:t=>phrases(pourLire(t).slice(0,1800)),
+    transcrire:async b=>{const t=await MED.transcrire(new File([b],'vocal.'+(/mp4/.test(b.type)?'m4a':'webm'),{type:b.type}),WORKER_URL,{langue:langueParole(),indice:indiceParole()});return ponctuer(t.texte||'')},
+    repondre:async t=>{const n0=cur().m.length;st.vocal=true;try{await send(t)}finally{st.vocal=false}const c=cur0(),m=c&&c.m[c.m.length-1];return m&&m.r==='ai'&&c.m.length>n0+1?(m.img?'Voici l\'image demandée, elle est affichée à l\'écran.':m.c):''}})}
 // ---------- Minuteurs (sur l'appareil) : alerte sonore, vibration et notification ----------
 const MINUTEURS=new Map();
 function dureeTexte(t){const n=String(t).replace(/,/g,'.');let s=0,ok=false;const re=/(\d+(?:\.\d+)?)\s*(h(?:eures?)?|min(?:utes?)?|mn|m(?![a-z])|s(?:ec(?:ondes?)?)?)(?:\s*(\d{1,2})(?!\s*[a-z]))?/g;let x;
@@ -1180,11 +1185,16 @@ const INTERRO=/^(qui|que|quoi|quand|où|ou|comment|pourquoi|combien|quel|quelle|
 function ponctuer(t){t=String(t||'').replace(/\s+/g,' ').trim();if(!t)return t;t=t[0].toUpperCase()+t.slice(1);if(/[.!?…]$/.test(t))return t;if(INTERRO.test(t))return t+' ?';return t.split(' ').length>=6?t+'.':t}
 function stopMic(){micOn=false;micBase='';if(rec){try{rec.onresult=null;rec.onend=null;rec.onerror=null;rec.abort?rec.abort():rec.stop()}catch{}rec=null}$('#mic').classList.remove('on')}
 // Dictée par enregistrement + transcription : fonctionne partout (iPhone en app installée compris), 2 min au plus.
-let enreg=null,enregT=0;
+let enreg=null,enregT=0;const dicteeDirect={t:0,base:'',fini:true};
 async function dicteeEnreg(){
-  if(enreg){const e=enreg;enreg=null;clearTimeout(enregT);$('#mic').classList.remove('on');const d=e.duree(),blob=await e.arreter();if(d<0.7){toast('Trop court');return}
-    toast('Transcription…');try{const t=await MED.transcrire(new File([blob],'dictee.'+(/mp4/.test(blob.type)?'m4a':'webm'),{type:blob.type}),WORKER_URL);if(!t.texte){toast('Je n\'ai rien entendu');return}const inp=$('#in');inp.value=(inp.value.trim()+' '+ponctuer(t.texte)).trim();inp.dispatchEvent(new Event('input'));inp.focus();JN.log('mic',{etat:'transcrit',s:Math.round(d)})}catch(x){toast('Transcription impossible : '+String(x&&x.message||x).slice(0,60))}return}
-  try{enreg=await MED.demarrerEnregistrement();$('#mic').classList.add('on');toast('🎙️ Je t\'écoute… touche le micro pour terminer');JN.log('mic',{etat:'enregistrement'});enregT=setTimeout(()=>{if(enreg)dicteeEnreg()},120000)}
+  if(enreg){const e=enreg;enreg=null;clearTimeout(enregT);clearInterval(dicteeDirect.t);$('#mic').classList.remove('on');const d=e.duree(),blob=await e.arreter();const base=dicteeDirect.base;dicteeDirect.fini=true;if(d<0.7){toast('Trop court');return}
+    toast('Transcription…');try{const t=await MED.transcrire(new File([blob],'dictee.'+(/mp4/.test(blob.type)?'m4a':'webm'),{type:blob.type}),WORKER_URL,{langue:langueParole(),indice:indiceParole()});const inp=$('#in');if(!t.texte){inp.value=base;inp.dispatchEvent(new Event('input'));toast('Je n\'ai rien entendu');return}inp.value=(base+' '+ponctuer(t.texte)).trim();inp.dispatchEvent(new Event('input'));inp.focus();JN.log('mic',{etat:'transcrit',s:Math.round(d)})}catch(x){const inp=$('#in');inp.value=inp.value.replace(/ …$/,'');inp.dispatchEvent(new Event('input'));toast('Transcription impossible : '+String(x&&x.message||x).slice(0,60))}return}
+  try{enreg=await MED.demarrerEnregistrement();$('#mic').classList.add('on');toast('🎙️ Je t\'écoute… touche le micro pour terminer');JN.log('mic',{etat:'enregistrement'});enregT=setTimeout(()=>{if(enreg)dicteeEnreg()},120000);
+    // Texte en direct : toutes les 3 s (6 s après 20 s de parole), ce qui a été dit jusqu'ici est transcrit et affiché ;
+    // la transcription finale, plus précise, remplace ce brouillon quand on touche le micro.
+    const e=enreg;dicteeDirect.base=$('#in').value.trim();dicteeDirect.fini=false;let enCours=false,dernier=0;
+    dicteeDirect.t=setInterval(async()=>{const d=e.duree();if(enCours||enreg!==e||d<1.5||d>90||Date.now()-dernier<(d>20?6000:3000))return;enCours=true;dernier=Date.now();
+      try{const b=e.apercu();const t=await MED.transcrire(new File([b],'dictee.'+(/mp4/.test(b.type)?'m4a':'webm'),{type:b.type}),WORKER_URL,{langue:langueParole(),indice:indiceParole()});if(enreg===e&&!dicteeDirect.fini&&t.texte){const inp=$('#in');inp.value=(dicteeDirect.base+' '+t.texte).trim()+' …';inp.dispatchEvent(new Event('input'))}}catch{}finally{enCours=false}},500)}
   catch(x){enreg=null;toast(/denied|not ?allowed|permission/i.test(String(x&&(x.name||x.message)))?'Micro refusé : autorise-le dans les réglages':'Micro impossible : '+String(x&&x.message||x).slice(0,50))}}
 $('#mic').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 if(enreg||(!SR&&audioDispo())||(isStandalone()&&plat()==='ios'&&audioDispo())){dicteeEnreg();return}
@@ -1198,11 +1208,22 @@ rec.start()}catch(x){stopMic();toast('Micro impossible');JN.log('mic',{etat:'exc
 // ---- Voix : celle de l'appareil (gratuite), lue par phrases pour garder une intonation naturelle
 let ttsI=null,voixNom=S.g('voix','');
 const voixFR=()=>{try{return (speechSynthesis.getVoices()||[]).filter(v=>/^fr/i.test(v.lang))}catch{return[]}};
-function meilleureVoix(){const vs=voixFR();if(!vs.length)return null;const p=vs.find(v=>v.name===voixNom);if(p)return p;const sc=v=>{const n=v.name.toLowerCase();let s=0;if(/premium|enhanced|amélioré|ameliore/.test(n))s+=8;if(/siri/.test(n))s+=6;if(/amélie|amelie|audrey|aurélie|aurelie|marie|léa|lea|google/.test(n))s+=3;if(/fr[-_]fr/i.test(v.lang))s+=2;if(v.localService)s+=1;return s};return [...vs].sort((x,y)=>sc(y)-sc(x))[0]}
-function pourLire(t){return String(t).replace(/```[\s\S]*?```/g,' Voir le code à l\'écran. ').replace(/`([^`]+)`/g,'$1').replace(/https?:\/\/\S+/g,'lien').replace(/[*_#>~|]/g,'').replace(/^\s*[-•]\s+/gm,'').replace(/\p{Extended_Pictographic}/gu,'').replace(/([.!?…:;])\s*\n+/g,'$1 ').replace(/\n+/g,'. ').replace(/\s+/g,' ').trim()}
+// Dictée et conversation : la langue de l'appareil (français par défaut) et le fil de la conversation comme indice pour Whisper.
+function langueParole(){const l=String(navigator.language||'fr').slice(0,2).toLowerCase();return /^[a-z]{2}$/.test(l)?l:'fr'}
+function indiceParole(){let d='';try{const c=cur0();d=c?c.m.slice(-2).map(x=>String(x.c||'').replace(/[`*#>_]/g,' ').slice(0,150)).join(' '):''}catch{}return ('Conversation en français avec Nexus, un assistant. '+d).replace(/\s+/g,' ').slice(0,400)}
+// Qualité d'une voix d'après son nom ET son identifiant (sur iPhone : com.apple.voice.premium.fr-FR.Audrey, ...enhanced..., ...compact...).
+// Premium (la plus naturelle) > de qualité (enhanced) > voix en ligne naturelles (Edge, Chrome) > voix de base ; jamais les voix robotiques.
+// Les voix Siri ne sont pas proposées aux applis web par Apple.
+function qualiteVoix(v){const t=(v.name+' '+(v.voiceURI||'')).toLowerCase();return /premium/.test(t)?3:/enhanced|qualit|amélior|ameliore/.test(t)?2:/natural|neural|online|wavenet|studio/.test(t)?2:/eloquence|espeak|grandma|grandpa|grand-m|grand-p|jacques|eddy|flo\b|reed|rocko|sandy|shelley|bahh|bells|boing|bubbles|cellos|wobble|zarvox|trinoids|whisper|organ|bad news|good news|jester|superstar|albert|fred|junior|ralph|kathy/.test(t)?-1:/compact/.test(t)?0:1}
+function noteVoix(v){const t=(v.name+' '+(v.voiceURI||'')).toLowerCase();return qualiteVoix(v)*20+(/audrey/.test(t)?4:/aur[ée]lie/.test(t)?3:/am[ée]lie|thomas|denise|henri|vivienne|eloise|remy|rémi|google/.test(t)?2:0)+(/fr[-_]fr/i.test(v.lang)?2:0)}
+const nomVoix=v=>v.name.replace(/\s*\((premium|enhanced|de qualité|améliorée?)\)\s*/i,'')+({3:' (premium ★)',2:' (de qualité)',0:' (voix de base)','-1':' (robotique)'}[qualiteVoix(v)]||'');
+const idVoix=v=>v.voiceURI||v.name;
+function voixTriees(){return [...voixFR()].sort((x,y)=>noteVoix(y)-noteVoix(x))}
+function meilleureVoix(){const vs=voixTriees();if(!vs.length)return null;if(voixNom){const p=vs.find(v=>idVoix(v)===voixNom)||vs.find(v=>v.name===voixNom);if(p)return p}return vs[0]}
+function pourLire(t){return String(t||'').replace(/```[\s\S]*?```/g,' (voir le code à l\'écran) ').replace(/`([^`]+)`/g,'$1').replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\[\d{1,2}\]/g,'').replace(/https?:\/\/\S+/g,'').replace(/^\s*\|?[\s:|-]+\|[\s:|-]*$/gm,'').replace(/^\s*\|(.*)\|\s*$/gm,'$1').replace(/\s*\|\s*/g,', ').replace(/^#{1,6}\s*/gm,'').replace(/^\s*[-*+]\s+\[[ xX]\]\s*/gm,'').replace(/^\s*[-*+•]\s+/gm,'').replace(/^\s*\d+[.)]\s+/gm,'').replace(/^\s*>\s?/gm,'').replace(/(\*\*|__|\*|_|~~)(.+?)\1/g,'$2').replace(/\p{Extended_Pictographic}|️/gu,'').replace(/\s*\n{2,}/g,'.\n').replace(/([^.!?…:;,])\n/g,'$1,\n').replace(/\n{2,}/g,'\n').replace(/[ \t]+/g,' ').replace(/ +([,.])/g,'$1').replace(/([.,])\s*[.,]/g,'$1').trim()}
 function phrases(t){const ph=t.match(/[^.!?;:]+[.!?;:]*/g)||[t],out=[];let cur='';for(const p of ph){if((cur+p).length>230&&cur){out.push(cur.trim());cur=p}else cur+=p}if(cur.trim())out.push(cur.trim());return out}
 function arretVoix(){try{speechSynthesis.cancel()}catch{}}
-function lireAppareil(txt){if(!('speechSynthesis' in window)){toast('Lecture vocale indisponible');return}const v=meilleureVoix(),ph=phrases(pourLire(txt).slice(0,5000));ph.forEach((ch,i)=>{const u=new SpeechSynthesisUtterance(ch);u.lang='fr-FR';if(v)u.voice=v;u.rate=.92;u.pitch=1;u.volume=1;if(i===ph.length-1)u.onend=()=>{if(ttsI===txt)ttsI=null};window.speechSynthesis.speak(u)});JN.log('tts',{etat:'start',moteur:'appareil',voix:v&&v.name})}
+function lireAppareil(txt){if(!('speechSynthesis' in window)){toast('Lecture vocale indisponible');return}const v=meilleureVoix(),ph=phrases(pourLire(txt).slice(0,5000));ph.forEach((ch,i)=>{const u=new SpeechSynthesisUtterance(ch);u.lang=(v&&v.lang)||'fr-FR';if(v)u.voice=v;u.rate=1;u.pitch=1;u.volume=1;if(i===ph.length-1)u.onend=()=>{if(ttsI===txt)ttsI=null};window.speechSynthesis.speak(u)});JN.log('tts',{etat:'start',moteur:'appareil',voix:v&&v.name})}
 function lire(txt){const meme=ttsI===txt;arretVoix();if(meme){ttsI=null;JN.log('tts',{etat:'stop'});return}ttsI=txt;lireAppareil(txt)}
 if('speechSynthesis' in window)speechSynthesis.onvoiceschanged=()=>{if(document.querySelector('#v-set.on'))rset()};
 const IC_SEND='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4 20-7z"></path></svg>';

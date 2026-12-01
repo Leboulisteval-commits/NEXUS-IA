@@ -590,7 +590,13 @@ export async function searchWeb(question, { timeout = 6000, workerUrl = '', work
   const fr = frais == null ? estFrais(question) : !!frais, an = String(new Date().getFullYear());
   // « actualité du jour », « les infos », « quoi de neuf » : le relais cherche dans les articles de presse récents
   const actu = /\b(actualite|actualites|actus?|infos? du jour|informations du jour|news|nouvelles du jour|dernieres nouvelles|quoi de neuf|ce qui se passe)\b/.test(norm(question));
-  if (fr && !actu && !q.includes(an)) q = (q + ' ' + an).trim();
+  // Un prix, un cours, un taux : « aujourd'hui » (l'année ramenait des prévisions au lieu du prix du jour).
+  const prix = /\b(prix|cours|cotation|taux|valeur|combien vaut|combien coute)\b/.test(norm(question));
+  if (fr && !actu && !q.includes(an)) q = (q + ' ' + (prix ? "aujourd'hui" : an)).trim();
+  // Mots-clés de la question : une recherche complémentaire ou un résultat qui n'en contient aucun est hors sujet.
+  const cles = searchQuery(question).split(' ').filter((x) => x.length >= 4 && !/^\d+$/.test(x));
+  const pertinent = (t) => !cles.length || cles.some((k) => norm(t).includes(k));
+  requetes = (requetes || []).map((x) => String(x || '').trim()).filter((x) => x.split(/\s+/).length >= 2 && pertinent(x));
   const erreurs = {};
   const [wiki, w] = await Promise.all([
     wikiSearch(searchQuery(question), timeout).catch((e) => { erreurs.wikipedia = String(e && e.message || e); return null; }),
@@ -598,9 +604,9 @@ export async function searchWeb(question, { timeout = 6000, workerUrl = '', work
   ]);
   // Recherches reformulées : chaque résultat nouveau s'ajoute ; une page trouvée par plusieurs recherches remonte.
   if (w && workerUrl && workerWebOk && requetes && requetes.length) {
-    const autres = await Promise.allSettled(requetes.slice(0, 3).map((x) => workerWeb(workerUrl, (fr && !String(x).includes(an) ? x + ' ' + an : x), timeout, fr, false)));
+    const autres = await Promise.allSettled(requetes.slice(0, 3).map((x) => workerWeb(workerUrl, (fr && !prix && !String(x).includes(an) ? x + ' ' + an : x), timeout, fr, false)));
     const score = new Map(); (w.resultats || []).forEach((x, i) => x && x.url && score.set(x.url, 1 / (i + 1.5)));
-    for (const a of autres) if (a.status === 'fulfilled' && a.value && Array.isArray(a.value.resultats)) a.value.resultats.forEach((x, i) => { if (!x || !x.url) return; if (!score.has(x.url)) (w.resultats ||= []).push(x); score.set(x.url, (score.get(x.url) || 0) + 1 / (i + 1.5)); });
+    for (const a of autres) if (a.status === 'fulfilled' && a.value && Array.isArray(a.value.resultats)) a.value.resultats.forEach((x, i) => { if (!x || !x.url || !pertinent((x.titre || '') + ' ' + (x.extrait || '') + ' ' + x.url)) return; if (!score.has(x.url)) (w.resultats ||= []).push(x); score.set(x.url, (score.get(x.url) || 0) + 1 / (i + 1.5)); });
     w.resultats = (w.resultats || []).sort((a, b) => (score.get(b.url) || 0) - (score.get(a.url) || 0)).slice(0, 8);
   }
   // Lecture des meilleures pages en entier (en parallèle) : si une page ne s'ouvre pas, son extrait suffit.

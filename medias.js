@@ -42,7 +42,9 @@ export async function audioEnMorceaux(fichier, max = MAX_AUDIO_S) {
 }
 
 // Transcription complète (morceau par morceau) via le relais. -> { texte, langue, duree, tronque }
-export async function transcrire(fichier, workerUrl, { onProgress = () => {}, signal } = {}) {
+// langue : "fr" pour la dictée et la conversation (sinon Whisper devine, et se trompe sur les phrases courtes) ;
+// indice : quelques mots de contexte (noms propres, sujet) qui aident à bien transcrire.
+export async function transcrire(fichier, workerUrl, { onProgress = () => {}, signal, langue = "", indice = "" } = {}) {
   const buf = await fichier.arrayBuffer();
   let res = await audioEnMorceaux(buf.slice(0));
   let morceaux = res && res.morceaux;
@@ -51,16 +53,16 @@ export async function transcrire(fichier, workerUrl, { onProgress = () => {}, si
     if (fichier.size > 11e6) throw new Error("format audio non lisible sur cet appareil et fichier trop lourd");
     morceaux = [fichier]; res = { duree: null, tronque: false };
   }
-  const textes = []; let langue = null;
+  const textes = []; let langueLue = null;
   for (let i = 0; i < morceaux.length; i++) {
     onProgress(morceaux.length > 1 ? `Transcription ${i + 1}/${morceaux.length}…` : "Transcription…");
-    const r = await fetch(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "transcription", audio: await enBase64(morceaux[i]) }), signal });
+    const r = await fetch(workerUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "transcription", audio: await enBase64(morceaux[i]), ...(langue ? { langue } : {}), ...(indice ? { indice: String(indice).slice(0, 400) } : {}) }), signal });
     const j = await r.json().catch(() => ({}));
     if (r.status === 422) continue; // silence dans ce morceau
     if (!r.ok) throw Object.assign(new Error(j.error || "transcription impossible (" + r.status + ")"), { status: r.status });
-    if (j.texte) textes.push(j.texte); langue ??= j.langue;
+    if (j.texte) textes.push(j.texte); langueLue ??= j.langue;
   }
-  return { texte: textes.join(" ").replace(/\s+/g, " ").trim(), langue, duree: res.duree, tronque: !!res.tronque };
+  return { texte: textes.join(" ").replace(/\s+/g, " ").trim(), langue: langueLue, duree: res.duree, tronque: !!res.tronque };
 }
 
 // Vidéo : 6 images clés réparties sur toute la durée, assemblées en UNE mosaïque (une seule image à analyser = moins de crédits).
@@ -97,6 +99,8 @@ export async function demarrerEnregistrement() {
   const debut = Date.now();
   return {
     duree: () => (Date.now() - debut) / 1000,
+    // Ce qui a été enregistré jusqu'ici (pour afficher le texte pendant que l'on parle)
+    apercu: () => new Blob(bouts, { type: rec.mimeType || "audio/webm" }),
     arreter: () => new Promise((ok) => { rec.onstop = () => { flux.getTracks().forEach((t) => t.stop()); ok(new Blob(bouts, { type: rec.mimeType || "audio/webm" })); }; try { rec.stop(); } catch { ok(new Blob(bouts)); } }),
     annuler: () => { try { rec.stop(); } catch {} flux.getTracks().forEach((t) => t.stop()); },
   };

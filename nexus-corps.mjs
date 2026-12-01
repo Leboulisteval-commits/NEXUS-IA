@@ -2905,6 +2905,13 @@ class NexusAnnuaire {
   // Lente ou peu fiable d'après ses résultats réels (premier mot après plus de 12 s, ou échecs répétés)
   // Débit d'écriture (caractères par seconde) : mesuré sur les longues réponses, sinon estimé d'après le fournisseur et la taille
   debit(e) { if (e.st && e.st.deb) return e.st.deb; const f = this.fournisseurDe(e); return { groq: 1500, cloudflare: 150, openrouter: 120, puter: 100 }[f] || ((e.meta?.latPrior || 4000) >= 12000 ? 40 : 120); }
+  // RÉPARTITION DE LA CHARGE : appels des 60 dernières secondes (par fournisseur et par modèle). Les quotas gratuits sont
+  // partagés par tous les utilisateurs du relais : on évite de tout envoyer au même fournisseur (Groq surtout).
+  noterAppel(e, long = false) { const now = Date.now(), m = (this.recents ??= new Map()); for (const k of [this.fournisseurDe(e), "m:" + e.id, ...(long ? ["L:" + e.id] : [])]) { const l = (m.get(k) || []).filter((t) => now - t < 60e3); l.push(now); m.set(k, l); } }
+  // parModele : "long" = longues écritures (mini-appli, document) de ce modèle seulement
+  charge(e, parModele = false) { const l = this.recents && this.recents.get(parModele === "long" ? "L:" + e.id : parModele ? "m:" + e.id : this.fournisseurDe(e)); if (!l) return 0; const now = Date.now(); return l.filter((t) => now - t < 60e3).length; }
+  // Fournisseur précieux : très rapide et très demandé → gardé pour les vraies réponses, pas pour les petites tâches internes.
+  estPrecieux(e) { return this.fournisseurDe(e) === "groq"; }
   latAttendue(e) { const st = e.st; return (st && st.n >= 1 && st.lat) ? st.lat : (e.meta?.latPrior || 4000); }
   estLente(e) { const st = e.st; return this.latAttendue(e) > 12000 || (!!st && st.n >= 1 && this.fiabilite(e) < 0.45); }
   // Fournisseur d'une IA tel qu'on peut le forcer : « groq », « nvidia » (clé perso « NVIDIA »), « cloudflare »…
@@ -2928,11 +2935,21 @@ class NexusAnnuaire {
     const perso = (e) => (e.tags.includes("perso") && !this.estLente(e) && lvl(e) >= niv ? 0 : 1);
     const pref = (e) => (e.id === this.prefere ? 0 : 1);
     // LONGUE RÉPONSE (mini-appli, document) : parmi les IA qui ont le niveau, celle qui ÉCRIT le plus vite (débit mesuré, sinon estimé)
-    if (rg.long) { const deb = (e) => this.debit(e); return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || deb(b) - deb(a) || (lvl(b) - lvl(a)) || a.id.localeCompare(b.id)); }
-    if (rapide || rg.rapide) return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || lat(a) - lat(b) || cout(a) - cout(b) || a.id.localeCompare(b.id));
+    // Un modèle qui vient d'écrire une longue réponse (moins d'une minute) a souvent épuisé son quota par minute (erreur 429) : il passe après.
+    if (rg.long) { const deb = (e) => this.debit(e), plein = (e) => (this.charge(e, "long") >= 1 ? 1 : 0);
+      // Si la meilleure vient d'écrire, une IA rapide d'un cran en dessous (ex. Groq 20b, testée puis corrigée ensuite) vaut mieux qu'une IA 10 fois plus lente.
+      const ok2 = (e) => (lvl(e) >= niv || (lvl(e) >= niv - 1 && deb(e) >= 500) ? 0 : 1);
+      const rapideL = (e) => (deb(e) >= 500 ? 0 : 1);
+      return cands.sort((a, b) => ok2(a) - ok2(b) || lente(a) - lente(b) || plein(a) - plein(b) || rapideL(a) - rapideL(b) || ok(a) - ok(b) || deb(b) - deb(a) || (lvl(b) - lvl(a)) || a.id.localeCompare(b.id)); }
+    // PETITE TÂCHE INTERNE (arbitre, recherches, traduction) : une IA rapide (moins de 4 s), en épargnant Groq et le fournisseur
+    // le plus sollicité de la dernière minute. Groq reste utilisé si personne d'autre n'est assez rapide.
+    if (rapide || rg.rapide) { const vite = (e) => (lat(e) <= 4000 ? 0 : 1), poids = (e) => this.charge(e) + (this.estPrecieux(e) ? 4 : 0);
+      return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || vite(a) - vite(b) || poids(a) - poids(b) || lat(a) - lat(b) || cout(a) - cout(b) || a.id.localeCompare(b.id)); }
+    // Réponse : à qualité et rapidité égales, le modèle le moins sollicité de la dernière minute passe devant (répartition).
+    const occupe = (e) => (this.charge(e, true) >= 3 ? 1 : 0);
     // Règle de choix (décidée avec l'éditeur) : QUALITÉ d'abord, puis DÉLAI (rapide, moyen, lent), puis COÛT en jetons.
     // Clés de l'utilisateur : devant à qualité ET rapidité égales (jamais devant une IA commune plus rapide ou meilleure).
-    return cands.sort((a, b) => lente(a) - lente(b) || ok(a) - ok(b) || pref(a) - pref(b) || (lvl(b) - lvl(a)) || vitesse(a) - vitesse(b) || perso(a) - perso(b) || cout(a) - cout(b) || a.id.localeCompare(b.id));
+    return cands.sort((a, b) => lente(a) - lente(b) || ok(a) - ok(b) || pref(a) - pref(b) || (lvl(b) - lvl(a)) || vitesse(a) - vitesse(b) || occupe(a) - occupe(b) || perso(a) - perso(b) || cout(a) - cout(b) || a.id.localeCompare(b.id));
   }
   // COURSE ENTRE IA : on appelle la meilleure ; si elle n'a pas commencé à répondre au bout de quelques secondes (délai
   // adapté à sa vitesse habituelle), la suivante démarre EN PARALLÈLE. La première qui parle prend la main, l'autre est
@@ -2959,7 +2976,7 @@ class NexusAnnuaire {
         if (fini) return;
         const entree = prochain();
         if (!entree) { if (!enCours.size) echec(); return; }
-        entree.appels++; essais.push({ id: entree.id, t: Date.now() - t00 });
+        entree.appels++; this.noterAppel(entree, !!this.reglage?.long); essais.push({ id: entree.id, t: Date.now() - t00 });
         const run = { entree, ctrl: new AbortController() }, t0 = Date.now();
         let premier = 0;
         enCours.add(run);
@@ -3677,7 +3694,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   /** Une IA qui écrit vite (≥ 500 caractères/s) est-elle disponible MAINTENANT pour une longue réponse (pas en pause, niveau atteint) ? */
   ecrivainRapideDispo(fonctionnalite = "code") {
     const avant = this.annuaire.reglage; this.annuaire.reglage = { niveau: 5, long: true };
-    try { const e = this.annuaire.listerPour(fonctionnalite)[0]; return !!e && this.annuaire.debit(e) >= 500 && (e.meta?.niveau?.[fonctionnalite] ?? e.meta?.niveau?.general ?? 0) >= 4; }
+    try { const e = this.annuaire.listerPour(fonctionnalite)[0]; return !!e && this.annuaire.charge(e, "long") === 0 && this.annuaire.debit(e) >= 500 && (e.meta?.niveau?.[fonctionnalite] ?? e.meta?.niveau?.general ?? 0) >= 5; } // finitions : seulement par une IA du meilleur niveau, rapide et libre
     catch { return false; } finally { this.annuaire.reglage = avant; }
   }
   /** Mesures partagées du registre → délai attendu d'une IA encore jamais essayée sur cet appareil. */
@@ -3695,7 +3712,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   // Arbitre du routeur : la plus rapide des IA correctes, réponse très courte (un mot).
   async arbitrer(messages){
     const avant = this.annuaire.reglage;
-    this.annuaire.reglage = { niveau:4, budget:2, difficulte:"simple", maxTokens:300, effort:"low", raison:"choix de la catégorie" };
+    this.annuaire.reglage = { niveau:3, budget:2, difficulte:"simple", maxTokens:300, effort:"low", raison:"choix de la catégorie" };
     try { const r = await this.annuaire.appelerViaAnnuaire({ fonctionnalite:"general", messages, rapide:true, timeoutMs:3000, relanceMs:1500, onToken:()=>{} }); return String(r.texte||""); } // en flux : même chemin que le chat
     finally { this.annuaire.reglage = avant; }
   }

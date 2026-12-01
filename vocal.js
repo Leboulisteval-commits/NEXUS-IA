@@ -75,9 +75,9 @@ export function parler(phrases, { voix = null, signal } = {}) {
       } catch { finir(); }
     }, 1000);
     if (signal) signal.addEventListener("abort", () => { try { S.cancel(); } catch {} finir(); }, { once: true });
-    let v = null; try { v = voix ? (S.getVoices() || []).find((x) => x.name === voix.name) || null : null; } catch {}
+    let v = null; try { v = voix ? (S.getVoices() || []).find((x) => (x.voiceURI || x.name) === (voix.voiceURI || voix.name)) || null : null; } catch {}
     for (const p of phrases) {
-      const u = new SpeechSynthesisUtterance(p); u.lang = "fr-FR"; if (v) u.voice = v; u.rate = 1; u.pitch = 1; u.volume = 1;
+      const u = new SpeechSynthesisUtterance(p); u.lang = (v && v.lang) || "fr-FR"; if (v) u.voice = v; u.rate = 1; u.pitch = 1; u.volume = 1;
       u.onstart = () => { demarre = true; };
       u.onend = () => { demarre = true; if (--reste <= 0) finir(); };
       u.onerror = (e) => { if (e && /not-allowed/.test(e.error || "")) { finir(); return; } if (--reste <= 0) finir(); };
@@ -143,7 +143,7 @@ export function ouvrirVocal(o = {}) {
       if (!actif) return;
       if (pause) continue;
       dit = String(dit || "").trim();
-      if (!dit) continue; // rien entendu : on réécoute
+      if (!dit || !/[\p{L}\p{N}]/u.test(dit)) continue; // rien entendu (ou juste « . ») : on réécoute
       if (/^(stop|arr[eê]te|termin[eé]|au revoir|fin de la conversation)[.!]?$/i.test(dit)) { fermer(); return; }
       texte("<b>Toi :</b> " + esc(dit));
       etat("reflexion", "Nexus réfléchit…");
