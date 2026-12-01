@@ -2970,6 +2970,9 @@ class NexusAnnuaire {
       // fournisseur payé au crédit (Pollinations…) : jamais dépensé pour une petite tâche interne s'il y a une autre IA
       const credit = (e) => (/pollinations/.test(this.fournisseurDe(e)) ? 1 : 0);
       return cands.sort((a, b) => ok(a) - ok(b) || credit(a) - credit(b) || lente(a) - lente(b) || vite(a) - vite(b) || gros(a) - gros(b) || poids(a) - poids(b) || lat(a) - lat(b) || cout(a) - cout(b) || a.id.localeCompare(b.id)); }
+    // CONVERSATION VOCALE (réponse courte, lue à voix haute) : on attend une réponse en 1 à 2 s → parmi les IA qui ont le niveau,
+    // la plus RAPIDE d'abord (journal 3.2.1 : 4,6 s perdues sur un modèle lent avant de passer à une IA qui répond en 1 s).
+    if (this.vocal) return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || vitesse(a) - vitesse(b) || lat(a) - lat(b) || (lvl(b) - lvl(a)) || a.id.localeCompare(b.id));
     // Réponse : à qualité et rapidité égales, le modèle le moins sollicité de la dernière minute passe devant (répartition).
     const occupe = (e) => (this.charge(e, true) >= 3 ? 1 : 0);
     // Règle de choix (décidée avec l'éditeur) : QUALITÉ d'abord, puis DÉLAI (rapide, moyen, lent), puis COÛT en jetons.
@@ -2992,7 +2995,7 @@ class NexusAnnuaire {
       const noter = (e, issue, extra = {}) => { const x = essais.find((k) => k.id === e.id && !k.issue); if (x) Object.assign(x, { issue, ms: Date.now() - t00 - x.t, ...extra }); };
       const tracer = (choisi) => { const tr = { f, niveau: this.reglage?.niveau || null, raison: this.reglage?.raison || "", essais: essais.map(({ id, issue, kind, ms, t }) => ({ id, issue: issue || "arrêtée", kind, ms, t })), saute, choisi, total: Date.now() - t00 }; this.derniereTrace = tr; return tr; };
       const enCours = new Set();
-      const delai = (e) => relanceMs || Math.max(3000, Math.min(this.latAttendue(e) * 2, 7000));   // délai limité : 7 s au plus avant qu'une 2e IA démarre
+      const delai = (e) => relanceMs || (this.vocal ? 1500 : 0) || Math.max(3000, Math.min(this.latAttendue(e) * 2, 7000));   // délai limité : 7 s au plus avant qu'une 2e IA démarre
       // Taille de la demande (environ 3,3 caractères par jeton) : une IA qui ne peut pas la recevoir n'est pas appelée.
       const jetons = estimerJetons(messages);
       // Fournisseur dont un modèle vient de répondre « surchargé » : ses autres modèles passent APRÈS les autres fournisseurs
