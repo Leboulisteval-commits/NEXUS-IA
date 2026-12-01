@@ -1,10 +1,18 @@
-<!DOCTYPE html>
-<html lang="fr"><head><meta charset="UTF-8">
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<meta name="theme-color" content="#e6e2ff"><meta name="apple-mobile-web-app-capable" content="yes"><script>/* Appli installée (écran d'accueil) : marquée avant l'affichage pour le correctif iOS 26 ci-dessous */try{if(matchMedia("(display-mode: standalone)").matches||navigator.standalone===true)document.documentElement.classList.add("standalone")}catch(e){}</script><meta name="mobile-web-app-capable" content="yes">
-<meta name="color-scheme" content="light dark"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="NEXUS AI">
-<link rel="manifest" href="manifest.json"><link rel="preconnect" href="https://worker-nexus-relais.leboulisteval.workers.dev" crossorigin><link rel="preconnect" href="https://js.puter.com"><link rel="modulepreload" href="app.js"><link rel="modulepreload" href="nexus-corps.mjs"><link rel="modulepreload" href="journal.js"><link rel="modulepreload" href="config.js"><link rel="modulepreload" href="legal.js"><link rel="modulepreload" href="guide.js"><link rel="modulepreload" href="compression.js"><link rel="modulepreload" href="stockage.js"><link rel="modulepreload" href="medias.js"><link rel="modulepreload" href="assistants.js"><link rel="modulepreload" href="icones.js"><link rel="modulepreload" href="actions.js"><link rel="modulepreload" href="miniapps.js"><link rel="modulepreload" href="transfert.js"><link rel="modulepreload" href="fautes.js"><link rel="modulepreload" href="execution.js"><link rel="modulepreload" href="vocal.js"><link rel="modulepreload" href="nexus-tools.js"><link rel="icon" type="image/png" sizes="192x192" href="icon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="icon-512.png"><link rel="apple-touch-icon" sizes="180x180" href="icon-180.png"><script>(function(){try{var g=function(k,d){var v=localStorage.getItem("nexus_"+k);return v===null?d:JSON.parse(v)};var t=g("theme","nexus"),m=g("mode","auto"),r=document.documentElement;var d=m==="dark"||(m==="auto"&&window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches);r.setAttribute("data-theme",t);r.setAttribute("data-dark",d?"1":"0")}catch(e){}})()</script><title>NEXUS AI</title>
+<title>NEXUS AI</title>
+<meta name="description" content="Assistant IA en français : pour chaque demande, Nexus choisit la meilleure IA disponible.">
+<meta name="theme-color" content="#7c5cff">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NEXUS">
 <style>
+
 :root{--avt:clamp(96px,min(42vw,24vh),210px);--lien:#6544e0;--tx:#2b2340;--dm:#6a5e94;--dm2:#7d72a8;--er:#c62f46;--brand:#7c5cff;--brand2:#c86bff;--g1:#8b5cff;--bg1:#e6e2ff;--soft:#f8f6ff;--line:rgba(120,90,220,.12);--lc:120,90,220;--bc:139,92,255;
   --fond:linear-gradient(180deg,#e6e2ff 0%,#f0efff 30%,#e6e2ff 60%,#e2e6ff 100%);
   --card:#fff;--glass1:rgba(255,255,255,.55);--glass2:rgba(255,255,255,.82);--glass3:rgba(255,255,255,.92);--bub-u:#eef2ff;--bub-a:#e9e2ff;--ink2:#5b4a8a;--ink3:#6b5aa8;--chip:#efe9ff;--chip2:#f1efff;--sep:#f0edff;--bq:#c9bdf5;--pre:#2b2340;--pre-tx:#fff;--toast:#2b2340;--toast-tx:#fff;--meta:#e6e2ff;
@@ -36,7 +44,7 @@ body{margin:0;min-height:100%;background:transparent;color:var(--tx);font:16px -
 /* ===== EN-TETE ===== */
 header{position:fixed;top:calc(var(--sat) + 10px);left:0;right:0;z-index:60;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 calc(14px + var(--sar)) 0 calc(14px + var(--sal));min-height:52px;pointer-events:none}header>*{pointer-events:auto}header{display:grid!important;grid-template-columns:1fr auto 1fr;gap:8px}.hl{justify-self:start;display:flex;gap:8px}.hr{justify-self:end;display:flex;gap:8px}.head-center{flex:none;max-width:56vw}
 header button{width:44px;height:44px;flex-shrink:0;border-radius:50%;background:linear-gradient(135deg,rgba(var(--bc),.16),rgba(200,107,255,.16));border:1px solid rgba(var(--bc),.18);color:var(--brand);box-shadow:0 8px 24px rgba(60,30,140,.18);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;touch-action:manipulation;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
-header button:active,#nw:active{transform:scale(.94)}
+header button:active,#nouv:active{transform:scale(.94)}
 .head-center{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;cursor:pointer}
 .logo{width:34px;height:34px;object-fit:contain;display:block;flex-shrink:0}
 .head-text{display:flex;flex-direction:column;align-items:flex-start;line-height:1;min-width:0}
@@ -129,10 +137,10 @@ html.appli-plein,html.appli-plein body{overflow:hidden}html.appli-plein main{z-i
 #bar{position:absolute;left:0;right:0;bottom:0;z-index:50;display:flex;gap:10px;align-items:flex-end;justify-content:center;padding:10px calc(12px + var(--sar)) calc(var(--sab) + 10px) calc(12px + var(--sal));touch-action:manipulation;background:var(--glass2);background:linear-gradient(to bottom,color-mix(in srgb,var(--bg1) 0%,transparent) 0,color-mix(in srgb,var(--bg1) 94%,transparent) 18px,var(--bg1) 34px)}
 /* clavier ouvert (iPhone) : la barre se colle au clavier, sans la marge du trait d'accueil */
 html.kb{--sab:0px}#bar>*{pointer-events:auto}
-#bar>#nw,#bar>#sb{flex-shrink:0}
-#nw,#sb{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,rgba(var(--bc),.16),rgba(200,107,255,.16));border:1px solid rgba(var(--bc),.18);color:var(--brand);box-shadow:0 8px 24px rgba(60,30,140,.18);display:flex;align-items:center;justify-content:center;padding:0;font-size:0;cursor:pointer;touch-action:manipulation;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
-#sb{background:linear-gradient(135deg,var(--g1),var(--brand2));color:#fff;border:0;box-shadow:0 8px 22px rgba(var(--bc),.45)}#sb:disabled{opacity:.45;box-shadow:none;cursor:default}
-#nw svg,#sb svg{display:block}
+#bar>#nouv,#bar>#envoi{flex-shrink:0}
+#nouv,#envoi{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,rgba(var(--bc),.16),rgba(200,107,255,.16));border:1px solid rgba(var(--bc),.18);color:var(--brand);box-shadow:0 8px 24px rgba(60,30,140,.18);display:flex;align-items:center;justify-content:center;padding:0;font-size:0;cursor:pointer;touch-action:manipulation;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+#envoi{background:linear-gradient(135deg,var(--g1),var(--brand2));color:#fff;border:0;box-shadow:0 8px 22px rgba(var(--bc),.45)}#envoi:disabled{opacity:.45;box-shadow:none;cursor:default}
+#nouv svg,#envoi svg{display:block}
 #inwrap{flex:1;min-width:0;max-width:calc(var(--col) - 108px);display:flex;flex-direction:column;background:var(--glass2);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(var(--lc),.15);border-radius:24px;box-shadow:0 8px 24px rgba(60,30,140,.18)}
 #inrow{display:flex;align-items:center;min-width:0;padding-right:4px}
 #fchip{display:none;align-items:center;gap:6px;margin:8px 8px 0 10px;padding:4px 4px 4px 10px;border-radius:14px;background:var(--chip);color:var(--ink2);font-size:12px;min-width:0}
@@ -149,16 +157,16 @@ html.kb{--sab:0px}#bar>*{pointer-events:auto}
 #fth{display:none;width:34px;height:34px;object-fit:cover;border-radius:8px;flex-shrink:0}
 #in{flex:1;min-width:0;background:transparent;border:0;border-radius:22px;color:var(--tx);padding:12px 12px 12px 16px;font:inherit;font-size:16px;resize:none;max-height:120px;outline:0;box-shadow:none;-webkit-user-select:text;user-select:text}
 #in::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#outils,#mic,#att{width:34px;height:34px;flex-shrink:0;border-radius:50%;background:transparent;border:0;color:var(--dm2);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;touch-action:manipulation}
-#outils svg,#mic svg,#att svg{width:20px;height:20px;display:block}#mic.on{background:rgba(239,68,68,.12);color:#ef4444}#outils.on{background:rgba(var(--bc),.16);color:var(--brand)}
+#plus,#micro,#att{width:34px;height:34px;flex-shrink:0;border-radius:50%;background:transparent;border:0;color:var(--dm2);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;touch-action:manipulation}
+#plus svg,#micro svg,#att svg{width:20px;height:20px;display:block}#micro.on{background:rgba(239,68,68,.12);color:#ef4444}#plus.on{background:rgba(var(--bc),.16);color:var(--brand)}
 /* ===== HISTORIQUE / REGLAGES ===== */
-#q{width:100%;background:var(--card);border:1px solid rgba(var(--lc),.15);border-radius:12px;padding:11px;color:var(--tx);font-size:16px;margin:0 0 12px;outline:0}
+#h-q{width:100%;background:var(--card);border:1px solid rgba(var(--lc),.15);border-radius:12px;padding:11px;color:var(--tx);font-size:16px;margin:0 0 12px;outline:0}
 .sw{display:flex;align-items:center;gap:8px}.sw input{width:22px;height:22px}.h{font-size:12px;color:var(--dm);margin-top:6px;word-break:break-word}
 .b2{width:100%;margin-top:8px;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--tx);cursor:pointer;font:inherit;touch-action:manipulation}.b2.r{color:var(--er)}.b2:disabled{opacity:.5}
 .hi{display:flex;gap:8px;align-items:center;padding:12px;border:1px solid rgba(var(--lc),.10);border-radius:12px;margin-bottom:8px;background:var(--card);cursor:pointer}.hi div{flex:1;min-width:0}.hi small{color:var(--dm)}
 .ib{width:38px;height:38px;border-radius:50%;background:var(--chip2);border:1px solid rgba(var(--lc),.10);font-size:16px;color:var(--dm);cursor:pointer;flex-shrink:0}
 textarea#rep{width:100%;height:90px;margin-top:8px;background:var(--soft);color:var(--dm);border:1px solid var(--line);border-radius:10px;font-size:11px}
-#ts{position:fixed;bottom:calc(var(--barh) + 16px);left:50%;transform:translateX(-50%);background:var(--toast);color:var(--toast-tx);padding:10px 18px;border-radius:14px;font-size:14px;display:none;z-index:1100;max-width:90vw;text-align:center}
+#toast{position:fixed;bottom:calc(var(--barh) + 16px);left:50%;transform:translateX(-50%);background:var(--toast);color:var(--toast-tx);padding:10px 18px;border-radius:14px;font-size:14px;display:none;z-index:1100;max-width:90vw;text-align:center}
 details.acc{flex-shrink:0;background:var(--card);border-radius:18px;margin-bottom:10px;box-shadow:0 2px 12px rgba(var(--lc),.08);border:1px solid rgba(var(--lc),.08);overflow:hidden}
 details.acc>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:14px;cursor:pointer;touch-action:manipulation;-webkit-user-select:none;user-select:none}
 details.acc>summary::-webkit-details-marker{display:none}
@@ -192,11 +200,11 @@ html.depot #app::after{content:"Dépose ton fichier ici";position:fixed;inset:12
 @media (prefers-reduced-motion:reduce){.carte{animation:none}}
 /* ===== MENU OUTILS, COMMANDES « / », MODES ACTIFS ===== */
 #menu-outils{position:fixed;left:50%;bottom:calc(var(--barh) + 8px);transform:translateX(-50%);z-index:80;width:min(92vw,380px);max-height:60vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 50px rgba(20,10,60,.28);padding:6px}
-#menu-outils button,#slash button{display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:0;background:none;color:var(--tx);font:inherit;font-size:15px;text-align:left;border-radius:12px;cursor:pointer}
-#menu-outils button:hover,#menu-outils button:focus-visible,#slash button:hover,#slash button.sel{background:var(--soft)}
-#menu-outils .mi{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--brand);background:rgba(var(--bc),.10)}#menu-outils .mt2{flex:1;min-width:0}#menu-outils small,#slash small{display:block;color:var(--dm);font-size:12px}
+#menu-outils button,#suggestions button{display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:0;background:none;color:var(--tx);font:inherit;font-size:15px;text-align:left;border-radius:12px;cursor:pointer}
+#menu-outils button:hover,#menu-outils button:focus-visible,#suggestions button:hover,#suggestions button.sel{background:var(--soft)}
+#menu-outils .mi{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--brand);background:rgba(var(--bc),.10)}#menu-outils .mt2{flex:1;min-width:0}#menu-outils small,#suggestions small{display:block;color:var(--dm);font-size:12px}
 #menu-outils .etat{font-size:12px;font-weight:600;color:var(--brand)}
-#slash{margin:6px 6px 0;max-height:240px;overflow:auto;border-bottom:1px solid var(--sep)}#slash b{font-weight:600}
+#suggestions{margin:6px 6px 0;max-height:240px;overflow:auto;border-bottom:1px solid var(--sep)}#suggestions b{font-weight:600}
 #modes{display:flex;flex-wrap:wrap;gap:6px;margin:8px 8px 0 10px}#modes span{display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 10px;border-radius:999px;background:var(--chip);color:var(--ink2);font-size:12px}#modes button{border:0;background:rgba(var(--bc),.15);color:var(--brand);width:20px;height:20px;border-radius:50%;font-size:11px;cursor:pointer;padding:0}
 .choix-as{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}.choix-as button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:var(--soft);color:var(--tx);font:inherit;cursor:pointer}.choix-as button.on{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand) inset}.choix-as small{color:var(--dm);font-size:12px}
 .as-tete{display:inline-flex;align-items:center;gap:6px;margin:0 auto 6px;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--glass3);color:var(--ink2);font:inherit;font-size:13px;cursor:pointer}
@@ -217,7 +225,7 @@ html.depot #app::after{content:"Dépose ton fichier ici";position:fixed;inset:12
 #typ{color:var(--dm)}#typ.flux{color:var(--tx)}
 @media (prefers-reduced-motion:reduce){.caret,.dots i{animation:none}}
 /* ===== FENÊTRES (accueil, installation) ===== */
-#fr{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:calc(var(--sat) + 16px) 16px calc(var(--sab) + 16px);background:rgba(30,20,70,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}#fr[hidden]{display:none}
+#fen{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:calc(var(--sat) + 16px) 16px calc(var(--sab) + 16px);background:rgba(30,20,70,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}#fen[hidden]{display:none}
 .frb{width:min(100%,440px);max-height:100%;overflow:auto;background:var(--card);color:var(--tx);border-radius:24px;padding:22px 20px;box-shadow:0 24px 60px rgba(30,20,70,.35);line-height:1.5}
 .frb h2{margin:0 0 10px;font-size:20px}.frb h3{margin:14px 0 4px;font-size:15px;color:var(--brand)}.frb p,.frb li{font-size:14.5px}.frb ul,.frb ol{padding-left:20px}.frb li{margin-bottom:8px}.frb .note{font-size:12.5px;color:var(--dm)}
 .frb .pri,.b2.pri{background:linear-gradient(135deg,var(--g1),var(--brand2));color:#fff;border:0;font-weight:600}
@@ -229,15 +237,10 @@ html:not(.puter-connexion) puter-dialog,html:not(.puter-connexion) iframe[src*="
 /* ===== ORDINATEUR : historique toujours visible à gauche, comme dans les grandes applications de chat ===== */
 .nouv{display:none}.hi.cur{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand) inset}
 .math.d{display:block;text-align:center;margin:8px 0;overflow-x:auto}
-@media (min-width:1100px){
-  #v-hist{display:flex!important;position:fixed;left:0;top:0;bottom:0;width:290px;max-width:none;margin:0;padding:calc(var(--sat) + 18px) 12px 18px;border-right:1px solid var(--line);background:color-mix(in srgb,var(--bg1) 70%,var(--card));z-index:70;-webkit-mask-image:none;mask-image:none;overflow-y:auto}
-  #v-hist>.b2[data-v="chat"]{display:none}.nouv{display:block;margin:0 0 12px;font-weight:600;position:sticky;top:0;z-index:2}
-  header{left:290px!important}header [data-v="hist"]{visibility:hidden}
-  main{margin-left:290px}#bar,#bgav{left:290px!important}#descendre{left:calc(50% + 145px)}
-}
+
 /* ===== ÉCRANS LARGES ET PETITS ===== */
 @media (min-width:900px){.v{padding-left:24px;padding-right:24px}}
-@media (max-width:340px){.bb{font-size:15px}#nw,#sb{width:40px;height:40px}.head-sub{display:none}}
+@media (max-width:340px){.bb{font-size:15px}#nouv,#envoi{width:40px;height:40px}.head-sub{display:none}}
 
 /* v1.7 : mode document */
 #doc{position:fixed;inset:0;z-index:1100;display:flex;flex-direction:column;background:var(--card);color:var(--tx);padding:var(--sat) 0 var(--sab)}
@@ -258,7 +261,7 @@ html:not(.puter-connexion) puter-dialog,html:not(.puter-connexion) iframe[src*="
 .voc-etat{font-size:18px;font-weight:600;margin:4px 0 0}.voc-txt{max-width:600px;font-size:15px;color:var(--ink2);min-height:44px;margin:0}.voc-b{display:flex;gap:10px}.voc-b button{border:0;border-radius:14px;padding:12px 20px;font-size:15px;font-weight:600;background:var(--chip);color:var(--tx);cursor:pointer}.voc-b .fin{background:var(--er);color:#fff}.voc-note{font-size:12.5px;color:var(--dm);max-width:420px;margin:0}
 @media (prefers-reduced-motion:reduce){.voc-orbe{animation:none!important;transition:none}}
 /* v1.7 : minuteurs, raccourcis */
-#minuteurs{position:fixed;top:calc(var(--sat) + 62px);right:12px;z-index:900;display:flex;flex-direction:column;gap:6px}#minuteurs span{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 12px;border-radius:999px;background:var(--toast);color:var(--toast-tx);font:600 14px -apple-system,system-ui,sans-serif;font-variant-numeric:tabular-nums;box-shadow:0 6px 20px rgba(0,0,0,.2)}#minuteurs button{border:0;border-radius:50%;width:26px;height:26px;background:rgba(255,255,255,.18);color:inherit;cursor:pointer}
+
 .racc{width:100%;border-collapse:collapse;margin:6px 0 14px;font-size:14px}.racc td{padding:7px 4px;border-bottom:1px solid var(--line)}kbd{display:inline-block;padding:2px 7px;border-radius:6px;background:var(--chip);border:1px solid var(--line);font:12.5px Menlo,Consolas,monospace;white-space:nowrap}
 
 /* v1.8 : icônes et actions des messages */
@@ -279,8 +282,8 @@ html:not(.puter-connexion) puter-dialog,html:not(.puter-connexion) iframe[src*="
 .epingle{display:inline-flex;vertical-align:-1px;color:var(--brand)}.stock-actions button{display:inline-flex;align-items:center;gap:5px}
 .pp{display:block;height:.6em}.bb .code,.bb .tb{margin:10px 0}
 .doc-h button,.voc-h button{display:inline-flex;align-items:center;justify-content:center}.doc-menu button{display:flex;align-items:center;gap:12px}.doc-menu button small{margin-left:auto}.voc-b button{display:inline-flex;align-items:center;gap:8px}.doc-go{display:inline-flex;align-items:center;justify-content:center}
-.fi{color:var(--brand);display:flex;align-items:center;justify-content:center}.enligne{display:inline-block;vertical-align:-3px;color:var(--brand)}#minuteurs span .ico{display:inline-block}#minuteurs button{display:inline-flex;align-items:center;justify-content:center}#descendre{display:flex;align-items:center;justify-content:center}
-@media (max-width:380px){#bar{gap:6px;padding-left:calc(8px + var(--sal));padding-right:calc(8px + var(--sar))}#in{padding-left:12px;padding-right:2px}#inrow>button{width:30px!important;min-width:30px}#nw{width:38px;height:38px}}
+.fi{color:var(--brand);display:flex;align-items:center;justify-content:center}.enligne{display:inline-block;vertical-align:-3px;color:var(--brand)}#descendre{display:flex;align-items:center;justify-content:center}
+@media (max-width:380px){#bar{gap:6px;padding-left:calc(8px + var(--sal));padding-right:calc(8px + var(--sar))}#in{padding-left:12px;padding-right:2px}#inrow>button{width:30px!important;min-width:30px}#nouv{width:38px;height:38px}}
 /* iOS 26, appli installée : l'iPhone donne une hauteur de page trop courte (bogue WebKit 301108) et la barre d'écriture
    s'arrête au-dessus du bas de l'écran. Une page au moins aussi haute que l'écran récupère toute la hauteur. Le min() évite
    tout défilement quand il n'y a pas d'encoche (iPhone sans encoche, Android, ordinateur : aucun changement). */
@@ -293,8 +296,8 @@ html.standalone{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))
 .pj-note{font-size:12px;color:var(--dm);margin:4px 0 8px}.pj-act{display:flex;flex-wrap:wrap;gap:8px}.pj-act .b2{margin:0}.pj-tag{display:inline-flex;align-items:center;gap:3px;color:var(--brand)}
 /* v1.9 : visite guidée, transparence */
 .visite-cible{position:relative;z-index:5;box-shadow:0 0 0 3px var(--brand),0 0 0 9px rgba(var(--bc),.22)!important;border-radius:14px;transition:box-shadow .2s}
-#visite{position:fixed;left:50%;transform:translateX(-50%);width:min(calc(100vw - 32px),360px);z-index:1200;background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:0 18px 50px rgba(20,10,60,.3);font-size:15px;line-height:1.45}
-#visite p{margin:0 0 10px}.visite-b{display:flex;align-items:center;gap:8px}.visite-b span{flex:1;font-size:12px;color:var(--dm)}.visite-b button{border:0;border-radius:10px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer;background:var(--chip);color:var(--tx)}.visite-b .pri{background:linear-gradient(135deg,var(--g1),var(--brand2));color:#fff;font-weight:600}
+
+.visite-b{display:flex;align-items:center;gap:8px}.visite-b span{flex:1;font-size:12px;color:var(--dm)}.visite-b button{border:0;border-radius:10px;padding:8px 12px;font:inherit;font-size:14px;cursor:pointer;background:var(--chip);color:var(--tx)}.visite-b .pri{background:linear-gradient(135deg,var(--g1),var(--brand2));color:#fff;font-weight:600}
 .info-rep{margin:6px 0 10px}.info-rep dt{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--dm);margin-top:10px}.info-rep dd{margin:2px 0 0;font-size:14.5px}
 .b2 .ico,.pbadge .ico{display:inline-block;vertical-align:-3px;margin-right:2px}
 .mt button.reessai{height:auto;padding:8px 14px;font-size:13.5px;font-weight:600;color:var(--brand);background:var(--soft);border:1px solid rgba(var(--lc),.25);border-radius:12px}
@@ -303,34 +306,140 @@ html.standalone{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))
 .actions-nx{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px}.actions-nx .b2{width:auto;margin:0;display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-size:14px;padding:9px 14px}.actions-nx .b2 .ico{display:inline-block}
 .act-note{font-size:12px;color:var(--dm);margin:6px 2px 0}
 .coche{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;margin:0 4px 0 2px;vertical-align:-4px;border:2px solid var(--brand);border-radius:6px;background:transparent;color:#fff;font:700 13px/1 system-ui;padding:0;cursor:pointer;touch-action:manipulation}.coche.on{background:var(--brand)}.coche:disabled{opacity:.6;cursor:default}
-</style></head><body>
+
+/* ===== NEXUS 3.0 : composants propres à la version allégée, dans le style de Nexus ===== */
+button{font:inherit}
+#toast{display:block}#toast[hidden]{display:none}
+#bar .note{display:none}
+/* Pages (réglages, historique, Local, assistants…) : même rendu que les vues de Nexus, sous l'en-tête */
+#fen.page{position:fixed;inset:0;z-index:55;display:block;background:var(--bg1) var(--fond) fixed;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:calc(var(--headh) + 14px) 14px calc(24px + var(--sab));-webkit-mask-image:linear-gradient(to bottom,transparent 0,transparent calc(var(--headh) - 6px),#000 calc(var(--headh) + 14px),#000 100%);mask-image:linear-gradient(to bottom,transparent 0,transparent calc(var(--headh) - 6px),#000 calc(var(--headh) + 14px),#000 100%);-webkit-backdrop-filter:none;backdrop-filter:none}
+#fen.page .boite{width:100%;max-width:var(--col);margin:0 auto;background:none;box-shadow:none;padding:0}
+#fen.page [data-a="fermer"]:not(.retour){display:none}
+#fen.page .retour{margin:0 0 12px;margin-top:0}
+.boite h2{margin:4px 0 12px;font-size:22px;font-weight:700;color:var(--tx)}
+#fen.page .boite>h2{font-size:24px;letter-spacing:-.01em}
+.boite h3{font-size:13px;font-weight:700;color:var(--tx);margin:18px 0 8px}
+.boite .groupe{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--dm);margin:18px 4px 8px}
+.petit{font-size:13px;color:var(--dm);line-height:1.45}
+.boite p{line-height:1.5}
+.champ{display:block;width:100%;background:var(--card);border:1px solid rgba(var(--lc),.15);border-radius:12px;padding:11px 12px;color:var(--tx);font:inherit;font-size:16px;margin:6px 0;outline:0}
+.champ:focus{border-color:var(--brand)}
+textarea.champ{resize:vertical;min-height:90px}
+select.champ{appearance:auto}
+.item{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;margin:0 0 8px;border:1px solid rgba(var(--lc),.08);border-radius:16px;background:var(--card);color:var(--tx);text-align:left;cursor:pointer;box-shadow:0 2px 12px rgba(var(--lc),.08);touch-action:manipulation;font:inherit}
+.item:hover{border-color:rgba(var(--bc),.3)}
+.item .ic{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--brand);background:linear-gradient(135deg,rgba(var(--bc),.16),rgba(200,107,255,.16));font-size:18px}
+.item>span:not(.ic):not(.on){flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.item b{font-size:15.5px;color:var(--tx)}.item small{font-size:12.5px;color:var(--dm);line-height:1.35}
+.item .on{margin-left:auto;font-size:12px;font-weight:700;color:var(--brand);flex-shrink:0}
+.item::after{content:"›";font-size:22px;color:var(--dm);line-height:1;margin-left:4px}
+.item:has(.on:not(:empty))::after{content:""}
+.ligne{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--sep);font-size:14px}.ligne:last-child{border-bottom:0}
+.ligne>span{flex:1;min-width:0}.ligne small{color:var(--dm)}
+.ligne .item{flex:1;min-width:0;margin:0}.ligne:has(.item){border:0;padding:0;margin-bottom:8px}
+.ligne>button:not(.item):not(.ib2){border:1px solid var(--line);background:var(--soft);color:var(--tx);border-radius:10px;padding:7px 12px;font-size:13px;cursor:pointer}
+.ib2{width:40px;height:40px;flex-shrink:0;border-radius:12px;border:1px solid rgba(var(--lc),.12);background:var(--card);color:var(--dm);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.onglets{flex-wrap:wrap;margin:6px 0 12px}.onglets .b2{flex:0 1 auto;width:auto;border-radius:999px;padding:8px 14px;font-size:13.5px}
+.seg{flex-wrap:wrap;margin:8px 0}.seg .b2{flex:1 1 auto;width:auto}
+.b2{text-decoration:none;display:block;text-align:center}
+.b2.pri{background:linear-gradient(135deg,var(--g1),var(--brand2));color:#fff;border:0;font-weight:600}
+.liens{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;margin:18px 0 6px;font-size:12.5px}
+.liens button{border:0;background:none;color:var(--dm);text-decoration:underline;padding:4px 0;cursor:pointer}
+.chk{display:inline-flex;align-items:center;gap:8px;margin:6px 10px 6px 0;font-size:14px;color:var(--tx)}.chk input{width:20px;height:20px;accent-color:var(--brand)}
+.carte-pg{background:var(--card);border-radius:18px;padding:14px;margin-bottom:12px;box-shadow:0 2px 12px rgba(var(--lc),.08);border:1px solid rgba(var(--lc),.08)}
+/* Historique : lignes de conversation façon Nexus */
+.conv{display:flex;gap:8px;align-items:center;padding:12px;border:1px solid rgba(var(--lc),.10);border-radius:12px;margin-bottom:8px;background:var(--card)}
+.conv.cur{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand) inset}
+.conv .ouv{flex:1;min-width:0;border:0;background:none;color:var(--tx);text-align:left;padding:0;cursor:pointer;font:inherit}
+.conv .ouv b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.conv .ouv small{color:var(--dm);font-size:12px}
+.conv .mini{width:38px;height:38px;border-radius:50%;background:var(--chip2);border:1px solid rgba(var(--lc),.10);color:var(--dm);cursor:pointer;flex-shrink:0;font-size:16px}
+/* Barre d'écriture : fichier joint */
+#joint{display:flex;align-items:center;gap:8px;margin:8px 8px 0 10px;padding:6px 6px 6px 8px;border-radius:14px;background:var(--chip);color:var(--ink2);font-size:12.5px;min-width:0}
+#joint[hidden]{display:none}
+#joint img{width:36px;height:36px;object-fit:cover;border-radius:9px;flex-shrink:0}
+#joint .pjic{width:36px;height:36px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--brand);background:var(--card)}
+#joint .pjc{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+#joint .pjc>span{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#joint small{color:var(--dm);font-size:11.5px}
+#joint button{width:26px;height:26px;flex-shrink:0;border-radius:50%;border:0;background:rgba(var(--bc),.15);color:var(--brand);font-size:12px;cursor:pointer;padding:0}
+#joint.lecture .pjic{animation:voc-pense 1s linear infinite}
+#att svg,#plus svg,#micro svg{width:20px;height:20px}
+#micro.ecoute{background:rgba(239,68,68,.14);color:#ef4444;animation:voc-pulse 1.4s ease-out infinite}
+#micro.trans{color:var(--brand);animation:voc-pense 1s linear infinite}
+#envoi svg{width:20px;height:20px}
+@keyframes voc-pulse{0%{box-shadow:0 0 0 0 rgba(239,68,68,.4)}100%{box-shadow:0 0 0 14px rgba(239,68,68,0)}}
+@keyframes voc-pense{50%{opacity:.55}}
+/* Accueil */
+.wel .pills{margin-top:10px}
+.cartes .carte[data-x]{grid-column:1/-1;min-height:0;flex-direction:row;align-items:center;justify-content:center;gap:8px;color:var(--brand);font-weight:600}
+/* Messages */
+.bb h1,.bb h2,.bb h3{line-height:1.3;margin:16px 0 6px}.bb h1{font-size:1.25em}.bb h2{font-size:1.15em}.bb h3{font-size:1.05em}
+.bb>:first-child{margin-top:0}.bb>:last-child{margin-bottom:0}
+.bb p{margin:8px 0}.bb ul,.bb ol{margin:6px 0;padding-left:1.4em}.bb li{margin:3px 0}
+.bb table{border-collapse:collapse;display:block;overflow-x:auto;max-width:100%;margin:10px 0;font-size:14px}
+.bb th,.bb td{border:1px solid var(--line);padding:7px 10px;text-align:left}.bb th{background:var(--chip);font-weight:600}
+.bb blockquote{margin:8px 0;padding:4px 0 4px 12px;border-left:3px solid var(--bq);color:var(--ink2)}
+.m.ai.err .bb{color:var(--er)}
+.m.user .pj{font-size:12px;color:var(--dm);margin-bottom:4px}
+.mt .ia{font-weight:500;letter-spacing:0;color:var(--dm2);margin-left:4px}
+.mt .lire{font-size:15px}
+.who .badge{margin-left:2px}
+.dots+.attente{font-size:13px;color:var(--dm)}
+.code-h .run{background:#166534;color:#fff}
+.code .sortie{white-space:normal}
+.actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px}
+.actions .b2,.b2.act{width:auto;margin:0;display:inline-flex;align-items:center;gap:6px;font-size:14px;padding:9px 14px;color:var(--tx)}
+.actions .b2.pri,.b2.act.pri{color:#fff}
+.actions .petit{align-self:center;margin-right:4px}
+.imgbox img{max-width:100%;max-height:70vh;border-radius:14px;display:block;margin-top:8px}
+.appli iframe{display:block;width:100%;height:420px;border:0;background:#fff}
+.appli-tete b{flex:1;min-width:0;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.appli-tete .ok{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dm);background:var(--chip2);border-radius:99px;padding:3px 9px;white-space:nowrap}
+.appli-tete button{border:1px solid var(--line);background:var(--soft);color:var(--tx);border-radius:10px;padding:6px 10px;font-size:13px;cursor:pointer}
+.appli.plein{position:fixed;inset:0;z-index:1150;border-radius:0;margin:0;display:flex;flex-direction:column;padding-top:var(--sat)}.appli.plein iframe{flex:1;height:auto!important}
+.m.ai:has(> .duel) > .bb{display:none}
+.duel{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));margin-top:4px}
+.duel-c{display:flex;flex-direction:column;gap:8px;border:1px solid rgba(var(--lc),.16);border-radius:14px;padding:12px;background:var(--glass3);min-width:0}
+.duel-t{font-size:12.5px;font-weight:700;color:var(--dm)}.duel-c .bb{flex:1}.duel-c .b2{align-self:flex-start;width:auto}
+details.mission{margin-top:10px;border:1px solid rgba(var(--lc),.14);border-radius:14px;padding:10px 14px;background:var(--glass3)}
+details.mission summary{cursor:pointer;font-weight:600;color:var(--ink2)}details.mission details{margin:8px 0 0 6px}details.mission details summary{font-weight:500;font-size:14px}
+/* Commandes « / » */
+#suggestions[hidden]{display:none}
+#suggestions button b{margin-right:6px;color:var(--brand)}
+/* Menu Local, minuteurs */
+#minis{position:fixed;top:calc(var(--sat) + 68px);right:14px;z-index:58;border:0;border-radius:999px;padding:7px 14px;background:linear-gradient(135deg,var(--g1),var(--brand2));color:#fff;font:600 14px -apple-system,system-ui,sans-serif;box-shadow:0 8px 22px rgba(var(--bc),.4);cursor:pointer}
+#minis[hidden]{display:none}#minis.sonne{background:var(--er);animation:voc-pulse 1s ease-out infinite}
+.loc-ecran{font:600 34px/1.2 ui-monospace,Menlo,monospace;text-align:center;padding:16px;border-radius:16px;background:var(--card);border:1px solid rgba(var(--lc),.1);margin:8px 0;overflow-wrap:anywhere;color:var(--tx)}
+.loc-g{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.loc-g button{padding:15px 0;font-size:19px;border-radius:14px;border:1px solid rgba(var(--lc),.1);background:var(--card);color:var(--tx);cursor:pointer}
+.loc-g button.op{background:rgba(var(--bc),.12);color:var(--brand);font-weight:700}.loc-g button.eg{background:linear-gradient(135deg,var(--g1),var(--brand2));color:#fff;border:0}
+.minu{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid rgba(var(--lc),.1);border-radius:14px;margin:6px 0;background:var(--card)}
+.minu b{font:600 22px ui-monospace,Menlo,monospace;min-width:5.5ch}.minu span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--dm)}
+/* Visite guidée */
+#visite{position:fixed;inset:0;z-index:1300}
+.vis-trou{position:fixed;border-radius:18px;box-shadow:0 0 0 9999px rgba(20,12,50,.62);pointer-events:none;transition:all .25s}
+.vis-bulle{position:fixed;left:50%;transform:translateX(-50%);width:min(calc(100vw - 32px),360px);background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:0 18px 50px rgba(20,10,60,.3);font-size:15px;line-height:1.45}
+.vis-bulle p{margin:0 0 10px}.vis-bulle .seg{align-items:center;justify-content:flex-end;margin:0}.vis-bulle .seg .b2{flex:0 0 auto;padding:9px 16px}.vis-bulle .petit{margin-right:auto}
+
+</style>
+</head>
+<body>
 <div id="app">
 <header>
-  <div class="hl"><button data-v="hist" title="Historique" aria-label="Historique"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></button></div>
-  <div class="head-center on" data-v="chat" title="Retour au chat" role="button" tabindex="0">
+  <div class="hl"><button id="hist" title="Historique" aria-label="Historique des conversations"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/></svg></button><button id="local" title="Local : outils sans IA" aria-label="Outils locaux, sans IA"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg></button></div>
+  <div class="head-center" id="logo" title="Retour à la conversation" role="button" tabindex="0">
     <img src="logo.webp" class="logo" alt="" width="192" height="186">
-    <div class="head-text"><div class="head-title">NEXUS AI</div><div class="head-sub" id="stt">Démarrage…</div></div><span class="lu"> : retour au chat ou nouvelle conversation</span>
+    <div class="head-text"><div class="head-title">NEXUS AI</div><div class="head-sub" id="etat">Démarrage…</div></div>
   </div>
-  <div class="hr"><button id="thb" data-a="mode" title="Clair / sombre" aria-label="Clair ou sombre"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path></svg></button>
-  <button data-v="set" title="Réglages" aria-label="Réglages"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></button></div>
+  <div class="hr"><button id="thb" title="Clair / sombre" aria-label="Passer en mode clair ou sombre"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg></button><button id="regl" title="Réglages" aria-label="Réglages"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></svg></button></div>
 </header>
 <div id="bgav" class="home"><div class="avw"><img src="avatar.webp" alt="" width="256" height="256" fetchpriority="high"><i class="wink"></i></div></div>
 <main>
-<section class="v on" id="v-chat"><div id="msgs" role="log" aria-label="Conversation"></div></section>
-<section class="v" id="v-hist" aria-label="Historique des conversations"><button class="b2 on" data-v="chat" style="margin-bottom:10px">← Retour au chat</button><button class="b2 nouv" id="nw2" type="button">＋ Nouvelle conversation</button><input id="q" placeholder="Rechercher dans l'historique…" aria-label="Rechercher dans l'historique"><div id="pj"></div><div id="hl"></div><div id="stock"></div></section>
-<section class="v" id="v-set"></section>
-<section class="v" id="v-guide"></section>
+<section class="v on" id="v-chat"><div id="msgs" role="log" aria-label="Conversation" aria-live="polite"></div></section>
 </main>
-<div id="bar" style="display: flex;" role="region" aria-label="Écrire un message"><button id="nw" title="Nouvelle conversation" aria-label="Nouvelle conversation"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg></button><div id="inwrap"><div id="fchip"><img id="fth" alt=""><span id="fname"></span><button id="focr" title="Lire le texte de l'image (gratuit)">Aa</button><button id="fed" title="Retoucher la photo (sur l'appareil)" aria-label="Retoucher la photo"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg></button><button id="fx" title="Retirer le fichier">✕</button></div><div id="modes" hidden></div><div id="slash" role="listbox" aria-label="Commandes" hidden></div><div id="inrow"><textarea id="in" rows="1" placeholder="Écris à NEXUS…" enterkeyhint="send" aria-label="Ton message"></textarea><button id="outils" title="Outils" aria-label="Outils : réflexion, recherche, image, document, vocal, assistant" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"></path><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"></path></svg></button><button id="mic" title="Parler" aria-label="Dicter un message"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="22"></line></svg></button><button id="att" title="Joindre un fichier" aria-label="Joindre un fichier ou une photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg></button></div></div><button id="sb" aria-label="Envoyer"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4 20-7z"></path></svg></button><div id="menu-outils" role="menu" aria-label="Outils" hidden></div></div><input type="file" id="attfile" style="display:none">
+<div id="bar" role="region" aria-label="Écrire un message"><button id="nouv" title="Nouvelle conversation" aria-label="Nouvelle conversation"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button><div id="inwrap"><div id="joint" hidden></div><div id="modes" hidden></div><div id="suggestions" role="listbox" aria-label="Commandes" hidden></div><div id="inrow"><textarea id="in" rows="1" placeholder="Message…" enterkeyhint="send" aria-label="Ton message"></textarea><button id="plus" title="Outils et modes" aria-label="Outils et modes" aria-haspopup="menu" aria-expanded="false"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/></svg></button><button id="micro" title="Dicter" aria-label="Dicter au micro"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg></button><button id="att" title="Joindre un fichier" aria-label="Joindre une photo ou un fichier"><svg class="ico" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button></div></div><button id="envoi" aria-label="Envoyer"></button><div id="menu-outils" role="menu" aria-label="Outils et modes" hidden></div></div>
+<div id="fen" hidden role="dialog" aria-modal="true"></div>
 </div>
-<div id="sa" style="position:fixed;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none"></div>
-<div id="fr" hidden role="dialog" aria-modal="true" aria-label="NEXUS AI"></div>
-<div id="lb" hidden role="dialog" aria-label="Image en plein écran"><img alt=""><button type="button" aria-label="Fermer">✕</button></div>
-<div id="ts" role="status" aria-live="polite"></div>
-
-<button id="descendre" type="button" aria-label="Revenir en bas de la conversation"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></svg></button>
-<div id="dlmenu" style="display:none"><div id="dlbox"></div></div>
-<script async="" src="https://js.puter.com/v2/"></script>
+<div id="toast" hidden role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // NEXUS AI — extensions (accessoires). Elles s'ajoutent au cœur sans le modifier :
 // OUTILS (menu ＋), MODES, LOCAUX (menu Local), AVANT (outils déclenchés par la décision du routeur), RENDUS (cartes sous une réponse).
-import { OUTILS, MODES, LOCAUX, AVANT, RENDUS, EXPORTS, REGLAGES, nx, st, S, $, esc, toast, attente, ouvrir, fermer, afficherPiece, rendre, sauver, conv, demander, surFlux, echanges, md } from "./app.js";
+import { ic, icone, OUTILS, MODES, LOCAUX, AVANT, RENDUS, EXPORTS, REGLAGES, nx, st, S, $, esc, toast, attente, ouvrir, fermer, afficherPiece, rendre, sauver, conv, demander, surFlux, echanges, md } from "./app.js";
 import { RELAIS } from "./config.js";
 import * as MA from "./miniapps.js";
 import * as IMG from "./stockage.js";
@@ -32,11 +32,11 @@ AVANT.push(async (texte, ctx) => {
   if (ctx.decision && ctx.decision.action) ctx.decision = { ...ctx.decision, action: null, cat: "resume", f: "long_context", niveau: 4 };
   return false;
 });
-RENDUS.push((m) => m.src && m.src.length ? '<div class="srcs">🔗 ' + m.src.filter((x) => /^https?:/i.test(x.u)).map((x, k) => '<a href="' + esc(x.u) + '" target="_blank" rel="noopener">' + (m.src.length > 1 ? "<b>" + (k + 1) + ".</b> " : "") + esc(x.t) + "</a>").join(" · ") + "</div>" : "");
+RENDUS.push((m) => m.src && m.src.length ? '<div class="srcs">' + ic("lien", 13) + " Sources : " + m.src.filter((x) => /^https?:/i.test(x.u)).map((x, k) => '<a href="' + esc(x.u) + '" target="_blank" rel="noopener">' + (m.src.length > 1 ? "<b>" + (k + 1) + ".</b> " : "") + esc(x.t) + "</a>").join(" · ") + "</div>" : "");
 
 // =========== 1 bis. RECHERCHE WEB : reformuler → plusieurs recherches → lire les meilleures pages → réponse sourcée et datée ===========
 // Déclenchée quand le routeur juge que la réponse dépend d'informations récentes, ou pour tout message en mode « Recherche approfondie ».
-MODES.recherche = { t: "Recherche approfondie", s: "Nexus fouille le web (plusieurs recherches, pages lues en entier) avant chaque réponse", ic: "🔎" };
+MODES.recherche = { t: "Recherche approfondie", s: "Nexus fouille le web (plusieurs recherches, pages lues en entier) avant chaque réponse", ic: "loupe" };
 const aujourdhui = () => new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 /** Une petite IA rapide transforme la demande en vraies requêtes de moteur de recherche (avec la conversation et la date). */
 async function requetesWeb(texte, prec, profond, signal) {
@@ -115,7 +115,7 @@ export async function joindre(fichier) {
   toast("Ce type de fichier n'est pas encore pris en charge.");
 }
 export const JOINDRE = []; // lecteurs de fichiers supplémentaires (étape 4)
-OUTILS.push({ k: "joindre", ic: "📎", t: "Joindre une photo ou un fichier", s: "Nexus la regarde, la lit ou la retouche", faire: () => { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*,.pdf,.txt,.md,.csv,.json,.docx,.xlsx,.pptx,.odt,audio/*"; i.onchange = () => joindre(i.files[0]); i.click(); } });
+OUTILS.push({ k: "joindre", ic: "trombone", t: "Joindre une photo ou un fichier", s: "Nexus la regarde, la lit ou la retouche", faire: () => { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*,.pdf,.txt,.md,.csv,.json,.docx,.xlsx,.pptx,.odt,audio/*"; i.onchange = () => joindre(i.files[0]); i.click(); } });
 const RETOUCHE = /\b(transforme|retouche|modifie|change|rends?|mets?|ajoute|enleve|supprime|colorie|style|version|fais[- ]en|en (?:aquarelle|dessin|manga|noir et blanc|cartoon|peinture))\b/;
 AVANT.push(async (texte, ctx) => {
   if (!ctx.piece || ctx.piece.type !== "image") return false;
@@ -152,8 +152,8 @@ AVANT.push(async (texte, ctx) => {
   catch (e) { arreter(ctx); ctx.fin({ r: "a", err: 1, c: "Je n'ai pas pu créer cette image pour le moment. Réessaie dans un instant." }); }
   return true;
 });
-RENDUS.push((m, i) => m.img ? '<div class="imgbox"><img data-imgid="' + esc(m.img) + '" alt="' + esc(m.prompt || "image") + '"><button type="button" class="b2 act" data-imgdl="' + esc(m.img) + '">💾 Enregistrer l\'image</button></div>' : "");
-OUTILS.push({ k: "image", ic: "🎨", t: "Créer une image", s: "Décris ce que tu veux voir", faire: () => { $("#in").value = "Crée une image de "; $("#in").focus(); } });
+RENDUS.push((m, i) => m.img ? '<div class="imgbox"><img data-imgid="' + esc(m.img) + '" alt="' + esc(m.prompt || "image") + '"><button type="button" class="b2 act" data-imgdl="' + esc(m.img) + '">' + ic("telecharger", 16) + ' Enregistrer l\'image</button></div>' : "");
+OUTILS.push({ k: "image", ic: "image", t: "Créer une image", s: "Décris ce que tu veux voir", faire: () => { $("#in").value = "Crée une image de "; $("#in").focus(); } });
 const hydrater = async () => { for (const im of document.querySelectorAll("img[data-imgid]:not([src])")) { const s = await IMG.lire(im.dataset.imgid).catch(() => null); if (s) im.src = s; else im.replaceWith(Object.assign(document.createElement("p"), { className: "petit", textContent: "(image effacée de l'appareil)" })); } };
 new MutationObserver(() => { hydrater(); brancherApplis(); }).observe($("#msgs"), { childList: true, subtree: true });
 
@@ -207,11 +207,11 @@ AVANT.push(async (texte, ctx) => {
   } catch (e) { arreter(ctx); ctx.fin({ r: "a", err: 1, c: "Je n'ai pas pu " + (base ? "modifier" : "créer") + " cette mini-appli pour le moment. Réessaie dans un instant." }); }
   return true;
 });
-RENDUS.push((m) => m.appli ? '<div class="appli" data-app="' + esc(m.appli.id) + '"><div class="appli-tete"><b>' + esc(m.appli.titre) + "</b>" + (m.appli.verifiee ? '<span class="ok">✓ Testée</span>' : "") + '<button type="button" data-applein="' + esc(m.appli.id) + '">⛶ Plein écran</button><button type="button" data-appdl="' + esc(m.appli.id) + '">⬇︎</button></div><iframe sandbox="allow-scripts allow-forms" title="Mini-appli : ' + esc(m.appli.titre) + '" data-app="' + esc(m.appli.id) + '"></iframe></div>' : "");
+RENDUS.push((m) => m.appli ? '<div class="appli" data-app="' + esc(m.appli.id) + '"><div class="appli-tete"><span class="appli-ic">' + ic("appli", 18) + '</span><b>' + esc(m.appli.titre) + "</b>" + (m.appli.verifiee ? '<span class="ok">' + ic("ok", 12) + ' Testée</span>' : "") + '<button type="button" data-applein="' + esc(m.appli.id) + '" aria-label="Plein écran">' + ic("agrandir", 15) + '</button><button type="button" data-appdl="' + esc(m.appli.id) + '" aria-label="Télécharger l\'appli">' + ic("telecharger", 15) + '</button></div><iframe sandbox="allow-scripts allow-forms" title="Mini-appli : ' + esc(m.appli.titre) + '" data-app="' + esc(m.appli.id) + '"></iframe></div>' : "");
 const trouverAppli = (id) => { for (const c of st.convs) for (const m of c.m) if (m.appli && m.appli.id === id) return m.appli; return null; };
 function brancherApplis() { for (const f of document.querySelectorAll("iframe[data-app]:not([data-ok])")) { const a = trouverAppli(f.dataset.app); if (!a) continue; f.dataset.ok = "1"; f.srcdoc = MA.preparerDocument(a.html, { id: a.id }); } }
 addEventListener("message", (e) => { const d = e.data || {}; if (d.type !== "hauteur" || !d.nexusAppli) return; const f = document.querySelector('iframe[data-app="' + d.nexusAppli + '"]'); if (f && !f.closest(".appli.plein")) f.style.height = Math.max(220, Math.min(+d.h || 420, innerHeight * 0.75)) + "px"; });
-OUTILS.push({ k: "appli", ic: "🧩", t: "Mini-appli", s: "Jeu, quiz, simulateur ou outil à utiliser ici", faire: () => { $("#in").value = "Crée une mini-appli : "; $("#in").focus(); } });
+OUTILS.push({ k: "appli", ic: "appli", t: "Mini-appli", s: "Jeu, quiz, simulateur ou outil à utiliser ici", faire: () => { $("#in").value = "Crée une mini-appli : "; $("#in").focus(); } });
 
 // =========== 5. MAIL, SMS, AGENDA : l'IA prépare, tu valides dans TES applis (rien n'est envoyé sans toi) ===========
 const FORMES = { mail: '{"destinataire":"adresse e-mail seulement si elle est écrite dans la demande, sinon vide","objet":"objet court","corps":"le mail complet, prêt à envoyer"}', sms: '{"numero":"numéro seulement s\'il est écrit, sinon vide","texte":"le SMS, court et naturel"}', agenda: '{"titre":"titre court","debut":"AAAA-MM-JJTHH:MM","fin":"AAAA-MM-JJTHH:MM ou vide","lieu":"lieu ou vide","notes":"détails ou vide"}' };
@@ -229,35 +229,34 @@ AVANT.push(async (texte, ctx) => {
   return true;
 });
 const ics = (a) => { const f = (s) => String(s || "").replace(/[-:]/g, "").slice(0, 13) + "00"; const fin = a.fin || new Date(new Date(a.debut).getTime() + 3600e3).toISOString().slice(0, 16); return "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//NEXUS AI//FR\r\nBEGIN:VEVENT\r\nUID:" + Date.now() + "@nexus\r\nDTSTAMP:" + f(new Date().toISOString().slice(0, 16)) + "\r\nDTSTART:" + f(a.debut) + "\r\nDTEND:" + f(fin) + "\r\nSUMMARY:" + String(a.titre || "Rendez-vous").replace(/[,;]/g, " ") + (a.lieu ? "\r\nLOCATION:" + a.lieu : "") + (a.notes ? "\r\nDESCRIPTION:" + String(a.notes).replace(/\n/g, "\\n") : "") + "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"; };
-RENDUS.push((m, i) => { const a = m.action; if (!a) return ""; if (a.type === "mail") return '<div class="actions"><a class="b2 act pri" href="mailto:' + esc(a.destinataire || "") + "?subject=" + encodeURIComponent(a.objet || "") + "&body=" + encodeURIComponent(a.corps || "") + '">✉️ Ouvrir dans ma messagerie</a></div>';
-  if (a.type === "sms") return '<div class="actions"><a class="b2 act pri" href="sms:' + esc(a.numero || "") + (/iPhone|iPad/.test(navigator.userAgent) ? "&" : "?") + "body=" + encodeURIComponent(a.texte || "") + '">💬 Ouvrir dans mes SMS</a></div>';
-  return '<div class="actions"><button type="button" class="b2 act pri" data-ics="' + i + '">📅 Ajouter à mon agenda</button></div>'; });
-OUTILS.push({ k: "mail", ic: "✉️", t: "Mail, SMS, agenda", s: "Nexus prépare, tu valides dans tes applis", faire: () => { $("#in").value = "Écris un mail à "; $("#in").focus(); } });
+RENDUS.push((m, i) => { const a = m.action; if (!a) return ""; if (a.type === "mail") return '<div class="actions"><a class="b2 act pri" href="mailto:' + esc(a.destinataire || "") + "?subject=" + encodeURIComponent(a.objet || "") + "&body=" + encodeURIComponent(a.corps || "") + '">' + ic("mail", 16) + ' Ouvrir dans ma messagerie</a></div>';
+  if (a.type === "sms") return '<div class="actions"><a class="b2 act pri" href="sms:' + esc(a.numero || "") + (/iPhone|iPad/.test(navigator.userAgent) ? "&" : "?") + "body=" + encodeURIComponent(a.texte || "") + '">' + ic("bulle", 16) + ' Ouvrir dans mes SMS</a></div>';
+  return '<div class="actions"><button type="button" class="b2 act pri" data-ics="' + i + '">' + ic("calendrier", 16) + ' Ajouter à mon agenda</button></div>'; });
+OUTILS.push({ k: "mail", ic: "mail", t: "Mail, SMS, agenda", s: "Nexus prépare, tu valides dans tes applis", faire: () => { $("#in").value = "Écris un mail à "; $("#in").focus(); } });
 
 // =========== 6. EXÉCUTER DU CODE (Python, JavaScript) sur l'appareil, dans un espace isolé ===========
 const exec = () => import("./execution.js");
-new MutationObserver(() => { for (const c of document.querySelectorAll(".code:not([data-exe])")) { c.dataset.exe = "1"; if (/^(py|python|python3|js|javascript)$/i.test(c.dataset.lang || "")) c.querySelector(".cbtn").insertAdjacentHTML("afterbegin", '<button type="button" data-exec>▶ Exécuter</button>'); } }).observe($("#msgs"), { childList: true, subtree: true });
+new MutationObserver(() => { for (const c of document.querySelectorAll(".code:not([data-exe])")) { c.dataset.exe = "1"; if (/^(py|python|python3|js|javascript)$/i.test(c.dataset.lang || "")) c.querySelector(".cbtn").insertAdjacentHTML("afterbegin", '<button type="button" class="run" data-exec>▶ Exécuter</button>'); } }).observe($("#msgs"), { childList: true, subtree: true });
 
 // =========== clics des cartes ===========
 $("#msgs").addEventListener("click", async (e) => {
   const b = e.target.closest("button"); if (!b) return; const c = conv();
   if (b.hasAttribute("data-exec")) {
-    const bloc = b.closest(".code"), code = bloc.querySelector("code").textContent, py = /^py/i.test(bloc.dataset.lang); let out = bloc.nextElementSibling && bloc.nextElementSibling.classList.contains("sortie") ? bloc.nextElementSibling : null;
-    if (!out) { out = document.createElement("pre"); out.className = "sortie"; bloc.after(out); } out.textContent = py ? "Préparation de Python (la 1re fois, quelques secondes)…" : "Exécution…";
+    const bloc = b.closest(".code"), code = bloc.querySelector("code").textContent, py = /^py/i.test(bloc.dataset.lang); let boite = bloc.querySelector(".sortie"); if (!boite) { boite = document.createElement("div"); boite.className = "sortie"; boite.innerHTML = '<div class="sortie-h">Résultat</div><pre></pre>'; bloc.appendChild(boite); } const out = boite.querySelector("pre"); out.textContent = py ? "Préparation de Python (la 1re fois, quelques secondes)…" : "Exécution…";
     try { const E = await exec(); const r = py ? await E.executerPython(code, { onProgress: (t) => { out.textContent = t; } }) : await E.executerJS(code); out.textContent = (r.sortie || "") + (r.erreur ? "\n⚠️ " + r.erreur : "") || "(aucune sortie)"; for (const u of r.images || []) out.insertAdjacentHTML("beforeend", '<img src="' + esc(u) + '" alt="graphique">'); }
     catch (x) { out.textContent = "⚠️ " + (x && x.message || x); } return;
   }
   if (b.dataset.imgdl) { const s = await IMG.lire(b.dataset.imgdl); if (!s) return; const a = document.createElement("a"); a.href = s; a.download = "nexus-image.png"; a.click(); return; }
   if (b.dataset.ics) { const m = c && c.m[+b.dataset.ics]; if (!m) return; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics(m.action)], { type: "text/calendar" })); a.download = "rendez-vous.ics"; a.click(); return; }
-  if (b.dataset.applein) { const box = b.closest(".appli"); box.classList.toggle("plein"); b.textContent = box.classList.contains("plein") ? "✕ Fermer" : "⛶ Plein écran"; return; }
+  if (b.dataset.applein) { const box = b.closest(".appli"); box.classList.toggle("plein"); b.innerHTML = box.classList.contains("plein") ? "✕ Fermer" : ic("agrandir", 15); return; }
   if (b.dataset.appdl) { const a = trouverAppli(b.dataset.appdl); if (!a) return; const l = document.createElement("a"); l.href = URL.createObjectURL(new Blob([MA.documentAutonome(a.html)], { type: "text/html" })); l.download = (String(a.titre || "appli").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "appli") + ".html"; l.click(); }
 });
 
 // =========== 7. FICHIERS JOINTS : lus sur l'appareil, convertis en Markdown, puis donnés à l'IA ===========
 const lireFichiers = () => import("./fichiers.js"), VX = () => import("./voix.js");
 const taille = (n) => n > 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " Mo" : Math.max(1, Math.round(n / 1e3)) + " ko";
-const ICONES = [[/\.pdf$/i, "📕"], [/\.(docx|odt)$/i, "📘"], [/\.(xlsx|xls|ods|csv|tsv)$/i, "📊"], [/\.(pptx|odp)$/i, "📙"], [/\.(json|xml|ya?ml|toml|ini)$/i, "🧾"], [/\.(js|mjs|ts|tsx|jsx|py|java|c|h|cpp|cs|go|rs|php|rb|sh|sql|html?|css|kt|swift)$/i, "💻"], [/^audio\/|\.(mp3|m4a|wav|ogg|opus|flac|aac|webm)$/i, "🎧"]];
-const iconeDe = (f) => (ICONES.find(([r]) => r.test(f.name) || r.test(f.type || "")) || [0, "📄"])[1];
+const ICONES = [[/\.pdf$/i, "document"], [/\.(docx|odt)$/i, "document"], [/\.(xlsx|xls|ods|csv|tsv)$/i, "colonnes"], [/\.(pptx|odp)$/i, "document"], [/\.(json|xml|ya?ml|toml|ini)$/i, "code"], [/\.(js|mjs|ts|tsx|jsx|py|java|c|h|cpp|cs|go|rs|php|rb|sh|sql|html?|css|kt|swift)$/i, "code"], [/^audio\/|\.(mp3|m4a|wav|ogg|opus|flac|aac|webm)$/i, "journalAudio"]];
+const iconeDe = (f) => (ICONES.find(([r]) => r.test(f.name) || r.test(f.type || "")) || [0, "document"])[1];
 async function lirePiece(f, lire) {
   const p = { type: "doc", nom: f.name || "fichier", icone: iconeDe(f), info: "Lecture…", lecture: true }; st.piece = p; afficherPiece();
   try {
@@ -300,10 +299,10 @@ AVANT.splice(1, 0, async (texte, ctx) => {
 });
 // Glisser-déposer et coller un fichier ou une capture
 let dep = 0;
-addEventListener("dragenter", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { dep++; document.body.classList.add("depot"); } });
-addEventListener("dragleave", () => { if (--dep <= 0) { dep = 0; document.body.classList.remove("depot"); } });
+addEventListener("dragenter", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { dep++; document.documentElement.classList.add("depot"); } });
+addEventListener("dragleave", () => { if (--dep <= 0) { dep = 0; document.documentElement.classList.remove("depot"); } });
 addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) e.preventDefault(); });
-addEventListener("drop", (e) => { dep = 0; document.body.classList.remove("depot"); const f = e.dataTransfer?.files?.[0]; if (f) { e.preventDefault(); joindre(f); } });
+addEventListener("drop", (e) => { dep = 0; document.documentElement.classList.remove("depot"); const f = e.dataTransfer?.files?.[0]; if (f) { e.preventDefault(); joindre(f); } });
 $("#in").addEventListener("paste", (e) => { const f = [...(e.clipboardData?.files || [])][0]; if (f) { e.preventDefault(); joindre(f); } });
 
 // =========== 8. MICRO : dictée juste et rapide ===========
@@ -319,7 +318,7 @@ export async function ecouter({ signal, onNiveau, onPartiel, onEtat, silenceMs =
   try { return await V.transcrire(rec.blob, { nx, indice: indiceConv(), signal }); }
   catch (e) { if (signal && signal.aborted) throw e; toast("Transcription impossible pour le moment. Réessaie."); return ""; }
 }
-$("#actionsSaisie").insertAdjacentHTML("beforeend", '<button type="button" class="mic" id="micro" aria-label="Dicter au micro" title="Dicter au micro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>');
+// le bouton micro (#micro) fait partie de la barre d'écriture
 let dictee = null;
 $("#micro").addEventListener("click", async () => {
   const b = $("#micro"), i = $("#in");
@@ -338,26 +337,26 @@ $("#micro").addEventListener("click", async () => {
 
 // =========== 9. VOIX : écouter une réponse, conversation vocale ===========
 let lecture = null;
-new MutationObserver(() => { if (!("speechSynthesis" in window)) return; for (const p of document.querySelectorAll(".m.a:not(.err) .pied:not([data-voix])")) { p.dataset.voix = "1"; p.insertAdjacentHTML("beforeend", '<button type="button" data-lire title="Écouter" aria-label="Écouter la réponse">🔊</button>'); } }).observe($("#msgs"), { childList: true, subtree: true });
+new MutationObserver(() => { if (!("speechSynthesis" in window)) return; for (const p of document.querySelectorAll(".m.a:not(.err) .pied:not(.pu):not([data-voix])")) { p.dataset.voix = "1"; p.insertAdjacentHTML("beforeend", '<button type="button" class="lire" data-lire title="Écouter" aria-label="Écouter la réponse">' + ic("ecouter", 16) + "</button>"); } }).observe($("#msgs"), { childList: true, subtree: true });
 $("#msgs").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-lire]"); if (!b) return;
   const V = await VX();
   if (lecture) { const meme = lecture.b === b; lecture.ctl.abort(); lecture = null; if (meme) return; }
-  const txt = b.closest(".m.a").querySelector(".bb").innerText; const ctl = new AbortController(); lecture = { b, ctl }; b.textContent = "⏹";
+  const txt = b.closest(".m.a").querySelector(".bb").innerText; const ctl = new AbortController(); lecture = { b, ctl }; b.innerHTML = ic("pause", 16);
   b.setAttribute("aria-label", "Arrêter la lecture");
   await V.parler(V.phrases(V.pourLire(txt)), { ...reglVoix(), signal: ctl.signal });
-  b.textContent = "🔊"; b.setAttribute("aria-label", "Écouter la réponse"); if (lecture && lecture.b === b) lecture = null;
+  b.innerHTML = ic("ecouter", 16); b.setAttribute("aria-label", "Écouter la réponse"); if (lecture && lecture.b === b) lecture = null;
 });
-OUTILS.push({ k: "vocal", ic: "🎙️", t: "Conversation vocale", s: "Tu parles, Nexus te répond à voix haute", faire: async () => {
+OUTILS.push({ k: "vocal", ic: "casque", t: "Conversation vocale", s: "Tu parles, Nexus te répond à voix haute", faire: async () => {
   fermer(); if (st.enCours) { toast("Attends la fin de la réponse en cours."); return; } if (!navigator.onLine) { toast("La conversation vocale a besoin d'une connexion."); return; }
   const V = await VX();
   try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch {} // débloque la voix (iPhone) pendant le toucher
   V.ouvrirConversation({ voix: reglVoix, ecouter: (o) => ecouter({ ...o, silenceMs: 1000, maxMs: 60000, attenteMs: 25000 }),
     repondre: async (t) => { await demander(t); const c = conv(), m = c && c.m[c.m.length - 1]; return m && m.r === "a" ? String(m.c || "") : ""; } });
 } });
-REGLAGES.push(() => { if (!("speechSynthesis" in window)) return ""; const r = reglVoix(); let l = []; try { l = speechSynthesis.getVoices().filter((v) => /^fr/i.test(v.lang)); } catch {}
-  return '<h3>Voix</h3><label class="petit">Voix de lecture <select id="r-voix"><option value="">Automatique (la plus naturelle)</option>' + l.map((v) => '<option' + (v.name === r.voix ? " selected" : "") + ' value="' + esc(v.name) + '">' + esc(v.name) + "</option>").join("") + "</select></label>"
-    + '<label class="petit">Vitesse <input type="range" id="r-vitesse" min="0.7" max="1.5" step="0.05" value="' + r.vitesse + '"></label> <button type="button" class="b2" id="r-essai">▶ Essayer</button>'; });
+REGLAGES.push({ cat: "memoire", f: () => { if (!("speechSynthesis" in window)) return ""; const r = reglVoix(); let l = []; try { l = speechSynthesis.getVoices().filter((v) => /^fr/i.test(v.lang)); } catch {}
+  return '<div class="set-sub">Voix de lecture</div><select class="champ" id="r-voix" aria-label="Voix de lecture"><option value="">Automatique (la plus naturelle)</option>' + l.map((v) => '<option' + (v.name === r.voix ? " selected" : "") + ' value="' + esc(v.name) + '">' + esc(v.name) + "</option>").join("") + "</select>"
+    + '<label class="sw petit" style="margin:8px 0">Vitesse <input type="range" id="r-vitesse" min="0.7" max="1.5" step="0.05" value="' + r.vitesse + '" style="flex:1;width:auto"></label><button type="button" class="b2" id="r-essai">' + ic("lecture", 15) + ' Essayer la voix</button>'; } });
 $("#fen").addEventListener("change", (e) => { if (e.target.id === "r-voix" || e.target.id === "r-vitesse") S.s("voix", { voix: $("#r-voix").value, vitesse: +$("#r-vitesse").value }); });
 $("#fen").addEventListener("click", async (e) => { if (e.target.id !== "r-essai") return; const V = await VX(); V.parler(["Bonjour, je suis Nexus. Voici ma voix."], reglVoix()); });
 try { speechSynthesis.getVoices(); speechSynthesis.addEventListener && speechSynthesis.addEventListener("voiceschanged", () => {}); } catch {}

@@ -1,7 +1,7 @@
 // NEXUS AI — fonctions avancées : modes (réflexion, comparaison, expert, document), commandes « / » et « aide »,
 // bibliothèque de prompts et boutons d'accueil, questions à choix, assistants, missions, routines, export, transfert.
 // Tout passe par le cœur (routeur → Markdown → IA) ; les messages purement locaux (aide) ne sont jamais montrés à l'IA.
-import { OUTILS, MODES, AVANT, APRES_AVANT, RENDUS, EXPORTS, REGLAGES, ACCUEIL, nx, st, S, $, esc, toast, ouvrir, fermer, rendre, sauver, conv, demander, echanges, md, basculerMode, modesActifs, nouvelleConv, lireChoix, sansChoix, nomIA } from "./app.js";
+import { ic, icone, OUTILS, MODES, AVANT, APRES_AVANT, RENDUS, EXPORTS, REGLAGES, ACCUEIL, nx, st, S, $, esc, toast, ouvrir, fermer, rendre, sauver, conv, demander, echanges, md, basculerMode, modesActifs, nouvelleConv, lireChoix, sansChoix, nomIA } from "./app.js";
 import { PROMPTS, CATEGORIES as CATS_PROMPTS } from "./prompts.js";
 import { decision as decisionDe } from "./routeur-sens.js";
 
@@ -10,10 +10,10 @@ const fichier = (contenu, nom, type) => { const a = document.createElement("a");
 const nomFichier = (t) => (String(t || "nexus").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "nexus"); // sans accents : compris partout
 
 // ======================= MODES (restent actifs jusqu'à ce que tu les coupes) =======================
-MODES.reflexion = { t: "Réflexion approfondie", s: "3 IA de fournisseurs différents répondent, une 4e en tire la meilleure réponse", ic: "🧠" };
-MODES.duel = { t: "Comparaison", s: "2 IA répondent côte à côte : tu choisis la meilleure (Nexus apprend de ton choix)", ic: "⚖️" };
-MODES.expert = { t: "Mode expert", s: "Les IA les plus fortes, des réponses précises, techniques et nuancées", ic: "🎓" };
-MODES.document = { t: "Mode document", s: "Nexus rédige UN document et le modifie à chaque demande", ic: "📄" };
+MODES.reflexion = { t: "Réflexion approfondie", s: "3 IA de fournisseurs différents répondent, une 4e en tire la meilleure réponse", ic: "cerveau" };
+MODES.duel = { t: "Comparaison", s: "2 IA répondent côte à côte : tu choisis la meilleure (Nexus apprend de ton choix)", ic: "balance" };
+MODES.expert = { t: "Mode expert", s: "Les IA les plus fortes, des réponses précises, techniques et nuancées", ic: "diplome" };
+MODES.document = { t: "Mode document", s: "Nexus rédige UN document et le modifie à chaque demande", ic: "document" };
 const EXPERT = "MODE EXPERT : réponds comme un spécialiste du domaine s'adressant à quelqu'un d'exigeant : précis et rigoureux, vocabulaire exact (expliqué si rare), chiffres et ordres de grandeur, hypothèses et limites explicites, nuances et cas particuliers, points qui font débat. Structure claire ; pas de simplification excessive ni de remplissage.";
 const ajouterConsigne = (ctx, t) => { ctx.consigneTache = [ctx.consigneTache, t].filter(Boolean).join("\n"); };
 // Fournisseurs différents, dans l'ordre du classement pour cette demande
@@ -43,7 +43,7 @@ APRES_AVANT.push(async (texte, ctx) => {
   ctx.fin({ r: "a", c: syn.texte, ia: syn.ia, ms: Date.now() - t0, dec: { cat: dec.cat, f: dec.f }, reflexion: rs.map((r) => r.ia), ...(ctx.extra || {}) });
   return true;
 });
-RENDUS.push((m) => m.reflexion ? '<div class="srcs">🧠 Synthèse de ' + m.reflexion.length + " IA : " + m.reflexion.map((x) => esc(nomIA(x))).join(" · ") + "</div>" : "");
+RENDUS.push((m) => m.reflexion ? '<div class="srcs">' + ic("cerveau", 13) + " Synthèse de " + m.reflexion.length + " IA : " + m.reflexion.map((x) => esc(nomIA(x))).join(" · ") + "</div>" : "");
 // Comparaison : 2 IA de fournisseurs différents, côte à côte ; ton choix devient un vote
 APRES_AVANT.push(async (texte, ctx) => {
   if (!ctx.modes.has("duel") || !libre(ctx)) return false;
@@ -65,7 +65,7 @@ function choisirDuel(m, k, voter = true) {
   if (voter) { const d = m.dec || { f: "general" }; nx.voter(g.ia, d, true); if (p) nx.voter(p.ia, d, false); }
 }
 RENDUS.push((m, i) => m.duel && m.duel.choix == null ? '<div class="duel">' + m.duel.r.map((x, k) => '<div class="duel-c"><div class="duel-t">Réponse ' + "AB"[k] + '</div><div class="bb">' + md(sansChoix(x.c)) + '</div><button type="button" class="b2 pri" data-duel="' + i + '" data-k="' + k + '">👍 Celle-ci est meilleure</button></div>').join("") + "</div>"
-  : m.duel ? '<div class="srcs">⚖️ Tu as préféré ' + esc(nomIA(m.ia)) + " à " + esc(nomIA(m.duel.r[1 - m.duel.choix]?.ia)) + "</div>" : "");
+  : m.duel ? '<div class="srcs">' + ic("balance", 13) + " Tu as préféré " + esc(nomIA(m.ia)) + " à " + esc(nomIA(m.duel.r[1 - m.duel.choix]?.ia)) + "</div>" : "");
 // Mode document : la conversation tient UN document, chaque demande le crée ou le modifie
 AVANT.push(async (texte, ctx) => {
   if (!ctx.modes.has("document") || (ctx.decision && ctx.decision.action) || ctx.piece && ctx.piece.type === "image") return false;
@@ -77,7 +77,7 @@ AVANT.push(async (texte, ctx) => {
   ctx.extra = { ...(ctx.extra || {}), doc: doc ? doc.doc + 1 : 1 };
   return false;
 });
-RENDUS.push((m, i) => m.doc ? '<div class="actions"><span class="petit">📄 Document · version ' + m.doc + '</span><button type="button" class="b2" data-docdl="' + i + '" data-f="md">⬇︎ Markdown</button><button type="button" class="b2" data-docdl="' + i + '" data-f="doc">⬇︎ Word</button><button type="button" class="b2" data-docdl="' + i + '" data-f="pdf">🖨 PDF</button></div>' : "");
+RENDUS.push((m, i) => m.doc ? '<div class="actions"><span class="petit">' + ic("document", 14) + ' Document · version ' + m.doc + '</span><button type="button" class="b2" data-docdl="' + i + '" data-f="md">' + ic("telecharger", 15) + ' Markdown</button><button type="button" class="b2" data-docdl="' + i + '" data-f="doc">' + ic("telecharger", 15) + ' Word</button><button type="button" class="b2" data-docdl="' + i + '" data-f="pdf">' + ic("document", 15) + ' PDF</button></div>' : "");
 
 // ======================= QUESTIONS À CHOIX =======================
 RENDUS.push((m, i) => { const l = m.r === "a" && !m.err ? lireChoix(m.c) : []; const c = conv(); if (!l.length || !c || c.m[c.m.length - 1] !== m) return ""; return '<div class="choix">' + l.map((x) => '<button type="button" class="b2" data-choix="' + esc(x) + '">' + esc(x) + "</button>").join("") + "</div>"; });
@@ -120,7 +120,7 @@ AVANT.unshift(async (texte, ctx) => { // avant même le routeur : l'aide et les 
 // Le routeur ne doit pas écraser une commande : on garde sa décision
 const routeur = AVANT[1]; AVANT[1] = async (texte, ctx) => { if (ctx.commande) return false; return routeur(ctx.texte || texte, ctx); };
 // Suggestions en tapant « / »
-const sug = document.createElement("div"); sug.id = "suggestions"; sug.hidden = true; sug.setAttribute("role", "listbox"); $("footer").prepend(sug);
+const sug = $("#suggestions");
 $("#in").addEventListener("input", () => {
   const v = $("#in").value, m = v.match(/^\/([a-zé]*)$/i);
   if (!m) { sug.hidden = true; return; }
@@ -135,12 +135,22 @@ function feuillePrompts(cat = "") {
   const l = [...mesPrompts().map((x) => ({ ...x, c: "Mes prompts", perso: 1 })), ...PROMPTS], cats = ["Mes prompts", ...CATS_PROMPTS].filter((c) => l.some((x) => x.c === c));
   const cur = cat || cats[0];
   ouvrir('<h2>Bibliothèque de prompts</h2><p class="petit">Touche un prompt : il se place dans la zone de texte, tu le complètes puis tu envoies.</p><div class="seg onglets">' + cats.map((c) => '<button type="button" class="b2' + (c === cur ? " pri" : "") + '" data-pcat="' + esc(c) + '">' + esc(c) + "</button>").join("") + "</div>"
-    + l.filter((x) => x.c === cur).map((x, k) => '<button type="button" class="item" data-prompt="' + esc(x.p) + '"><span><b>' + esc(x.t) + "</b><small>" + esc(x.p.slice(0, 90)) + "…</small></span>" + (x.perso ? '<span class="on" data-psuppr="' + esc(x.t) + '" title="Supprimer">🗑</span>' : "") + "</button>").join("")
+    + l.filter((x) => x.c === cur).map((x, k) => '<button type="button" class="item" data-prompt="' + esc(x.p) + '"><span><b>' + esc(x.t) + "</b><small>" + esc(x.p.slice(0, 90)) + "…</small></span>" + (x.perso ? '<span class="on" data-psuppr="' + esc(x.t) + '" title="Supprimer">' + ic("corbeille", 15) + '</span>' : "") + "</button>").join("")
     + '<div class="groupe">Créer mon prompt</div><input class="champ" id="p-t" placeholder="Nom (ex. Résumé de réunion)"><textarea class="champ" id="p-p" rows="3" placeholder="Le texte du prompt…"></textarea><button type="button" class="b2 pri" data-pajout>Enregistrer</button><button type="button" class="b2" data-a="fermer">Fermer</button>', "feuille");
 }
-const SUGGESTIONS = [["✍️", "Écrire", "Aide-moi à écrire un message pour "], ["💡", "Expliquer", "Explique-moi simplement "], ["🎮", "Créer un jeu", "/appli Un jeu de "], ["🖼️", "Une image", "/image "], ["🔎", "Chercher", "/web "], ["🧳", "Organiser", "Fais-moi un plan pour "]];
-ACCUEIL.push(() => '<div class="demarrer">' + SUGGESTIONS.map(([ic, t, p]) => '<button type="button" data-prompt="' + esc(p) + '"><span>' + ic + "</span>" + esc(t) + "</button>").join("") + '<button type="button" data-x="prompts"><span>📚</span>Tous les prompts</button></div>');
-OUTILS.push({ k: "prompts", ic: "📚", t: "Bibliothèque de prompts", s: "Des débuts de demande prêts à l'emploi, et les tiens", faire: () => feuillePrompts() });
+// Accueil de Nexus : quatre façons de commencer, l'assistant actif, et des idées de demandes (tirées au hasard)
+const INTENTS = [["plume", "Écrire", "Écris "], ["code", "Coder", "Écris un code qui "], ["cerveau", "Apprendre", "Explique-moi simplement "], ["image", "Imaginer", "/image "]];
+const CARTES = [["nuage", "Météo", "Quel temps fera-t-il demain à Paris ?"], ["journal", "Actualité", "Quelles sont les dernières nouvelles de la science ?"], ["cerveau", "Comprendre", "Explique-moi les trous noirs simplement"], ["plume", "Écriture", "Aide-moi à écrire un message poli à mon propriétaire"],
+  ["globe", "Traduction", "Traduis « bon appétit » en japonais"], ["toque", "Cuisine", "Une idée de dîner rapide avec des œufs"], ["carte", "Voyage", "Idées de week-end en Bretagne"], ["ampoule", "Idées", "Donne-moi 5 idées de cadeau originales"],
+  ["appli", "Mini-appli", "/appli Un quiz de culture générale en 10 questions"], ["code", "Code", "Écris une fonction JavaScript qui trie une liste"], ["calendrier", "Organiser", "Fais-moi un planning de révisions sur une semaine"], ["crayon", "Corriger", "Corrige : je suis aller au marché hier"]];
+let tirage = null;
+const tirer = () => { const a = [...CARTES]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, 4); };
+ACCUEIL.push(() => { tirage = tirage || tirer(); const a = assistantActif(conv());
+  return '<div class="intents" role="group" aria-label="Commencer par">' + INTENTS.map(([i, t, p]) => '<button type="button" data-prompt="' + esc(p) + '">' + ic(i, 16) + " " + t + "</button>").join("") + "</div>"
+    + '<button type="button" class="as-tete" data-x="assistants">' + (a ? esc(a.e) + " " + esc(a.nom) : ic("etincelles", 14) + " Nexus") + " ▾</button>"
+    + '<div class="cartes">' + tirage.map(([i, t, q]) => '<button class="carte" type="button" data-prompt="' + esc(q) + '"><span class="ci" aria-hidden="true">' + ic(i, 19) + "</span><b>" + esc(t) + "</b><small>" + esc(q.replace(/^\/\w+\s*/, "")) + "</small></button>").join("") + "</div>"
+    + '<div class="pills"><button type="button" class="pbadge" data-x="prompts">' + ic("liste", 15) + " Tous les prompts</button></div>"; });
+OUTILS.push({ k: "prompts", ic: "liste", t: "Bibliothèque de prompts", s: "Des débuts de demande prêts à l'emploi, et les tiens", faire: () => feuillePrompts() });
 
 // ======================= ASSISTANTS =======================
 const EXEMPLES_ASSISTANTS = [
@@ -167,15 +177,15 @@ function feuilleAssistants(edit = null) {
     return ouvrir("<h2>" + (a.id && !a.id.startsWith("ex-") ? "Modifier l'assistant" : "Créer un assistant") + '</h2><p class="petit">Un assistant, c\'est Nexus avec tes consignes : un rôle, un ton, une méthode. Il garde le choix automatique de la meilleure IA.</p>'
       + '<div class="seg"><input class="champ" id="a-e" style="max-width:64px;text-align:center" value="' + esc(a.e || "🤖") + '" aria-label="Emoji"><input class="champ" id="a-n" placeholder="Nom (ex. Mon prof d\'anglais)" value="' + esc(a.id && a.id.startsWith("ex-") ? a.nom + " (copie)" : a.nom || "") + '"></div>'
       + '<textarea class="champ" id="a-c" rows="7" placeholder="Ses consignes : qui il est, comment il répond, ce qu\'il doit toujours ou ne jamais faire…">' + esc(a.consignes || "") + "</textarea>"
-      + '<button type="button" class="b2 pri" data-asauver="' + esc(a.id && !a.id.startsWith("ex-") ? a.id : "") + '">Enregistrer</button>' + (a.id && !a.id.startsWith("ex-") ? '<button type="button" class="b2" data-assuppr="' + esc(a.id) + '" style="color:var(--err)">🗑 Supprimer</button>' : "") + '<button type="button" class="b2" data-x="assistants">← Retour</button>', "feuille"); }
-  const ligne = (a) => '<div class="ligne"><button type="button" class="item" data-autil="' + esc(a.id) + '"><span class="ic">' + esc(a.e) + "</span><span><b>" + esc(a.nom) + "</b><small>@" + esc(poignee(a)) + " · " + esc(String(a.consignes).slice(0, 70)) + '…</small></span><span class="on">' + (act && act.id === a.id ? "actif" : "") + '</span></button><button type="button" class="ib2" data-aedit="' + esc(a.id) + '" aria-label="Modifier ' + esc(a.nom) + '">✏️</button></div>';
+      + '<button type="button" class="b2 pri" data-asauver="' + esc(a.id && !a.id.startsWith("ex-") ? a.id : "") + '">Enregistrer</button>' + (a.id && !a.id.startsWith("ex-") ? '<button type="button" class="b2" data-assuppr="' + esc(a.id) + '" style="color:var(--er)">Supprimer</button>' : "") + '<button type="button" class="b2" data-x="assistants">← Retour</button>', "feuille"); }
+  const ligne = (a) => '<div class="ligne"><button type="button" class="item" data-autil="' + esc(a.id) + '"><span class="ic">' + esc(a.e) + "</span><span><b>" + esc(a.nom) + "</b><small>@" + esc(poignee(a)) + " · " + esc(String(a.consignes).slice(0, 70)) + '…</small></span><span class="on">' + (act && act.id === a.id ? "actif" : "") + '</span></button><button type="button" class="ib2" data-aedit="' + esc(a.id) + '" aria-label="Modifier ' + esc(a.nom) + '">' + ic("crayon", 16) + '</button></div>';
   ouvrir('<h2>Assistants</h2><p class="petit">Touche un assistant pour l\'utiliser dans cette conversation, ou appelle-le n\'importe où avec <b>@nom</b> au début du message.</p>'
-    + (act ? '<button type="button" class="b2" data-autil="">⏹ Arrêter « ' + esc(act.nom) + " »</button>" : "")
-    + '<button type="button" class="b2 pri" data-aedit="nouveau">＋ Créer mon assistant</button><div class="groupe">Mes assistants</div>' + (mesAssistants().map(ligne).join("") || '<p class="petit">Aucun pour l\'instant.</p>')
-    + '<div class="groupe">Exemples (touche ✏️ pour t\'en inspirer)</div>' + EXEMPLES_ASSISTANTS.map(ligne).join("") + '<button type="button" class="b2" data-a="fermer">Fermer</button>', "feuille");
+    + (act ? '<button type="button" class="b2" data-autil="">Arrêter « ' + esc(act.nom) + " »</button>" : "")
+    + '<button type="button" class="b2 pri" data-aedit="nouveau">' + ic("ajout", 16) + ' Créer mon assistant</button><div class="groupe">Mes assistants</div>' + (mesAssistants().map(ligne).join("") || '<p class="petit">Aucun pour l\'instant.</p>')
+    + '<div class="groupe">Exemples (touche le crayon pour t\'en inspirer)</div>' + EXEMPLES_ASSISTANTS.map(ligne).join("") + '<button type="button" class="b2" data-a="fermer">Fermer</button>', "feuille");
 }
-OUTILS.push({ k: "assistants", ic: "🤖", t: "Assistants", s: "Crée tes propres assistants (rôle, ton, méthode)", faire: () => feuilleAssistants() });
-const placeholder = () => { const a = assistantActif(conv()); $("#in").placeholder = a ? "Demande à " + a.e + " " + a.nom + "…" : "Demande à Nexus…"; };
+OUTILS.push({ k: "assistants", ic: "personne", t: "Assistants", s: "Crée tes propres assistants (rôle, ton, méthode)", faire: () => feuilleAssistants() });
+const placeholder = () => { const a = assistantActif(conv()); $("#in").placeholder = a ? "À " + a.nom + "…" : "Message…"; };
 
 // ======================= MISSIONS (plusieurs étapes, menées de bout en bout) =======================
 AVANT.push(async (texte, ctx) => {
@@ -202,16 +212,16 @@ AVANT.push(async (texte, ctx) => {
   ctx.fin({ r: "a", c: fin.texte, ia: fin.ia, ms: Date.now() - t0, mission: { titre: p.titre || but.slice(0, 60), etapes: res.map((x) => ({ t: x.t, c: x.c })) } });
   return true;
 });
-RENDUS.push((m) => m.mission ? '<details class="mission"><summary>✅ Mission « ' + esc(m.mission.titre) + " » · " + m.mission.etapes.length + " étapes réalisées</summary>" + m.mission.etapes.map((e, k) => "<details><summary>" + (k + 1) + ". " + esc(e.t) + '</summary><div class="bb">' + md(e.c) + "</div></details>").join("") + "</details>" : "");
-OUTILS.push({ k: "mission", ic: "🎯", t: "Mission", s: "Un objectif, Nexus planifie et réalise chaque étape", faire: () => { fermer(); $("#in").value = "/mission "; $("#in").focus(); } });
+RENDUS.push((m) => m.mission ? '<details class="mission"><summary>' + ic("cible", 15) + ' Mission « ' + esc(m.mission.titre) + " » · " + m.mission.etapes.length + " étapes réalisées</summary>" + m.mission.etapes.map((e, k) => "<details><summary>" + (k + 1) + ". " + esc(e.t) + '</summary><div class="bb">' + md(e.c) + "</div></details>").join("") + "</details>" : "");
+OUTILS.push({ k: "mission", ic: "cible", t: "Mission", s: "Un objectif, Nexus planifie et réalise chaque étape", faire: () => { fermer(); $("#in").value = "/mission "; $("#in").focus(); } });
 
 // ======================= ROUTINES (demandes automatiques, lancées quand l'appli est ouverte) =======================
 const routines = () => S.g("routines", []);
 const JOURS = ["dim", "lun", "mar", "mer", "jeu", "ven", "sam"];
 function feuilleRoutines() {
   ouvrir('<h2>Routines</h2><p class="petit">Une demande que Nexus fait tout seul, aux jours et à l\'heure choisis (par exemple « Les 3 actualités importantes du jour »). Elle se lance quand l\'appli est ouverte, ou dès ta prochaine ouverture si l\'heure est passée.</p>'
-    + routines().map((r) => '<div class="ligne"><div class="item"><span class="ic">⏰</span><span><b>' + esc(r.texte.slice(0, 60)) + "</b><small>" + esc(r.heure) + " · " + (r.jours.length === 7 ? "tous les jours" : r.jours.map((j) => JOURS[j]).join(", ")) + (r.der ? " · dernière : " + new Date(r.der).toLocaleDateString("fr-FR") : "") + '</small></span></div><button type="button" class="ib2" data-rsuppr="' + r.id + '" aria-label="Supprimer">🗑</button></div>').join("")
-    + '<div class="groupe">Nouvelle routine</div><textarea class="champ" id="r-t" rows="2" placeholder="Ce que Nexus doit faire…"></textarea><div class="seg"><input class="champ" id="r-h" type="time" value="08:00" style="max-width:130px">' + JOURS.map((j, k) => '<label class="coche"><input type="checkbox" data-j="' + k + '" checked> ' + j + "</label>").join("") + '</div><button type="button" class="b2 pri" data-rajout>Ajouter</button><button type="button" class="b2" data-a="fermer">Fermer</button>', "feuille");
+    + routines().map((r) => '<div class="ligne"><div class="item"><span class="ic">' + ic("calendrier", 20) + '</span><span><b>' + esc(r.texte.slice(0, 60)) + "</b><small>" + esc(r.heure) + " · " + (r.jours.length === 7 ? "tous les jours" : r.jours.map((j) => JOURS[j]).join(", ")) + (r.der ? " · dernière : " + new Date(r.der).toLocaleDateString("fr-FR") : "") + '</small></span></div><button type="button" class="ib2" data-rsuppr="' + r.id + '" aria-label="Supprimer">' + ic("corbeille", 16) + '</button></div>').join("")
+    + '<div class="groupe">Nouvelle routine</div><textarea class="champ" id="r-t" rows="2" placeholder="Ce que Nexus doit faire…"></textarea><div class="seg"><input class="champ" id="r-h" type="time" value="08:00" style="max-width:130px">' + JOURS.map((j, k) => '<label class="chk"><input type="checkbox" data-j="' + k + '" checked> ' + j + "</label>").join("") + '</div><button type="button" class="b2 pri" data-rajout>Ajouter</button><button type="button" class="b2" data-a="fermer">Fermer</button>', "feuille");
 }
 async function lancerRoutines() {
   const now = new Date(), l = routines(); let fait = false;
@@ -220,14 +230,14 @@ async function lancerRoutines() {
     if (!r.jours.includes(now.getDay()) || now < prevu || (r.der && r.der >= prevu.getTime())) continue;
     if (!navigator.onLine || st.taches.size) continue;
     r.der = Date.now(); S.s("routines", l); fait = true;
-    const garde = st.cur; nouvelleConv(); const c = conv(); c.t = "⏰ " + r.texte.slice(0, 40); sauver();
+    const garde = st.cur; nouvelleConv(); const c = conv(); c.t = "Routine : " + r.texte.slice(0, 40); sauver();
     await demander(r.texte); if (garde && st.cur === c.id && document.hidden) st.cur = garde;
     try { if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("NEXUS · routine terminée", { body: r.texte.slice(0, 80), icon: "icon-192.png" }); } catch {}
   }
   if (fait) rendre();
 }
 setInterval(lancerRoutines, 60000); setTimeout(lancerRoutines, 4000);
-OUTILS.push({ k: "routines", ic: "⏰", t: "Routines", s: "Des demandes faites automatiquement chaque jour", faire: () => feuilleRoutines() });
+OUTILS.push({ k: "routines", ic: "calendrier", t: "Routines", s: "Des demandes faites automatiquement chaque jour", faire: () => feuilleRoutines() });
 
 // ======================= EXPORT =======================
 const texteConv = (c) => "# " + c.t + "\n\n" + c.m.filter((m) => !m.err).map((m) => (m.r === "u" ? "**Moi :** " : "**Nexus" + (m.ia ? " (" + nomIA(m.ia) + ")" : "") + " :** ") + "\n\n" + (m.r === "a" ? sansChoix(m.c) : m.c)).join("\n\n---\n\n");
@@ -241,7 +251,8 @@ EXPORTS.push({ k: "partager", t: "↗︎ Partager", faire: async (c) => { const 
 
 // ======================= TRANSFERT vers un autre appareil (fichier chiffré + code) =======================
 const TR = () => import("./transfert.js");
-REGLAGES.push(() => '<h3>Changer d\'appareil</h3><p class="petit">Emporte tes conversations, projets, assistants, routines, mémoire et consignes : un fichier chiffré + un code à 12 caractères (rien ne passe par un serveur).</p><div class="seg"><button type="button" class="b2" data-tr="export">📦 Créer le fichier de transfert</button><button type="button" class="b2" data-tr="import">📥 Importer un fichier</button></div>');
+REGLAGES.push({ cat: "donnees", f: () => '<div class="set-sub">Changer d\'appareil</div><div class="set-note">Emporte tes conversations, projets, assistants, routines, mémoire et consignes : un fichier chiffré + un code à 12 caractères (rien ne passe par un serveur).</div><div class="seg"><button type="button" class="b2" data-tr="export">' + ic("telecharger", 16) + ' Créer le fichier</button><button type="button" class="b2" data-tr="import">' + ic("dossier", 16) + ' Importer un fichier</button></div>' });
+REGLAGES.push({ cat: "perso", f: () => '<div class="set-sub">Mes outils</div><div class="seg"><button type="button" class="b2" data-x="assistants">' + ic("personne", 16) + ' Assistants</button><button type="button" class="b2" data-x="prompts">' + ic("liste", 16) + ' Prompts</button><button type="button" class="b2" data-x="routines">' + ic("calendrier", 16) + " Routines</button></div>" });
 async function exporterTout() {
   const T = await TR(), code = T.genererCode();
   const donnees = { app: "NEXUS AI", type: "transfert", v: 3, convs: st.convs, projets: S.g("projets", []), assistants: mesAssistants(), routines: routines(), memoires: S.g("souvenirs", []), instructions: S.g("instr", ""), prompts: mesPrompts() };
@@ -266,6 +277,7 @@ document.addEventListener("click", async (e) => {
   if (d.prompt != null) { fermer(); const i = $("#in"); i.value = d.prompt; i.focus(); i.setSelectionRange(i.value.length, i.value.length); i.dispatchEvent(new Event("input")); return; }
   if (d.x === "prompts") return feuillePrompts();
   if (d.x === "assistants") return feuilleAssistants();
+  if (d.x === "routines") return feuilleRoutines();
   if (d.pcat != null) return feuillePrompts(d.pcat);
   if (d.psuppr != null) { e.stopPropagation(); S.s("prompts", mesPrompts().filter((x) => x.t !== d.psuppr)); return feuillePrompts("Mes prompts"); }
   if (d.pajout != null) { const t = $("#p-t").value.trim(), p = $("#p-p").value.trim(); if (!t || !p) { toast("Donne un nom et un texte."); return; } S.s("prompts", [...mesPrompts().filter((x) => x.t !== t), { t, p: p + (/[:\s]$/.test(p) ? "" : " ") }]); return feuillePrompts("Mes prompts"); }
@@ -284,3 +296,4 @@ document.addEventListener("click", async (e) => {
 // L'assistant actif s'affiche dans la zone de texte quand on change de conversation
 new MutationObserver(placeholder).observe($("#msgs"), { childList: true });
 placeholder();
+rendre();

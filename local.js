@@ -35,7 +35,7 @@ function tic() {
 }
 setInterval(tic, 500);
 function feuilleMinuteurs() {
-  ouvrir('<h2>⏱ Minuteurs</h2><div id="l-minus"></div><div class="groupe">Nouveau minuteur</div><div class="seg">' + [1, 3, 5, 10, 15, 30, 60].map((m) => '<button type="button" class="b2" data-l="mrapide" data-m="' + m + '">' + (m < 60 ? m + " min" : "1 h") + "</button>").join("") + '</div>'
+  ouvrir('<h2>Minuteurs</h2><div id="l-minus"></div><div class="groupe">Nouveau minuteur</div><div class="seg">' + [1, 3, 5, 10, 15, 30, 60].map((m) => '<button type="button" class="b2" data-l="mrapide" data-m="' + m + '">' + (m < 60 ? m + " min" : "1 h") + "</button>").join("") + '</div>'
     + '<div class="seg"><input class="champ" id="l-mh" type="number" min="0" max="23" placeholder="h" style="max-width:70px"><input class="champ" id="l-mm" type="number" min="0" max="59" placeholder="min" style="max-width:80px"><input class="champ" id="l-ms" type="number" min="0" max="59" placeholder="s" style="max-width:70px"><input class="champ" id="l-ml" placeholder="Nom (pâtes, lessive…)"></div><button type="button" class="b2 pri" data-l="majout">Lancer</button>'
     + '<div class="groupe">Chronomètre</div><div class="loc-ecran" id="l-chrono">0:00</div><div class="seg"><button type="button" class="b2 pri" data-l="chrono">' + (chrono.t0 ? "⏸ Pause" : "▶ Démarrer") + '</button><button type="button" class="b2" data-l="chrono0">↺ Remettre à zéro</button></div>' + retour, "feuille");
   tic();
@@ -47,7 +47,7 @@ function ajouterMinuteur(ms, l) {
   try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {} // le son est débloqué par ce toucher
   feuilleMinuteurs();
 }
-LOCAUX.push({ k: "minuteurs", ic: "⏱", t: "Minuteurs et chronomètre", s: "Plusieurs à la fois, sonnent même si tu changes d'écran", ouvrir: feuilleMinuteurs });
+LOCAUX.push({ k: "minuteurs", ic: "minuteur", t: "Minuteurs et chronomètre", s: "Plusieurs à la fois, sonnent même si tu changes d'écran", ouvrir: feuilleMinuteurs });
 
 // ======================= CALCULATRICE (sans eval : petite analyse des expressions) =======================
 export function calculer(expr) {
@@ -75,11 +75,11 @@ export function calculer(expr) {
 const nombreFr = (x) => typeof x === "number" ? x.toLocaleString("fr-FR", { maximumFractionDigits: 10 }) : x;
 function feuilleCalc() {
   const T = ["7", "8", "9", "÷", "4", "5", "6", "×", "1", "2", "3", "−", "0", ",", "%", "+", "(", ")", "^", "√", "C", "⌫", "π", "="];
-  ouvrir('<h2>🧮 Calculatrice</h2><input class="champ" id="l-calc" inputmode="decimal" placeholder="ex. (12,5 + 7) × 3 ou sqrt(2)" autocomplete="off"><div class="loc-ecran" id="l-res">0</div><div class="loc-g">' + T.map((k) => '<button type="button" data-calc="' + k + '" class="' + (/[÷×−+^%=]/.test(k) ? (k === "=" ? "eg" : "op") : "") + '">' + k + "</button>").join("") + '</div><p class="petit">Aussi : sin, cos, tan (en degrés), ln, log, abs, ! (factorielle). Historique : <span id="l-hist"></span></p>' + retour, "feuille");
+  ouvrir('<h2>Calculatrice</h2><input class="champ" id="l-calc" inputmode="decimal" placeholder="ex. (12,5 + 7) × 3 ou sqrt(2)" autocomplete="off"><div class="loc-ecran" id="l-res">0</div><div class="loc-g">' + T.map((k) => '<button type="button" data-calc="' + k + '" class="' + (/[÷×−+^%=]/.test(k) ? (k === "=" ? "eg" : "op") : "") + '">' + k + "</button>").join("") + '</div><p class="petit">Aussi : sin, cos, tan (en degrés), ln, log, abs, ! (factorielle). Historique : <span id="l-hist"></span></p>' + retour, "feuille");
   $("#l-calc").focus(); majCalc();
 }
 function majCalc(fin = false) { const e = $("#l-calc"); if (!e) return; try { const r = calculer(e.value); $("#l-res").textContent = r === "" ? "0" : nombreFr(r); if (fin && r !== "") { const h = [e.value + " = " + nombreFr(r), ...S.g("calc_hist", [])].slice(0, 5); S.s("calc_hist", h); e.value = String(r).replace(".", ","); } } catch (x) { $("#l-res").textContent = fin ? "⚠️ " + x.message : "…"; } const h = $("#l-hist"); if (h) h.textContent = S.g("calc_hist", []).join(" · ") || "—"; }
-LOCAUX.push({ k: "calc", ic: "🧮", t: "Calculatrice", s: "Calculs, pourcentages, puissances, racines", ouvrir: feuilleCalc });
+LOCAUX.push({ k: "calc", ic: "calcul", t: "Calculatrice", s: "Calculs, pourcentages, puissances, racines", ouvrir: feuilleCalc });
 
 // ======================= CONVERSIONS =======================
 export const UNITES = {
@@ -99,16 +99,16 @@ export function convertir(v, de, vers, cat) {
 }
 function feuilleConv(cat = "Longueur") {
   const u = Object.keys(UNITES[cat]), opt = (k) => u.map((x, j) => "<option" + (j === k ? " selected" : "") + ">" + esc(x) + "</option>").join("");
-  ouvrir('<h2>📏 Conversions</h2><div class="seg onglets">' + Object.keys(UNITES).map((c) => '<button type="button" class="b2' + (c === cat ? " pri" : "") + '" data-l="ccat" data-c="' + esc(c) + '">' + esc(c) + "</button>").join("") + '</div>'
+  ouvrir('<h2>Conversions</h2><div class="seg onglets">' + Object.keys(UNITES).map((c) => '<button type="button" class="b2' + (c === cat ? " pri" : "") + '" data-l="ccat" data-c="' + esc(c) + '">' + esc(c) + "</button>").join("") + '</div>'
     + '<div class="seg"><input class="champ" id="l-cv" inputmode="decimal" value="1" style="max-width:140px"><select class="champ" id="l-cde">' + opt(cat === "Température" ? 0 : Math.min(2, u.length - 1)) + '</select></div><div class="seg"><span style="padding:8px">=</span><select class="champ" id="l-cvers">' + opt(cat === "Température" ? 1 : Math.min(3, u.length - 1)) + '</select></div><div class="loc-ecran" id="l-cres"></div>' + retour, "feuille");
   majConv();
 }
 function majConv() { const e = $("#l-cres"); if (!e) return; const cat = document.querySelector("#fen [data-l='ccat'].pri").dataset.c, v = parseFloat($("#l-cv").value.replace(",", ".")); const r = convertir(v, $("#l-cde").value, $("#l-cvers").value, cat); e.textContent = isNaN(r) ? "—" : nombreFr(r) + " " + $("#l-cvers").value; }
-LOCAUX.push({ k: "conv", ic: "📏", t: "Conversions", s: "Longueurs, poids, volumes, cuisine, températures…", ouvrir: () => feuilleConv() });
+LOCAUX.push({ k: "conv", ic: "regle", t: "Conversions", s: "Longueurs, poids, volumes, cuisine, températures…", ouvrir: () => feuilleConv() });
 
 // ======================= TEXTE D'UNE PHOTO (OCR) =======================
 function feuilleOcr() {
-  ouvrir('<h2>🔤 Texte d\'une photo</h2><p class="petit">Lis le texte d\'une photo (document, étiquette, tableau blanc) directement sur ton appareil. La 1re fois, le lecteur se télécharge (quelques Mo), ensuite il marche hors ligne.</p><button type="button" class="b2 pri" data-l="ocrchoisir">📷 Choisir une photo</button><div id="l-ocr"></div>' + retour, "feuille");
+  ouvrir('<h2>Texte d\'une photo</h2><p class="petit">Lis le texte d\'une photo (document, étiquette, tableau blanc) directement sur ton appareil. La 1re fois, le lecteur se télécharge (quelques Mo), ensuite il marche hors ligne.</p><button type="button" class="b2 pri" data-l="ocrchoisir">📷 Choisir une photo</button><div id="l-ocr"></div>' + retour, "feuille");
 }
 async function lancerOcr(f) {
   const o = $("#l-ocr"); if (!o) return; o.innerHTML = '<p class="petit">Lecture…</p>';
@@ -116,10 +116,10 @@ async function lancerOcr(f) {
     const e = $("#l-ocr"); if (e) e.innerHTML = t ? '<textarea class="champ" id="l-ocrt" rows="10">' + esc(t) + '</textarea><button type="button" class="b2 pri" data-l="ocrcopie">Copier le texte</button>' : '<p class="petit">Aucun texte trouvé sur cette photo.</p>'; }
   catch { const e = $("#l-ocr"); if (e) e.innerHTML = '<p class="petit">Le lecteur n\'a pas pu se charger (il faut Internet la 1re fois).</p>'; }
 }
-LOCAUX.push({ k: "ocr", ic: "🔤", t: "Texte d'une photo", s: "Recopie le texte d'une image, sur ton appareil", ouvrir: feuilleOcr });
+LOCAUX.push({ k: "ocr", ic: "texte", t: "Texte d'une photo", s: "Recopie le texte d'une image, sur ton appareil", ouvrir: feuilleOcr });
 
 // ======================= RETOUCHE PHOTO =======================
-LOCAUX.push({ k: "photo", ic: "🖼️", t: "Retouche photo", s: "Pivoter, recadrer, lumière, contraste, noir et blanc", ouvrir: () => { fermer(); const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.onchange = async () => { const f = i.files[0]; if (!f) return; const E = await import("./editeur.js"); const u = URL.createObjectURL(f); E.ouvrirEditeur(u, { onAnnuler: () => URL.revokeObjectURL(u) }); }; i.click(); } });
+LOCAUX.push({ k: "photo", ic: "palette", t: "Retouche photo", s: "Pivoter, recadrer, lumière, contraste, noir et blanc", ouvrir: () => { fermer(); const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.onchange = async () => { const f = i.files[0]; if (!f) return; const E = await import("./editeur.js"); const u = URL.createObjectURL(f); E.ouvrirEditeur(u, { onAnnuler: () => URL.revokeObjectURL(u) }); }; i.click(); } });
 
 // ======================= MOT DE PASSE =======================
 export function motDePasse(n = 16, { maj = true, chiffres = true, symboles = true } = {}) {
@@ -129,39 +129,39 @@ export function motDePasse(n = 16, { maj = true, chiffres = true, symboles = tru
   return c.join("");
 }
 function feuilleMdp() {
-  ouvrir('<h2>🔑 Mot de passe</h2><p class="petit">Créé sur ton appareil avec un vrai tirage au hasard ; il n\'est ni gardé ni envoyé.</p><div class="loc-ecran" id="l-mdp" style="font-size:22px"></div><label class="petit">Longueur : <b id="l-mdpn">16</b> <input type="range" id="l-mdpl" min="8" max="40" value="16"></label><div class="seg"><label class="coche"><input type="checkbox" id="l-mdpM" checked> Majuscules</label><label class="coche"><input type="checkbox" id="l-mdpC" checked> Chiffres</label><label class="coche"><input type="checkbox" id="l-mdpS" checked> Symboles</label></div><div class="seg"><button type="button" class="b2 pri" data-l="mdp">↻ Nouveau</button><button type="button" class="b2" data-l="mdpcopie">Copier</button></div>' + retour, "feuille");
+  ouvrir('<h2>Mot de passe</h2><p class="petit">Créé sur ton appareil avec un vrai tirage au hasard ; il n\'est ni gardé ni envoyé.</p><div class="loc-ecran" id="l-mdp" style="font-size:22px"></div><label class="petit">Longueur : <b id="l-mdpn">16</b> <input type="range" id="l-mdpl" min="8" max="40" value="16"></label><div class="seg"><label class="chk"><input type="checkbox" id="l-mdpM" checked> Majuscules</label><label class="chk"><input type="checkbox" id="l-mdpC" checked> Chiffres</label><label class="chk"><input type="checkbox" id="l-mdpS" checked> Symboles</label></div><div class="seg"><button type="button" class="b2 pri" data-l="mdp">↻ Nouveau</button><button type="button" class="b2" data-l="mdpcopie">Copier</button></div>' + retour, "feuille");
   majMdp();
 }
 function majMdp() { const e = $("#l-mdp"); if (!e) return; const n = +$("#l-mdpl").value; $("#l-mdpn").textContent = n; e.textContent = motDePasse(n, { maj: $("#l-mdpM").checked, chiffres: $("#l-mdpC").checked, symboles: $("#l-mdpS").checked }); }
-LOCAUX.push({ k: "mdp", ic: "🔑", t: "Mot de passe", s: "Un mot de passe solide en un toucher", ouvrir: feuilleMdp });
+LOCAUX.push({ k: "mdp", ic: "cle", t: "Mot de passe", s: "Un mot de passe solide en un toucher", ouvrir: feuilleMdp });
 
 // ======================= HASARD =======================
 function feuilleHasard() {
-  ouvrir('<h2>🎲 Hasard</h2><div class="loc-ecran" id="l-has">?</div><div class="seg"><button type="button" class="b2 pri" data-l="de" data-n="1">🎲 1 dé</button><button type="button" class="b2" data-l="de" data-n="2">🎲🎲 2 dés</button><button type="button" class="b2" data-l="piece">🪙 Pile ou face</button></div>'
+  ouvrir('<h2>Hasard</h2><div class="loc-ecran" id="l-has">?</div><div class="seg"><button type="button" class="b2 pri" data-l="de" data-n="1">🎲 1 dé</button><button type="button" class="b2" data-l="de" data-n="2">🎲🎲 2 dés</button><button type="button" class="b2" data-l="piece">🪙 Pile ou face</button></div>'
     + '<div class="groupe">Nombre au hasard</div><div class="seg"><input class="champ" id="l-hmin" type="number" value="1" style="max-width:90px"><span style="padding:8px">à</span><input class="champ" id="l-hmax" type="number" value="100" style="max-width:90px"><button type="button" class="b2" data-l="nombre">Tirer</button></div>'
     + '<div class="groupe">Tirage au sort dans une liste</div><textarea class="champ" id="l-hliste" rows="3" placeholder="Un nom par ligne (ou séparés par des virgules)"></textarea><div class="seg"><button type="button" class="b2" data-l="tirage">Tirer un nom</button><button type="button" class="b2" data-l="melanger">Mélanger / faire l\'ordre</button></div>' + retour, "feuille");
 }
 const afficherHasard = (t) => { const e = $("#l-has"); if (!e) return; e.textContent = "…"; setTimeout(() => { e.textContent = t; }, 250); };
-LOCAUX.push({ k: "hasard", ic: "🎲", t: "Hasard", s: "Dés, pile ou face, nombre, tirage au sort", ouvrir: feuilleHasard });
+LOCAUX.push({ k: "hasard", ic: "de", t: "Hasard", s: "Dés, pile ou face, nombre, tirage au sort", ouvrir: feuilleHasard });
 
 // ======================= BLOC-NOTES + COMPTEUR =======================
 const notes = () => S.g("notes", []);
 function feuilleNotes(id = null) {
   const n = id != null ? notes().find((x) => x.id === id) : null;
-  if (id != null) return ouvrir('<h2>🗒 ' + (n ? "Note" : "Nouvelle note") + '</h2><textarea class="champ" id="l-note" rows="12" placeholder="Écris ta note…">' + esc(n ? n.t : "") + '</textarea><p class="petit" id="l-cpt"></p><div class="seg"><button type="button" class="b2 pri" data-l="nsauver" data-id="' + (n ? n.id : 0) + '">Enregistrer</button>' + (n ? '<button type="button" class="b2" data-l="ncopie">Copier</button><button type="button" class="b2" data-l="nsuppr" data-id="' + n.id + '" style="color:var(--err)">🗑</button>' : "") + '<button type="button" class="b2" data-l="notes">← Notes</button></div>', "feuille"), compter();
-  ouvrir('<h2>🗒 Bloc-notes</h2><p class="petit">Tes notes restent sur cet appareil et ne sont jamais envoyées à une IA.</p><button type="button" class="b2 pri" data-l="nnouv">＋ Nouvelle note</button>' + notes().map((x) => '<button type="button" class="item" data-l="nouvrir" data-id="' + x.id + '"><span class="ic">🗒</span><span><b>' + esc(x.t.split("\n")[0].slice(0, 50) || "(vide)") + "</b><small>" + new Date(x.d).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + "</small></span></button>").join("") + retour, "feuille");
+  if (id != null) return ouvrir('<h2>' + (n ? "Note" : "Nouvelle note") + '</h2><textarea class="champ" id="l-note" rows="12" placeholder="Écris ta note…">' + esc(n ? n.t : "") + '</textarea><p class="petit" id="l-cpt"></p><div class="seg"><button type="button" class="b2 pri" data-l="nsauver" data-id="' + (n ? n.id : 0) + '">Enregistrer</button>' + (n ? '<button type="button" class="b2" data-l="ncopie">Copier</button><button type="button" class="b2" data-l="nsuppr" data-id="' + n.id + '" style="color:var(--er)">🗑</button>' : "") + '<button type="button" class="b2" data-l="notes">← Notes</button></div>', "feuille"), compter();
+  ouvrir('<h2>Bloc-notes</h2><p class="petit">Tes notes restent sur cet appareil et ne sont jamais envoyées à une IA.</p><button type="button" class="b2 pri" data-l="nnouv">＋ Nouvelle note</button>' + notes().map((x) => '<button type="button" class="item" data-l="nouvrir" data-id="' + x.id + '"><span class="ic">🗒</span><span><b>' + esc(x.t.split("\n")[0].slice(0, 50) || "(vide)") + "</b><small>" + new Date(x.d).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + "</small></span></button>").join("") + retour, "feuille");
 }
 function compter() { const e = $("#l-note"), c = $("#l-cpt"); if (!e || !c) return; const t = e.value, mots = (t.match(/[\p{L}\p{N}'’-]+/gu) || []).length; c.textContent = mots + " mot" + (mots > 1 ? "s" : "") + " · " + t.length + " caractères · " + Math.max(1, Math.round(mots / 230)) + " min de lecture"; }
-LOCAUX.push({ k: "notes", ic: "🗒", t: "Bloc-notes", s: "Notes rapides + compteur de mots", ouvrir: () => feuilleNotes() });
+LOCAUX.push({ k: "notes", ic: "crayon", t: "Bloc-notes", s: "Notes rapides + compteur de mots", ouvrir: () => feuilleNotes() });
 
 // ======================= INSTALLER L'APPLI =======================
 let invite = null; addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); invite = e; });
 const installee = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-LOCAUX.push({ k: "installer", ic: "📲", t: "Installer NEXUS", s: "Une icône sur ton écran d'accueil ; le menu Local marche même sans réseau", ouvrir: async () => {
-  if (installee()) { ouvrir('<h2>📲 NEXUS est installée</h2><p>Tu l\'utilises déjà comme une appli. Le menu Local fonctionne même sans réseau.</p>' + retour, "feuille"); return; }
+LOCAUX.push({ k: "installer", ic: "installer", t: "Installer NEXUS", s: "Une icône sur ton écran d'accueil ; le menu Local marche même sans réseau", ouvrir: async () => {
+  if (installee()) { ouvrir('<h2>NEXUS est installée</h2><p>Tu l\'utilises déjà comme une appli. Le menu Local fonctionne même sans réseau.</p>' + retour, "feuille"); return; }
   if (invite) { invite.prompt(); try { const r = await invite.userChoice; toast(r.outcome === "accepted" ? "NEXUS est installée 🎉" : "Installation annulée"); } catch {} invite = null; return; }
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-  ouvrir('<h2>📲 Installer NEXUS</h2>' + (ios ? "<ol><li>Touche le bouton <b>Partager</b> (carré avec une flèche) en bas de Safari.</li><li>Choisis <b>« Sur l'écran d'accueil »</b>.</li><li>Touche <b>Ajouter</b>.</li></ol>" : "<ol><li>Ouvre le menu du navigateur (⋮ ou ⋯).</li><li>Choisis <b>« Installer l'application »</b> ou <b>« Ajouter à l'écran d'accueil »</b>.</li></ol>") + '<p class="petit">Une fois installée, NEXUS s\'ouvre en plein écran et le menu Local marche même hors connexion.</p>' + retour, "feuille");
+  ouvrir('<h2>Installer NEXUS</h2>' + (ios ? "<ol><li>Touche le bouton <b>Partager</b> (carré avec une flèche) en bas de Safari.</li><li>Choisis <b>« Sur l'écran d'accueil »</b>.</li><li>Touche <b>Ajouter</b>.</li></ol>" : "<ol><li>Ouvre le menu du navigateur (⋮ ou ⋯).</li><li>Choisis <b>« Installer l'application »</b> ou <b>« Ajouter à l'écran d'accueil »</b>.</li></ol>") + '<p class="petit">Une fois installée, NEXUS s\'ouvre en plein écran et le menu Local marche même hors connexion.</p>' + retour, "feuille");
 } });
 
 // ======================= CLICS ET SAISIES =======================

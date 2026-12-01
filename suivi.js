@@ -1,5 +1,5 @@
 // NEXUS AI — guide et visite guidée, Puter (avec ton compte), journal technique, avis, audience anonyme.
-import { REGLAGES, OUTILS, nx, S, $, esc, toast, ouvrir, fermer, enPret } from "./app.js";
+import { ic, LOCAUX, REGLAGES, OUTILS, nx, S, $, esc, toast, ouvrir, fermer, enPret } from "./app.js";
 import { RELAIS, VERSION } from "./config.js";
 
 const relais = (corps) => fetch(RELAIS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) });
@@ -28,7 +28,7 @@ enPret.then(() => setTimeout(() => { if (S.g("ok", false)) ping(); }, 3000));
 
 // ======================= AVIS ET RAPPORT =======================
 function feuilleAvis() {
-  ouvrir('<h2>💬 Donner mon avis</h2><p class="petit">Une idée, un bug, un compliment ? Ton message est envoyé à l\'éditeur de NEXUS (sans tes conversations).</p><select class="champ" id="av-cat"><option value="idee">💡 Une idée</option><option value="probleme">🐞 Un problème</option><option value="bravo">👏 Un compliment</option><option value="autre">Autre</option></select><textarea class="champ" id="av-m" rows="6" maxlength="2000" placeholder="Ton message…"></textarea><input class="champ" id="av-c" maxlength="120" placeholder="Ton e-mail si tu veux une réponse (facultatif)"><label class="coche petit"><input type="checkbox" id="av-j"> Joindre le rapport technique (erreurs et temps de réponse, sans le texte des conversations)</label><button type="button" class="b2 pri" data-s="avis">Envoyer</button><button type="button" class="b2" data-a="fermer">Annuler</button>', "feuille");
+  ouvrir('<h2>Donner mon avis</h2><p class="petit">Une idée, un bug, un compliment ? Ton message est envoyé à l\'éditeur de NEXUS (sans tes conversations).</p><select class="champ" id="av-cat"><option value="idee">💡 Une idée</option><option value="probleme">🐞 Un problème</option><option value="bravo">👏 Un compliment</option><option value="autre">Autre</option></select><textarea class="champ" id="av-m" rows="6" maxlength="2000" placeholder="Ton message…"></textarea><input class="champ" id="av-c" maxlength="120" placeholder="Ton e-mail si tu veux une réponse (facultatif)"><label class="chk petit"><input type="checkbox" id="av-j"> Joindre le rapport technique (erreurs et temps de réponse, sans le texte des conversations)</label><button type="button" class="b2 pri" data-s="avis">Envoyer</button><button type="button" class="b2" data-a="fermer">Annuler</button>', "feuille");
 }
 async function envoyerAvis() {
   const m = $("#av-m").value.trim(); if (m.length < 3) { toast("Écris quelques mots."); return; }
@@ -44,10 +44,10 @@ async function envoyerRapport(silencieux = false) {
   try { const r = await relais({ action: "journal", device: appareil(), v: VERSION, env: { plat: plat(), app: installee(), lang: navigator.language, ecran: innerWidth + "x" + innerHeight }, entrees }); if (!r.ok) throw new Error(); S.s("journal", []); if (!silencieux) toast("Rapport envoyé, merci !"); }
   catch { if (!silencieux) toast("Envoi impossible pour le moment."); }
 }
-OUTILS.push({ k: "avis", ic: "💬", t: "Donner mon avis", s: "Une idée, un bug : écris à l'éditeur", faire: feuilleAvis });
+OUTILS.push({ k: "avis", ic: "bulle", t: "Donner mon avis", s: "Une idée, un bug : écris à l'éditeur", faire: feuilleAvis });
 
 // ======================= GUIDE ET VISITE GUIDÉE =======================
-const GUIDE = '<h2>📖 Guide de NEXUS</h2>'
+const GUIDE = '<h2>Guide de NEXUS</h2>'
   + '<h3>Le principe</h3><p>Tu écris (ou tu dictes) ta demande. <b>Nexus la comprend</b>, choisit seul <b>la meilleure IA</b> pour ce type de demande parmi de nombreux fournisseurs, et te répond. Le nom de l\'IA s\'affiche sous chaque réponse.</p>'
   + '<h3>Ce que Nexus fait seul</h3><ul><li>🔎 Cherche sur Internet quand la réponse dépend de l\'actualité, et cite ses sources.</li><li>🖼️ Crée une image, 🎮 une mini-appli (jeu, quiz, calculateur), ✉️ un mail, 📅 un rendez-vous.</li><li>🔗 Lit une page web ou une vidéo YouTube dont tu colles le lien.</li><li>📎 Lit tes photos, PDF, Word, Excel, PowerPoint et audios.</li></ul>'
   + '<h3>Le bouton ＋</h3><p><b>Outils</b> (joindre, image, assistants, missions, routines, prompts…) et <b>modes</b> qui restent actifs jusqu\'à ce que tu touches ✕ : Recherche approfondie, Réflexion (3 IA + synthèse), Comparaison (2 IA côte à côte), Expert, Document.</p>'
@@ -107,11 +107,11 @@ async function activerPuter() {
 function couperPuter() { S.s("puter", null); delete nx.transports.puter; nx.registre.retirerFournisseur("puter"); try { window.puter && window.puter.auth.signOut(); } catch {} toast("Puter retiré"); fermer(); }
 enPret.then(() => { const p = S.g("puter", null); if (p && p.on && Array.isArray(p.modeles)) brancherPuter(p.modeles); });
 
-REGLAGES.push(() => { const p = S.g("puter", null);
-  return '<h3>Puter</h3><p class="petit">Ajoute les IA de <b>Puter</b> avec ton propre compte Puter (gratuit à l\'inscription, sans clé à copier). Elles entrent dans le classement comme les autres ; leur usage est décompté sur ton compte Puter.</p>'
-    + (p && p.on ? '<p class="petit">✅ Connecté · ' + (p.modeles || []).length + ' modèles</p><button type="button" class="b2" data-s="puteroff">Retirer Puter</button>' : '<button type="button" class="b2" data-s="puter">Connecter mon compte Puter</button>')
-    + '<h3>Aide et suivi</h3><div class="seg"><button type="button" class="b2" data-s="guide">📖 Guide</button><button type="button" class="b2" data-s="visite">▶ Visite guidée</button><button type="button" class="b2" data-s="avisf">💬 Donner mon avis</button><button type="button" class="b2" data-s="rapport">📤 Envoyer le rapport technique (' + S.g("journal", []).length + ")</button></div>"
-    + '<label class="coche petit"><input type="checkbox" id="s-aud"' + (S.g("audience_non", false) ? "" : " checked") + "> Compter anonymement mes ouvertures de l'appli (aide l'éditeur, aucune donnée personnelle)</label>"; });
+REGLAGES.push({ cat: "ia", f: () => { const p = S.g("puter", null);
+  return '<div class="set-sub">Puter</div><div class="set-note">Ajoute les IA de <b>Puter</b> avec ton propre compte Puter (gratuit à l\'inscription, sans clé à copier). Elles entrent dans le classement comme les autres ; leur usage est décompté sur ton compte Puter.</div>'
+    + (p && p.on ? '<div class="set-note">' + ic("ok", 14) + " Connecté · " + (p.modeles || []).length + ' modèles</div><button type="button" class="b2" data-s="puteroff">Retirer Puter</button>' : '<button type="button" class="b2" data-s="puter">' + ic("etincelles", 16) + " Connecter mon compte Puter</button>"); } });
+REGLAGES.push({ cat: "aide", f: () => '<div class="seg"><button type="button" class="b2" data-s="guide">' + ic("aide", 16) + ' Guide</button><button type="button" class="b2" data-s="visite">' + ic("lecture", 16) + ' Visite guidée</button></div><div class="seg"><button type="button" class="b2" data-s="avisf">' + ic("bulle", 16) + ' Donner mon avis</button><button type="button" class="b2" data-local-ouvrir="installer">' + ic("installer", 16) + " Installer l'appli</button></div>" });
+REGLAGES.push({ cat: "donnees", f: () => '<div class="set-sub">Aider l\'éditeur</div><label class="frchk"><input type="checkbox" id="s-aud"' + (S.g("audience_non", false) ? "" : " checked") + "> <span>Compter anonymement mes ouvertures de l'appli (aucune donnée personnelle, jamais le contenu des messages)</span></label><button type=\"button\" class=\"b2\" data-s=\"rapport\">" + ic("partager", 16) + " Envoyer le rapport technique (" + S.g("journal", []).length + " événements)</button>" });
 
 // ======================= CLICS =======================
 document.addEventListener("click", (e) => {
@@ -122,4 +122,5 @@ document.addEventListener("click", (e) => {
   else if (k === "vsuite") visite(+b.dataset.k); else if (k === "vfin") { document.getElementById("visite")?.remove(); S.s("visite", 1); }
   else if (k === "puter") activerPuter(); else if (k === "puteroff") couperPuter();
 });
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-local-ouvrir]"); if (!b) return; const o = LOCAUX.find((x) => x.k === b.dataset.localOuvrir); if (o) o.ouvrir(); });
 document.addEventListener("change", (e) => { if (e.target.id === "s-aud") S.s("audience_non", !e.target.checked); });
