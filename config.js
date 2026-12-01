@@ -1,9 +1,10 @@
-// Réglages fixes de NEXUS AI (version allégée). Les clés des IA communes ne sont PAS ici : ce sont des secrets du relais.
+// Réglages fixes de NEXUS AI (public).
+// Les clés Groq / OpenRouter / Tavily / Cloudflare NE SONT PAS ici : ce sont des secrets du Worker Cloudflare.
 export const VERSION = "3.0";
-export const RELAIS = "https://worker-nexus-relais.leboulisteval.workers.dev/";
-// Fournisseurs proposés pour ajouter sa propre clé (API compatibles OpenAI). Nexus lit leur liste de modèles et range
-// chaque modèle par fonction dans le registre. « defauts » : modèles connus quand le fournisseur ne donne pas sa liste.
-export const FOURNISSEURS = [
+export const WORKER_URL = "https://worker-nexus-relais.leboulisteval.workers.dev/";
+// Fournisseurs proposés pour ajouter une IA personnelle (API de type OpenAI).
+// « cat » : fournisseur dont Nexus connaît déjà les modèles → l'IA personnelle remplace alors les crédits partagés de Nexus.
+export const MODELES_PERSO = [
   { nom: "Groq", cat: "groq", url: "https://api.groq.com/openai/v1", model: "*", aide: "console.groq.com/keys" },
   { nom: "OpenRouter", cat: "openrouter", url: "https://openrouter.ai/api/v1", model: "*", aide: "openrouter.ai/keys" },
   { nom: "Cloudflare", cat: "cloudflare", url: "https://api.cloudflare.com/client/v4/accounts/TON_ACCOUNT_ID/ai/v1", model: "*", aide: "dash.cloudflare.com → Workers AI → Utiliser l'API REST (remplace TON_ACCOUNT_ID dans l'adresse)" },

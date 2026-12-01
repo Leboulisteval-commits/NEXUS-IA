@@ -38,7 +38,7 @@ export function htmlVersMarkdown(html) {
 /** Texte quelconque → Markdown propre et compact (espaces, lignes vides, répétitions, caractères invisibles). */
 export function versMarkdown(texte) {
   let s = String(texte ?? ""); if (!s.trim()) return "";
-  if (estHtml(s)) s = htmlVersMarkdown(s);
+  const html = estHtml(s); if (html) s = htmlVersMarkdown(s);
   s = s.replace(/\r\n?/g, "\n").replace(/[​‌‍﻿⁠]/g, "").replace(/ /g, " ");
   // les blocs de code restent intacts ; le reste est compacté
   const parts = s.split(/(```[\s\S]*?```)/g);
@@ -46,8 +46,8 @@ export function versMarkdown(texte) {
     if (i % 2) return p;
     const out = []; let avant = null;
     for (let l of p.split("\n")) {
-      l = l.replace(/\t/g, " ").replace(/ {2,}/g, " ").replace(/\s+$/, "");
-      if (l && l === avant && !/^\s*[-*|]/.test(l)) continue; // ligne répétée (menus, pieds de page…)
+      l = l.replace(/(\S)[ \t]{2,}/g, "$1 ").replace(/\s+$/, ""); // l'indentation en début de ligne est gardée (code non encadré)
+      if (html && l && l === avant && !/^\s*[-*|]/.test(l)) continue; // page web : ligne répétée (menus, pieds de page…)
       out.push(l); avant = l || avant;
     }
     return out.join("\n").replace(/\n{3,}/g, "\n\n");
