@@ -1309,6 +1309,8 @@ export function texteErreur(err){
   const parts=[err.message, err.error&&err.error.message, err.error&&err.error.code, typeof err.error==="string"?err.error:"", err.code, err.reason].filter((x)=>typeof x==="string"&&x);
   return parts.length?parts.join(" "):"";
 }
+// Modèle momentanément saturé (pas une panne du fournisseur) : 503 / 529 ou message explicite.
+export function estSurcharge(cls, msg){ if (cls && (cls.kind === "quota" || cls.kind === "auth" || cls.status === 429)) return false; return /high demand|overloaded|over capacity|currently unavailable|temporarily unavailable/i.test(String(msg||"")) || (!!cls && (cls.status === 503 || cls.status === 529)); }
 export function classifierErreur(err){
   if(err?.kind && ["auth","quota","timeout","network","transport_missing","empty","truncated","unknown"].includes(err.kind)) return { kind:err.kind, status:err.status||0 };
   const msg=texteErreur(err);
@@ -2604,10 +2606,20 @@ export function equipeDepuisExamen(resultats) {
  */
 export function equipeComplete(resultats, modeles) {
   const eq = equipeDepuisExamen(resultats), vus = new Set(eq.map((x) => x.id));
-  const rates = new Set((resultats || []).filter((r) => r.erreur || r.note < 2).map((r) => r.id));
+  const res = new Map((resultats || []).map((r) => [r.id, r]));
+  // Rien d'utile n'est jeté, mais chacun à sa place (le routeur ne choisit un modèle que s'il atteint le niveau demandé) :
+  //  - examiné et réussi mais hors de l'équipe de tête (ou lent) : gardé avec SA vitesse mesurée et son vrai niveau ;
+  //  - examiné, 1 bonne réponse sur 3 : gardé au niveau 2 = petites tâches internes seulement, jamais pour répondre ;
+  //  - en panne à l'examen (erreur, clé refusée, introuvable) ou 0 bonne réponse : écarté (il ne servirait à rien).
+  for (const r of resultats || []) {
+    if (vus.has(r.id) || r.erreur) continue;
+    if (r.note >= 2) { vus.add(r.id); eq.push({ id: r.id, niveau: Math.max(2, Math.min(5, r.note === 3 ? niveauModele(r.id) : Math.min(niveauModele(r.id), 3))), role: "général", lat: r.ms }); }
+    else if (r.note === 1) { vus.add(r.id); eq.push({ id: r.id, niveau: 2, role: "petites tâches", lat: r.ms }); }
+  }
+  const rates = new Set((resultats || []).filter((r) => r.erreur || r.note < 1).map((r) => r.id));
   for (const m of modeles || []) {
-    const d = decrireModele(m); if (!d.utilisable || vus.has(d.id) || rates.has(d.id) || PAS_CHAT.test(d.id)) continue;
-    if (d.prix > 0 && !d.gratuit) continue;
+    const d = decrireModele(m); if (!d.utilisable || vus.has(d.id) || rates.has(d.id) || res.has(d.id) || PAS_CHAT.test(d.id)) continue;
+    if (d.prix > 0 && !d.gratuit) continue; // payant et jamais testé : on ne dépense pas ton crédit à l'aveugle
     vus.add(d.id); eq.push({ id: d.id, niveau: Math.max(2, Math.min(5, niveauModele(d.id))), role: "général", lat: latSupposee(d.id), nonExamine: true });
   }
   return eq;
@@ -2846,6 +2858,7 @@ class NexusAnnuaire {
   leverPanneFournisseur(f) { this.pannesFourn.delete(f); }
   // Une IA a échoué : est-ce le MODÈLE (on n'écarte que lui) ou le FOURNISSEUR (on écarte tous ses modèles) ?
   signalerEchec(entree, err) {
+    if (err && estSurcharge(classifierErreur(err), texteErreur(err))) err.surcharge = true;
     const f = this.fournisseurDe(entree), cls = classifierErreur(err), msg = texteErreur(err), now = Date.now();
     if (typeof navigator !== "undefined" && navigator.onLine === false) return { niveau: "aucun", fournisseur: f, kind: cls.kind }; // pas de réseau : la faute d'aucune IA
     // Demande trop longue pour CE fournisseur (Groq gratuit : 8 000 jetons par minute) : ce n'est ni une panne ni un manque
@@ -2867,6 +2880,11 @@ class NexusAnnuaire {
     if (sansCredit && f !== "puter" && !(cls.kind === "quota" && attente > 0)) return fourn(6 * 3600e3);
     // Modèle introuvable, retiré, non autorisé par le relais ou sans hébergeur compatible (OpenRouter : « No endpoints found
     // matching your data policy ») : inutile de le réessayer avant demain. Les autres modèles du fournisseur restent utilisés.
+    // Modèle retiré définitivement (Google : « no longer available to new users ») : écarté 30 jours, les autres modèles restent.
+    if (/no longer available|deprecated|has been (?:shut ?down|discontinued|removed)|is retired/i.test(msg)) return modele(30 * 24 * 3600e3);
+    // Modèle SURCHARGÉ (Google : « experiencing high demand », 503 / 529) : seul CE modèle attend 20 min. Jamais tout le fournisseur :
+    // ses petits modèles marchent souvent très bien et épargnent les autres fournisseurs.
+    if (estSurcharge(cls, msg)) return modele(20 * 60e3);
     if (cls.status === 404 || cls.status === 410 || /no endpoints|data policy|not found|does not exist|model_not_found|non autoris|retir/i.test(msg)) return modele(24 * 3600e3);
     if (cls.kind === "auth") return fourn(f === "puter" ? 6 * 3600e3 : 30 * 60e3);
     if (cls.kind === "network") return fourn(90e3);
@@ -2944,7 +2962,9 @@ class NexusAnnuaire {
     // PETITE TÂCHE INTERNE (arbitre, recherches, traduction) : une IA rapide (moins de 4 s), en épargnant Groq et le fournisseur
     // le plus sollicité de la dernière minute. Groq reste utilisé si personne d'autre n'est assez rapide.
     if (rapide || rg.rapide) { const vite = (e) => (lat(e) <= 4000 ? 0 : 1), poids = (e) => this.charge(e) + (this.estPrecieux(e) ? 4 : 0);
-      return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || vite(a) - vite(b) || poids(a) - poids(b) || lat(a) - lat(b) || cout(a) - cout(b) || a.id.localeCompare(b.id)); }
+      // un très gros modèle (2 niveaux au-dessus du besoin) passe après : inutile de dépenser une grosse IA (ou le quota d'une clé) pour un mot
+      const gros = (e) => (lvl(e) >= niv + 2 ? 1 : 0);
+      return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || vite(a) - vite(b) || gros(a) - gros(b) || poids(a) - poids(b) || lat(a) - lat(b) || cout(a) - cout(b) || a.id.localeCompare(b.id)); }
     // Réponse : à qualité et rapidité égales, le modèle le moins sollicité de la dernière minute passe devant (répartition).
     const occupe = (e) => (this.charge(e, true) >= 3 ? 1 : 0);
     // Règle de choix (décidée avec l'éditeur) : QUALITÉ d'abord, puis DÉLAI (rapide, moyen, lent), puis COÛT en jetons.
@@ -2970,7 +2990,11 @@ class NexusAnnuaire {
       const delai = (e) => relanceMs || Math.max(3000, Math.min(this.latAttendue(e) * 2, 7000));   // délai limité : 7 s au plus avant qu'une 2e IA démarre
       // Taille de la demande (environ 3,3 caractères par jeton) : une IA qui ne peut pas la recevoir n'est pas appelée.
       const jetons = estimerJetons(messages);
-      const prochain = () => { while (idx < liste.length) { const e = liste[idx++]; if (e.meta?.maxEntree && jetons > e.meta.maxEntree) { saute.push({ id: e.id, pourquoi: "demande trop longue pour elle" }); continue; } if (e.actif && !this.fournisseurEnPause(this.fournisseurDe(e)) && !this.modeleEnPause(e)) return e; } return null; };
+      // Fournisseur dont un modèle vient de répondre « surchargé » : ses autres modèles passent APRÈS les autres fournisseurs
+      // pour cette demande (journal : 3 modèles Gemini saturés essayés l'un après l'autre = 25 s perdues).
+      const satures = new Set(), reportes = [];
+      const utilisable = (e) => e.actif && !this.fournisseurEnPause(this.fournisseurDe(e)) && !this.modeleEnPause(e);
+      const prochain = () => { while (idx < liste.length) { const e = liste[idx++]; if (e.meta?.maxEntree && jetons > e.meta.maxEntree) { saute.push({ id: e.id, pourquoi: "demande trop longue pour elle" }); continue; } if (satures.has(this.fournisseurDe(e))) { reportes.push(e); continue; } if (utilisable(e)) return e; } while (reportes.length) { const e = reportes.shift(); if (utilisable(e)) return e; } return null; };
       const echec = () => { fini = true; const err = new Error(lastErr?.message || `Toutes les IA ont échoué pour « ${f} ».`); err.status = lastErr?.status || 0; err.kind = lastErr?.kind || "annuaire_tous_echecs"; err.trace = tracer(null); reject(err); };
       const lancer = () => {
         if (fini) return;
@@ -3003,7 +3027,7 @@ class NexusAnnuaire {
             if (fini) return;
             lastErr = e; entree.pannes++; noter(entree, "échec", { kind: e && e.kind || "inconnu" });
             if (!(typeof navigator !== "undefined" && navigator.onLine === false)) this.noterResultat(entree, false, 0);
-            this.signalerEchec(entree, e);
+            this.signalerEchec(entree, e); if (e && e.surcharge) satures.add(this.fournisseurDe(entree));
             if (leader === run) leader = null;           // elle avait commencé puis a échoué : la suivante recommence l'affichage
             if (enCours.size === 0) lancer();            // sinon l'autre IA en lice continue
           });
@@ -3928,7 +3952,9 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       this.annuaire.reglage={ niveau:2, difficulte:"simple", premium:false };
       const r=await this.annuaire.appelerViaAnnuaire({ rapide:true, fonctionnalite:"general", messages:[{ role:"system", content:"Tu prépares une recherche sur Internet. Réponds UNIQUEMENT par un tableau JSON de "+n+" requêtes de recherche courtes et complémentaires (mots-clés, en français ou en anglais selon le sujet), sans autre texte." },{ role:"user", content:String(question).slice(0,600) }] });
       const m=String(r.texte||"").match(/\[[\s\S]*\]/); const l=m?JSON.parse(m[0]):null;
-      return Array.isArray(l)&&l.length ? l.map(x=>String(x).slice(0,150)).filter(Boolean).slice(0,n) : repli();
+      // Certaines IA renvoient [{"requête":"…"}] au lieu de ["…"] (journal : « [object Object] ») : on prend le texte dans l'objet.
+      const txt=(x)=>typeof x==="string"?x:(x&&typeof x==="object"?String(Object.values(x).find((v)=>typeof v==="string")||""):String(x??""));
+      return Array.isArray(l)&&l.length ? l.map(x=>txt(x).trim().slice(0,150)).filter(Boolean).slice(0,n) : repli();
     }catch{ return repli(); }
   }
   effacerConversation(){ this.echanges=[]; this.resumeLignes=[]; this.historique=[]; this.webCourant=""; this.annuaire.prefere=null; }

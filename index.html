@@ -130,7 +130,8 @@ html.appli-plein,html.appli-plein body{overflow:hidden}html.appli-plein main{z-i
    les messages défilent dessous, aucune bande de fond uni n'apparaît. */
 #bar{position:absolute;left:0;right:0;bottom:0;z-index:50;display:flex;gap:10px;align-items:flex-end;justify-content:center;padding:10px calc(12px + var(--sar)) calc(var(--sab) + 10px) calc(12px + var(--sal));touch-action:manipulation;background:var(--glass2);background:linear-gradient(to bottom,color-mix(in srgb,var(--bg1) 0%,transparent) 0,color-mix(in srgb,var(--bg1) 94%,transparent) 18px,var(--bg1) 34px)}
 /* clavier ouvert (iPhone) : la barre se colle au clavier, sans la marge du trait d'accueil */
-html.kb{--sab:0px}#bar>*{pointer-events:auto}
+.pa-tous{margin:4px 0 8px}.pa-tous summary{cursor:pointer;color:var(--brand);font-size:13px;padding:4px 0;list-style:none}.pa-tous summary::-webkit-details-marker{display:none}
+html.kb{--sab:0px}html.kb #app{top:var(--vvt,0px);bottom:auto;height:var(--vvh,100%)}#bar>*{pointer-events:auto}
 #bar>#nw,#bar>#sb{flex-shrink:0}
 #nw,#sb{width:44px;height:44px;border-radius:50%;background:linear-gradient(135deg,rgba(var(--bc),.16),rgba(200,107,255,.16));border:1px solid rgba(var(--bc),.18);color:var(--brand);box-shadow:0 8px 24px rgba(60,30,140,.18);display:flex;align-items:center;justify-content:center;padding:0;font-size:0;cursor:pointer;touch-action:manipulation;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 #sb{background:linear-gradient(135deg,var(--g1),var(--brand2));color:#fff;border:0;box-shadow:0 8px 22px rgba(var(--bc),.45)}#sb:disabled{opacity:.45;box-shadow:none;cursor:default}
