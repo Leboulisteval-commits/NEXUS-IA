@@ -36,7 +36,8 @@ const formatDefaut = (t) => (t === "video" ? "16:9" : "1:1");
 function css() {
   if (document.getElementById("studio-css")) return;
   const s = document.createElement("style"); s.id = "studio-css";
-  s.textContent = `#studio{position:fixed;inset:0;z-index:1050;background:var(--fond);color:var(--tx);display:flex;flex-direction:column;padding:calc(var(--sat,0px) + 10px) calc(12px + var(--sar,0px)) 0 calc(12px + var(--sal,0px));box-sizing:border-box}
+  s.textContent = `html.kb #studio{top:var(--vvt,0px);bottom:auto;height:var(--vvh,100%)}html.kb #studio .st-cmd{padding-bottom:8px}html.kb #studio .st-film{display:none}
+#studio{position:fixed;inset:0;z-index:1050;background:var(--fond);color:var(--tx);display:flex;flex-direction:column;padding:calc(var(--sat,0px) + 10px) calc(12px + var(--sar,0px)) 0 calc(12px + var(--sal,0px));box-sizing:border-box}
 #studio *{box-sizing:border-box}
 #studio .st-top{display:flex;align-items:center;gap:10px;max-width:1180px;width:100%;margin:0 auto 10px}
 #studio .st-ic{width:44px;height:44px;flex-shrink:0;border-radius:50%;background:linear-gradient(135deg,rgba(var(--bc),.16),rgba(200,107,255,.16));border:1px solid rgba(var(--bc),.18);color:var(--brand);box-shadow:0 8px 24px rgba(60,30,140,.14);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;touch-action:manipulation}

@@ -406,6 +406,8 @@ export function exportFormats(content) {
   if (extractJson(content)) f.push({ fmt: 'json', label: 'JSON (.json)' });
   const c = extractCode(content);
   if (c) f.push({ fmt: 'code', label: 'Fichier de code (.' + (LANG_EXT[c.lang] || 'txt') + ')' });
+  f.push({ fmt: 'html', label: 'Page web (.html)' }, { fmt: 'odt', label: 'OpenDocument (.odt)' }, { fmt: 'pptx', label: 'PowerPoint (.pptx)' });
+  if (extractTables(content).length) f.push({ fmt: 'ods', label: 'Tableur OpenDocument (.ods)' });
   return f;
 }
 
@@ -467,8 +469,181 @@ async function makeDocx(content) {
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 }
 
-export async function makeFile(fmt, content, title = 'nexus') {
-  const base = slug(title) + '-' + stamp();
+// ---------- 3.6.1 : FICHIERS PRÊTS À ENREGISTRER (conversion demandée dans la conversation) ----------
+// Formats que Nexus sait créer sur l'appareil (rien n'est envoyé ailleurs).
+export const FORMATS_FICHIER = {
+  docx: { ext: 'docx', label: 'Word' }, pdf: { ext: 'pdf', label: 'PDF' }, xlsx: { ext: 'xlsx', label: 'Excel' },
+  csv: { ext: 'csv', label: 'CSV' }, txt: { ext: 'txt', label: 'Texte' }, md: { ext: 'md', label: 'Markdown' },
+  json: { ext: 'json', label: 'JSON' }, html: { ext: 'html', label: 'Page web (HTML)' }, odt: { ext: 'odt', label: 'OpenDocument texte' },
+  ods: { ext: 'ods', label: 'OpenDocument tableur' }, pptx: { ext: 'pptx', label: 'PowerPoint' }, srt: { ext: 'srt', label: 'Sous-titres' },
+  xml: { ext: 'xml', label: 'XML' }, rtf: { ext: 'rtf', label: 'RTF' }
+};
+const MOTS_FORMAT = [
+  [/\b(?:word|docx?|\.docx?)\b/, 'docx'], [/\b(?:pdf|\.pdf)\b/, 'pdf'], [/\b(?:excel|xlsx|xls|\.xlsx)\b/, 'xlsx'], [/\b(?:csv|\.csv)\b/, 'csv'],
+  [/\b(?:txt|\.txt|texte brut|fichier texte)\b/, 'txt'], [/\b(?:markdown|\.md|md)\b/, 'md'], [/\b(?:json|\.json)\b/, 'json'],
+  [/\b(?:html|\.html|page web)\b/, 'html'], [/\b(?:odt|\.odt|libreoffice writer|opendocument texte|open ?office texte)\b/, 'odt'],
+  [/\b(?:ods|\.ods|libreoffice calc|opendocument tableur)\b/, 'ods'], [/\b(?:powerpoint|power point|pptx?|\.pptx|diaporama)\b/, 'pptx'],
+  [/\b(?:srt|\.srt|fichier de sous[- ]titres|sous[- ]titres)\b/, 'srt'], [/\b(?:xml|\.xml)\b/, 'xml'], [/\b(?:rtf|\.rtf)\b/, 'rtf']
+];
+// Formats qu'on ne sait pas créer : on le dit franchement au lieu de faire semblant.
+const MOTS_INCONNUS = /\b(mp3|wav|m4a|mp4|mov|avi|gif|psd|ai|svg|dwg|epub|mobi|zip|rar|7z|exe|apk|ics|vcf|key|pages|numbers|odp)\b/;
+/** « Convertis ce PDF en Word », « donne-moi un fichier Excel »… -> { fmt } ou { inconnu } ou null. */
+export function demandeDeFichier(texte) {
+  const t = norm(texte);
+  if (!t || t.length > 600) return null;
+  if (/\b(image|photo|dessin|illustration|logo|video|musique|chanson)\b/.test(t) && !/\b(fichier|document|tableau|convert|export)/.test(t)) return null;
+  const verbe = /\b(convert\w*|transform\w*|export\w*|enregistr\w*|sauvegard\w*|telecharg\w*|donne|donnes|donnez|donner|faire|obtenir|recuperer|avoir|fais|fait|faites|fai|cree|creer|creez|genere|generer|generez|prepare|preparer|envoie|envoyer|redige|rediger|met|mets|mettre|passe|passer|sors|sortir|produis|fabrique|veux|voudrais|aimerais|besoin)\b/;
+  if (!verbe.test(t)) return null;
+  const src = (rx) => rx.source.replace(/^\\b\(\?:/, '').replace(/\)\\b$/, '');
+  // 1) Cible forte : « en Word », « au format PDF », « vers Excel », « sous forme de fichier CSV » (la dernière citée gagne)
+  const fort = (s) => new RegExp('\\b(?:en|au format|format|vers|sous forme (?:de|d))(?: (?:un|une))?(?: (?:fichier|document|tableur|tableau|version|feuille|page|presentation))?(?: (?:de type|au format|format))? (?:' + s + ')\\b', 'g');
+  let meilleur = null;
+  for (const [rx, fmt] of MOTS_FORMAT) { for (const m of t.matchAll(fort(src(rx)))) if (!meilleur || m.index > meilleur.i) meilleur = { i: m.index, fmt }; }
+  if (meilleur) return { fmt: meilleur.fmt };
+  // 2) Cible simple : « un fichier Excel », « une présentation PowerPoint », « un PDF »
+  for (const [rx, fmt] of MOTS_FORMAT) if (new RegExp('\\b(?:un|une)(?: (?:fichier|document|tableur|tableau|version|export|doc|presentation|feuille|page))? (?:' + src(rx) + ')\\b').test(t)) return { fmt };
+  const inc = t.match(new RegExp('\\b(?:en|au format|vers|(?:un|une) (?:fichier|document))(?: (?:de type|au format|en))? ' + MOTS_INCONNUS.source));
+  if (inc) return { inconnu: inc[1] };
+  return null;
+}
+/** Enlève l'introduction et la conclusion de politesse (« Voici le document : », « N'hésite pas… ») d'une réponse. */
+export function nettoyerPourFichier(content) {
+  let s = String(content || '').replace(/\r/g, '').trim();
+  const blocs = s.split(/\n{2,}/);
+  if (blocs.length > 1 && blocs[0].length < 220 && !/^\s*(#|\||[-*] |\d+[.)] |```)/.test(blocs[0]) && /(^|\s)(voici|voil[aà]|bien s[uû]r|d'accord|ok|parfait|avec plaisir|je te propose|ci-dessous|ci-apr[eè]s)|:\s*$/i.test(blocs[0])) blocs.shift();
+  while (blocs.length > 1) { const d = blocs[blocs.length - 1]; if (d.length < 260 && !/^\s*(#|\||```)/.test(d) && /(n'h[ée]site|j'esp[eè]re|si tu (veux|souhaites|as besoin)|souhaites-tu|veux-tu|tu peux (maintenant|le|la|les)|bonne (lecture|journ[ée]e)|dis-moi|n'oublie)/i.test(d)) blocs.pop(); else break; }
+  s = blocs.join('\n\n').trim();
+  // Une réponse entièrement dans un bloc de code (```markdown …```) : on garde l'intérieur
+  const seul = s.match(/^```(\w*)\n([\s\S]*?)```$/);
+  if (seul && !/^(json|xml|html|csv|srt)$/i.test(seul[1])) s = seul[2].trim();
+  return s;
+}
+// Markdown -> HTML (titres, listes, tableaux, gras, italique, code, liens) pour .html et pour un aperçu propre.
+function mdVersHtml(md) {
+  const enLigne = (x) => xml(x).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>');
+  const L = String(md).replace(/\r/g, '').split('\n'); let h = '', liste = '';
+  const fermer = () => { if (liste) { h += '</' + liste + '>\n'; liste = ''; } };
+  for (let i = 0; i < L.length; i++) {
+    const l = L[i];
+    if (/^```/.test(l)) { fermer(); let j = i + 1, c = []; while (j < L.length && !/^```/.test(L[j])) c.push(L[j++]); h += '<pre><code>' + xml(c.join('\n')) + '</code></pre>\n'; i = j; continue; }
+    if (/^\s*\|.*\|\s*$/.test(l)) { fermer(); let j = i, r = []; while (j < L.length && /^\s*\|.*\|\s*$/.test(L[j])) r.push(L[j++]);
+      const lignes = r.filter((x) => !/^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/.test(x)).map((x) => x.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
+      h += '<table>\n' + lignes.map((x, k) => '<tr>' + x.map((c) => (k ? '<td>' : '<th>') + enLigne(c) + (k ? '</td>' : '</th>')).join('') + '</tr>').join('\n') + '\n</table>\n'; i = j - 1; continue; }
+    const ti = l.match(/^(#{1,6})\s+(.*)$/); if (ti) { fermer(); h += '<h' + ti[1].length + '>' + enLigne(ti[2]) + '</h' + ti[1].length + '>\n'; continue; }
+    const pu = l.match(/^\s*[-*•]\s+(.*)$/), nu = l.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (pu || nu) { const ty = pu ? 'ul' : 'ol'; if (liste !== ty) { fermer(); h += '<' + ty + '>\n'; liste = ty; } h += '<li>' + enLigne((pu || nu)[1]) + '</li>\n'; continue; }
+    fermer(); if (l.trim()) h += '<p>' + enLigne(l) + '</p>\n';
+  }
+  fermer(); return h;
+}
+function pageHtml(content, titre) {
+  const c = extractCode(content);
+  if (c && c.lang === 'html' && /<html|<body|<div|<p|<h1/i.test(c.code)) return c.code;
+  if (/^\s*<!doctype html|^\s*<html/i.test(content)) return String(content).trim();
+  return '<!doctype html>\n<html lang="fr">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' + xml(titre) + '</title>\n<style>body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:860px;margin:32px auto;padding:0 16px;line-height:1.6;color:#1d1d1f}table{border-collapse:collapse;margin:12px 0}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left}th{background:#f3f3f5}pre{background:#f5f5f7;padding:12px;overflow:auto;border-radius:8px}code{font-family:ui-monospace,Menlo,monospace}</style>\n</head>\n<body>\n' + mdVersHtml(content) + '</body>\n</html>\n';
+}
+async function makeOdt(content) {
+  const JSZip = await loadLib('jszip');
+  const ns = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.2"';
+  const runs = (x) => String(x).split(/\*\*/).map((p, i) => p ? (i % 2 ? '<text:span text:style-name="Gras">' + xml(plain(p)) + '</text:span>' : xml(plain(p))) : '').join('');
+  const L = String(content).replace(/\r/g, '').replace(/```\w*\n?/g, '').split('\n'); let corps = '', nt = 0;
+  for (let i = 0; i < L.length; i++) {
+    if (/^\s*\|.*\|\s*$/.test(L[i])) { let j = i, r = []; while (j < L.length && /^\s*\|.*\|\s*$/.test(L[j])) r.push(L[j++]);
+      const lignes = r.filter((x) => !/^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/.test(x)).map((x) => x.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()));
+      const nc = Math.max(...lignes.map((x) => x.length)); nt++;
+      corps += '<table:table table:name="Tableau' + nt + '" table:style-name="Tab"><table:table-column table:number-columns-repeated="' + nc + '"/>' + lignes.map((x, k) => '<table:table-row>' + Array.from({ length: nc }, (_, q) => '<table:table-cell table:style-name="Cel" office:value-type="string"><text:p' + (k ? '' : ' text:style-name="Entete"') + '>' + runs(x[q] || '') + '</text:p></table:table-cell>').join('') + '</table:table-row>').join('') + '</table:table>';
+      i = j - 1; continue; }
+    const h = L[i].match(/^(#{1,6})\s*(.*)$/);
+    if (h) corps += '<text:h text:style-name="Titre' + Math.min(3, h[1].length) + '" text:outline-level="' + h[1].length + '">' + xml(plain(h[2])) + '</text:h>';
+    else if (!L[i].trim()) corps += '<text:p/>';
+    else corps += '<text:p>' + runs(L[i].replace(/^\s*[-*]\s+/, '• ').replace(/`/g, '')) + '</text:p>';
+  }
+  const styles = '<office:automatic-styles><style:style style:name="Gras" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>'
+    + [1, 2, 3].map((n) => '<style:style style:name="Titre' + n + '" style:family="paragraph"><style:paragraph-properties fo:margin-top="0.3cm" fo:margin-bottom="0.15cm"/><style:text-properties fo:font-size="' + [20, 16, 13][n - 1] + 'pt" fo:font-weight="bold"/></style:style>').join('')
+    + '<style:style style:name="Entete" style:family="paragraph"><style:text-properties fo:font-weight="bold"/></style:style><style:style style:name="Tab" style:family="table"><style:table-properties style:width="16cm" table:align="left"/></style:style><style:style style:name="Cel" style:family="table-cell"><style:table-cell-properties fo:padding="0.1cm" fo:border="0.5pt solid #999999"/></style:style></office:automatic-styles>';
+  const zip = new JSZip();
+  zip.file('mimetype', 'application/vnd.oasis.opendocument.text', { compression: 'STORE' });
+  zip.file('META-INF/manifest.xml', '<?xml version="1.0" encoding="UTF-8"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2"><manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/><manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>');
+  zip.file('content.xml', '<?xml version="1.0" encoding="UTF-8"?><office:document-content ' + ns + '>' + styles + '<office:body><office:text>' + corps + '</office:text></office:body></office:document-content>');
+  return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.oasis.opendocument.text' });
+}
+// PowerPoint : une diapo par titre (# ou ##) ou par séparateur « --- » ; titre + puces ; tableaux en lignes.
+function diapos(content) {
+  const L = String(content).replace(/\r/g, '').replace(/```\w*\n?/g, '').split('\n'), d = []; let cur = null;
+  const neuve = (t) => { cur = { titre: plain(t).trim(), lignes: [] }; d.push(cur); };
+  for (const l of L) {
+    const h = l.match(/^#{1,3}\s+(.*)$/);
+    if (h) { neuve(h[1]); continue; }
+    if (/^\s*-{3,}\s*$/.test(l)) { cur = null; continue; }
+    if (/^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/.test(l) || !l.trim()) continue;
+    if (!cur) neuve(d.length ? '' : (l.length < 90 ? l : 'Présentation'));
+    if (cur.lignes.length === 0 && cur.titre === plain(l).trim()) continue;
+    cur.lignes.push(/^\s*\|/.test(l) ? l.trim().replace(/^\||\|$/g, '').split('|').map((c) => plain(c).trim()).join('  ·  ') : plain(l.replace(/^\s*[-*•]\s+|^\s*\d+[.)]\s+/, '')).trim());
+  }
+  // Diapos trop chargées : coupées par 8 lignes
+  const out = []; for (const x of d) { if (!x.titre && !x.lignes.length) continue; for (let i = 0; i < Math.max(1, x.lignes.length); i += 8) out.push({ titre: x.titre + (i ? ' (suite)' : ''), lignes: x.lignes.slice(i, i + 8) }); }
+  return out.length ? out : [{ titre: 'Document', lignes: [plain(content).slice(0, 400)] }];
+}
+async function makePptx(content, titre) {
+  const JSZip = await loadLib('jszip'), D = diapos(content), zip = new JSZip();
+  const P = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', rels = (l) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + l.map(([id, ty, cible]) => '<Relationship Id="' + id + '" Type="' + R + '/' + ty + '" Target="' + cible + '"/>').join('') + '</Relationships>';
+  const vide = '<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>';
+  const boite = (id, nom, x, y, cx, cy, paras) => '<p:sp><p:nvSpPr><p:cNvPr id="' + id + '" name="' + nom + '"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="' + x + '" y="' + y + '"/><a:ext cx="' + cx + '" cy="' + cy + '"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square"><a:normAutofit/></a:bodyPr><a:lstStyle/>' + paras + '</p:txBody></p:sp>';
+  const para = (txt, taille, gras, puce) => '<a:p>' + (puce ? '<a:pPr marL="342900" indent="-342900"><a:buFont typeface="Arial"/><a:buChar char="•"/><a:spcBef><a:spcPts val="600"/></a:spcBef></a:pPr>' : '') + '<a:r><a:rPr lang="fr-FR" sz="' + taille + '"' + (gras ? ' b="1"' : '') + ' dirty="0"><a:solidFill><a:srgbClr val="' + (gras ? '1F2A44' : '333333') + '"/></a:solidFill></a:rPr><a:t>' + xml(txt) + '</a:t></a:r></a:p>';
+  D.forEach((s, i) => {
+    const corps = s.lignes.length ? s.lignes.map((l) => para(l, 2000, false, true)).join('') : '<a:p><a:endParaRPr lang="fr-FR"/></a:p>';
+    zip.file('ppt/slides/slide' + (i + 1) + '.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld ' + P + '><p:cSld><p:spTree>' + vide + boite(2, 'Titre', 457200, 342900, 8229600, 914400, para(s.titre || ' ', 3200, true, false)) + boite(3, 'Contenu', 457200, 1371600, 8229600, 4800600, corps) + '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>');
+    zip.file('ppt/slides/_rels/slide' + (i + 1) + '.xml.rels', rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']]));
+  });
+  const couleurs = [['dk1', '000000'], ['lt1', 'FFFFFF'], ['dk2', '1F2A44'], ['lt2', 'EEECE1'], ['accent1', '4F81BD'], ['accent2', 'C0504D'], ['accent3', '9BBB59'], ['accent4', '8064A2'], ['accent5', '4BACC6'], ['accent6', 'F79646'], ['hlink', '0000FF'], ['folHlink', '800080']].map(([n, v]) => '<a:' + n + '><a:srgbClr val="' + v + '"/></a:' + n + '>').join('');
+  const remp = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>', ligne = '<a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>';
+  zip.file('ppt/theme/theme1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Nexus"><a:themeElements><a:clrScheme name="Nexus">' + couleurs + '</a:clrScheme><a:fontScheme name="Nexus"><a:majorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="Nexus"><a:fillStyleLst>' + remp + remp + remp + '</a:fillStyleLst><a:lnStyleLst>' + ligne + ligne + ligne + '</a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst>' + remp + remp + remp + '</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>');
+  zip.file('ppt/slideMasters/slideMaster1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldMaster ' + P + '><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree>' + vide + '</p:spTree></p:cSld><p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>');
+  zip.file('ppt/slideMasters/_rels/slideMaster1.xml.rels', rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml'], ['rId2', 'theme', '../theme/theme1.xml']]));
+  zip.file('ppt/slideLayouts/slideLayout1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ' + P + ' type="blank" preserve="1"><p:cSld name="Vide"><p:spTree>' + vide + '</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>');
+  zip.file('ppt/slideLayouts/_rels/slideLayout1.xml.rels', rels([['rId1', 'slideMaster', '../slideMasters/slideMaster1.xml']]));
+  zip.file('ppt/presentation.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:presentation ' + P + '><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst>' + D.map((_, i) => '<p:sldId id="' + (256 + i) + '" r:id="rId' + (i + 3) + '"/>').join('') + '</p:sldIdLst><p:sldSz cx="9144000" cy="6858000" type="screen4x3"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>');
+  zip.file('ppt/_rels/presentation.xml.rels', rels([['rId1', 'slideMaster', 'slideMasters/slideMaster1.xml'], ['rId2', 'theme', 'theme/theme1.xml'], ...D.map((_, i) => ['rId' + (i + 3), 'slide', 'slides/slide' + (i + 1) + '.xml'])]));
+  zip.file('docProps/core.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>' + xml(titre || 'Présentation') + '</dc:title><dc:creator>NEXUS AI</dc:creator></cp:coreProperties>');
+  zip.file('_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="' + R + '/officeDocument" Target="ppt/presentation.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>');
+  const ct = 'application/vnd.openxmlformats-officedocument.presentationml';
+  zip.file('[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/ppt/presentation.xml" ContentType="' + ct + '.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="' + ct + '.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="' + ct + '.slideLayout+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' + D.map((_, i) => '<Override PartName="/ppt/slides/slide' + (i + 1) + '.xml" ContentType="' + ct + '.slide+xml"/>').join('') + '</Types>');
+  return zip.generateAsync({ type: 'blob', mimeType: ct + '.presentation' });
+}
+// Sous-titres : un .srt déjà écrit est gardé ; « [00:12] texte » ou « 00:01:02 texte » est mis au format ; sinon : impossible.
+function makeSrt(content) {
+  const s = String(content).replace(/\r/g, '').replace(/```\w*\n?/g, '').trim();
+  const t2 = (sec) => { const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = Math.floor(sec % 60), ms = Math.round((sec % 1) * 1000); return [h, m, x].map((v) => String(v).padStart(2, '0')).join(':') + ',' + String(ms).padStart(3, '0'); };
+  const blocs = s.split(/\n{2,}/).filter((b) => /\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}/.test(b));
+  if (blocs.length) return blocs.map((b, i) => { const l = b.split('\n'); const k = l.findIndex((x) => x.includes('-->')); return (i + 1) + '\n' + l[k].replace(/\./g, ',').trim() + '\n' + l.slice(k + 1).join('\n').trim(); }).join('\n\n') + '\n';
+  const lignes = s.split('\n').map((l) => l.match(/^\s*\[?((?:\d{1,2}:)?\d{1,2}:\d{2})(?:[.,]\d+)?\]?\s*[-–:]?\s*(.+)$/)).filter(Boolean);
+  if (lignes.length < 1) throw new Error('aucun minutage dans cette réponse (il faut des temps comme 00:01:05 pour des sous-titres)');
+  const sec = (x) => x.split(':').reduce((a, v) => a * 60 + +v, 0);
+  return lignes.map((m, i) => { const d = sec(m[1]), f = i + 1 < lignes.length ? Math.max(d + 1, sec(lignes[i + 1][1])) : d + 4; return (i + 1) + '\n' + t2(d) + ' --> ' + t2(Math.min(f, d + 7)) + '\n' + plain(m[2]).trim(); }).join('\n\n') + '\n';
+}
+function makeXml(content, titre) {
+  const c = extractCode(content);
+  if (c && (c.lang === 'xml' || /^\s*</.test(c.code))) return c.code.trim() + '\n';
+  if (/^\s*<\?xml|^\s*<[a-zA-Z]/.test(content)) return String(content).trim() + '\n';
+  const T = extractTables(content);
+  if (!T.length) throw new Error('rien de structuré à mettre en XML ici (il faut un tableau ou du XML)');
+  const nomBalise = (x, i) => { const n = norm(x).replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''); return /^[a-z_]/.test(n) ? n : 'colonne' + (i + 1); };
+  return '<?xml version="1.0" encoding="UTF-8"?>\n<' + (nomBalise(titre || 'donnees', 0) || 'donnees') + '>\n' + T.map((t) => { const en = t[0].map(nomBalise); return '  <tableau>\n' + t.slice(1).map((r) => '    <ligne>' + r.map((v, i) => '<' + (en[i] || 'colonne' + (i + 1)) + '>' + xml(plain(v)) + '</' + (en[i] || 'colonne' + (i + 1)) + '>').join('') + '</ligne>').join('\n') + '\n  </tableau>'; }).join('\n') + '\n</' + (nomBalise(titre || 'donnees', 0) || 'donnees') + '>\n';
+}
+function makeRtf(content) {
+  const esc = (x) => String(x).replace(/[\\{}]/g, (m) => '\\' + m).replace(/[\u0080-\uffff]/g, (ch) => '\\u' + (ch.charCodeAt(0) > 32767 ? ch.charCodeAt(0) - 65536 : ch.charCodeAt(0)) + '?');
+  const ligne = (l) => {
+    if (/^\s*\|.*\|\s*$/.test(l)) return l.trim().replace(/^\||\|$/g, '').split('|').map((c) => esc(plain(c).trim())).join('\\tab ') + '\\par';
+    const h = l.match(/^#{1,6}\s*(.*)$/);
+    return h ? '{\\b\\fs32 ' + esc(plain(h[1])) + '}\\par' : esc(plain(l).replace(/^\s*[-*]\s+/, '• ')) + '\\par';
+  };
+  const corps = String(content).replace(/\r/g, '').replace(/```\w*\n?/g, '').split('\n').filter((l) => !/^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/.test(l)).map(ligne).join('\n');
+  return '{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Calibri;}}\\fs24\n' + corps + '\n}';
+}
+
+export async function makeFile(fmt, content, title = 'nexus', nomExact = '') {
+  const base = nomExact ? String(nomExact).replace(/[\\/:*?"<>|]+/g, '-').trim().slice(0, 80) || 'nexus' : slug(title) + '-' + stamp();
   const T = extractTables(content);
   if (fmt === 'txt') return { blob: new Blob([plain(content)], { type: 'text/plain;charset=utf-8' }), name: base + '.txt' };
   if (fmt === 'md') return { blob: new Blob([String(content)], { type: 'text/markdown;charset=utf-8' }), name: base + '.md' };
@@ -498,6 +673,18 @@ export async function makeFile(fmt, content, title = 'nexus') {
   }
   if (fmt === 'pdf') return { blob: await makePdf(content), name: base + '.pdf' };
   if (fmt === 'docx') return { blob: await makeDocx(content), name: base + '.docx' };
+  if (fmt === 'html') return { blob: new Blob([pageHtml(content, title)], { type: 'text/html;charset=utf-8' }), name: base + '.html' };
+  if (fmt === 'odt') return { blob: await makeOdt(content), name: base + '.odt' };
+  if (fmt === 'ods') {
+    if (!T.length) throw new Error('Aucun tableau dans cette réponse');
+    const X = await loadLib('xlsx'), wb = X.utils.book_new();
+    T.forEach((t, i) => X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(t.map(r => r.map(c => plain(c)))), 'Tableau ' + (i + 1)));
+    return { blob: new Blob([X.write(wb, { bookType: 'ods', type: 'array' })], { type: 'application/vnd.oasis.opendocument.spreadsheet' }), name: base + '.ods' };
+  }
+  if (fmt === 'pptx') return { blob: await makePptx(content, title), name: base + '.pptx' };
+  if (fmt === 'srt') return { blob: new Blob([makeSrt(content)], { type: 'application/x-subrip;charset=utf-8' }), name: base + '.srt' };
+  if (fmt === 'xml') return { blob: new Blob([makeXml(content, title)], { type: 'application/xml;charset=utf-8' }), name: base + '.xml' };
+  if (fmt === 'rtf') return { blob: new Blob([makeRtf(content)], { type: 'application/rtf' }), name: base + '.rtf' };
   throw new Error('Format inconnu : ' + fmt);
 }
 

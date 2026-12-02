@@ -2600,7 +2600,8 @@ const RX_IMAGES = /(dall-?e|gpt-image|imagen|stable-image|(?:^|[-_/])flux|sdxl|s
 const RX_PAS_IMAGES = /(vision|-vl\b|image-to-text|img2txt|caption|edit|inpaint|upscal|embed|detect|segment|ocr)/i;
 const RX_TRANSCRIPTION = /(whisper|transcri|speech-to-text|(?:^|[-_/])stt\b|(?:^|[-_/])asr\b|canary-|parakeet|scribe)/i;
 const RX_VIDEO = /(sora|veo-?\d|veo-|(?:^|[-_/])video|wan-?2|kling|hailuo|seedance|ltx-?video|runway|(?:^|[-_/])gen-?4|(?:^|[-_/])ray-|mochi|hunyuan-?video|cogvideo|pika)/i;
-const RX_MUSIQUE = /(lyria|music|musicgen|stable-?audio|suno|udio|ace-?step|riffusion)/i;
+// « udio » seulement comme nom à part entière (journal 3.6 : « gpt-audio » et « …-studio » pris pour de la musique)
+const RX_MUSIQUE = /(lyria|music|musicgen|stable-?audio|suno|(?:^|[-_/])udio(?:$|[-_/.])|ace-?step|riffusion)/i;
 const RX_VOIX = /(tts|text-to-speech|(?:^|[-_/])speech|playai|kokoro|orpheus|eleven|aura-|sonic)/i;
 export function modelesParFonction(ids = []) {
   const out = { images: [], retouche: [], transcription: [], video: [], musique: [], voix: [], detection: [], live: [], comprehensionVideo: [] };
@@ -2611,7 +2612,7 @@ export function modelesParFonction(ids = []) {
     if (/(?:^|[-_/])live(?:$|[-_/])|native-audio|realtime/i.test(id) && !/transcri/i.test(id)) { out.live.push(id); continue; }
     if (/detect|classif|guard|safety|moderat|shield|reward|embed|rerank|understand|caption|watermark|(?:^|[-_/])live(?:$|[-_/])/i.test(id)) continue; // filtre ou temps réel : pas une création
     if (/^cosmos\//.test(id)) { out.video.push(id); out.images.push(id); continue; } // Cosmos (NVIDIA) : vidéos et images
-    if (/^genai\//.test(id)) { if (/flux|stable-diffusion|sdxl|sd3/i.test(id)) out.images.push(id); continue; }
+    if (/^genai\//.test(id)) { if (/kontext/i.test(id)) out.retouche.push(id); else if (/flux|stable-diffusion|sdxl|sd3/i.test(id)) out.images.push(id); continue; } // Kontext : retouche d'une photo
     if (RX_VIDEO.test(id) && !/understand|caption|vision|-vl\b|embed/i.test(id)) out.video.push(id);
     else if (RX_MUSIQUE.test(id) && !/embed|caption/i.test(id)) out.musique.push(id);
     else if (/gemini-[\w.-]*-image(?!n)/i.test(id) && !/vision/i.test(id)) { out.images.push(id); out.retouche.push(id); } // Gemini qui dessine (et retouche) une image
@@ -2702,18 +2703,54 @@ async function replicate({ ff, apiKey, model, input, signal, maxMs = 10 * 60e3, 
 // ---- Adaptateur NVIDIA (images) : la liste de la clé ne montre que la conversation ; les générateurs d'images sont derrière
 // une autre adresse (ai.api.nvidia.com/v1/genai/…). On les ajoute (préfixe « genai/ ») ; leur accès est vérifié au 1er usage.
 const estNvidia = (url) => /integrate\.api\.nvidia\.com/.test(String(url || ""));
-export const CATALOGUE_NVIDIA_VISUEL = ["genai/black-forest-labs/flux.1-dev", "genai/stabilityai/stable-diffusion-3-medium", "genai/black-forest-labs/flux.1-schnell", "cosmos/nvidia/cosmos3-nano"];
+// 3.6.1 : + FLUX.2 Klein 4B, FLUX.3 Image Klein (création) et FLUX.1 Kontext (retouche d'une photo par une phrase), trouvés dans la liste
+// officielle des modèles ouverts aux clés NVIDIA (2 décembre 2026) ; adresses vérifiées (elles répondent « clé requise », pas « introuvable »).
+export const CATALOGUE_NVIDIA_VISUEL = ["genai/black-forest-labs/flux.1-dev", "genai/stabilityai/stable-diffusion-3-medium", "genai/black-forest-labs/flux.1-schnell", "genai/black-forest-labs/flux.2-klein-4b", "genai/black-forest-labs/flux-3-image-klein", "genai/black-forest-labs/flux.1-kontext-dev", "cosmos/nvidia/cosmos3-nano"];
 /** Modèles qu'un fournisseur propose mais ne liste pas (adaptateurs) : ajoutés à sa liste pour être rangés par fonction. */
 export const catalogueSupplementaire = (url) => (estNvidia(url) ? CATALOGUE_NVIDIA_VISUEL : catalogueSupplementaireTous(url));
-async function imageNvidia({ ff, apiKey, model, prompt, signal }) {
-  const u = "https://ai.api.nvidia.com/v1/genai/" + model.replace(/^genai\//, ""), schnell = /schnell|turbo/i.test(model);
-  const corps = /stable-diffusion-3|sd3/i.test(model) ? { prompt: String(prompt).slice(0, 1500), aspect_ratio: "1:1", cfg_scale: 5, steps: 30, seed: 0 } : { prompt: String(prompt).slice(0, 1500), width: 1024, height: 1024, steps: schnell ? 4 : 28, cfg_scale: schnell ? 0 : 3.5, seed: 0, mode: "base" };
-  let r = null;
-  try { r = await ff(u, { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(corps), signal }); }
-  catch (e) { if (!RELAIS_ADAPTATEURS) throw e; }
-  if (!r) r = await viaRelais(ff, { url: u, key: apiKey, corps, accept: "application/json", signal });   // navigateur bloqué : par le relais (v17)
+// Corrige une demande refusée (422) d'après la réponse de NVIDIA : champ en trop retiré, valeur ramenée dans ce qui est permis.
+// -> la demande corrigée, ou null si rien à corriger. Les nouveaux modèles n'ont pas tous les mêmes réglages : on s'adapte seul.
+export function corrigerSelon422(corps, detail) {
+  if (!Array.isArray(detail) || !detail.length) return null;
+  const c = { ...corps }; let change = false;
+  for (const d of detail) {
+    const champ = Array.isArray(d.loc) ? d.loc[d.loc.length - 1] : null; if (typeof champ !== "string") continue;
+    const ty = String(d.type || ""), ctx = d.ctx || {};
+    if (/extra_forbidden|not_permitted/.test(ty) && champ in c) { delete c[champ]; change = true; }
+    else if (/literal_error|enum/.test(ty) && ctx.expected != null) {
+      const ok = String(ctx.expected).replace(/'/g, "").split(/,|\bor\b/).map((x) => x.trim()).filter(Boolean);
+      const nums = ok.map(Number).filter((x) => !isNaN(x));
+      if (nums.length === ok.length && typeof c[champ] === "number") c[champ] = nums.reduce((a, b) => (Math.abs(b - c[champ]) < Math.abs(a - c[champ]) ? b : a));
+      else c[champ] = nums.length === ok.length ? nums[0] : ok[0];
+      change = true;
+    }
+    else if (/less_than|greater_than/.test(ty) && typeof c[champ] === "number") {
+      const le = ctx.le ?? (ctx.lt != null ? ctx.lt - 1 : null), ge = ctx.ge ?? (ctx.gt != null ? ctx.gt + 1 : null);
+      if (le != null && c[champ] > le) { c[champ] = le; change = true; } if (ge != null && c[champ] < ge) { c[champ] = ge; change = true; }
+    }
+    else if (/^(int|float|bool|string)_(type|parsing)$/.test(ty) && champ in c) { delete c[champ]; change = true; }
+  }
+  return change ? c : null;
+}
+async function imageNvidia({ ff, apiKey, model, prompt, image = null, signal }) {
+  const u = "https://ai.api.nvidia.com/v1/genai/" + model.replace(/^genai\//, ""), schnell = /schnell|turbo/i.test(model), klein = /klein/i.test(model), kontext = /kontext/i.test(model);
+  let corps = /stable-diffusion-3|sd3/i.test(model) ? { prompt: String(prompt).slice(0, 1500), aspect_ratio: "1:1", cfg_scale: 5, steps: 30, seed: 0 }
+    : kontext ? { prompt: String(prompt).slice(0, 1500), aspect_ratio: "match_input_image", steps: 30, cfg_scale: 3.5, seed: 0 }
+    : klein ? { prompt: String(prompt).slice(0, 1500), width: 1024, height: 1024, steps: 4, seed: 0 }
+    : { prompt: String(prompt).slice(0, 1500), width: 1024, height: 1024, steps: schnell ? 4 : 28, cfg_scale: schnell ? 0 : 3.5, seed: 0, mode: "base" };
+  if (image) corps.image = image;   // retouche : la photo d'origine (data URI)
+  const appel = async (cps) => { let r = null;
+    try { r = await ff(u, { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(cps), signal }); }
+    catch (e) { if (!RELAIS_ADAPTATEURS) throw e; }
+    return r || await viaRelais(ff, { url: u, key: apiKey, corps: cps, accept: "application/json", signal }); };   // navigateur bloqué : par le relais (v17)
+  let r = await appel(corps);
+  for (let essai = 0; r.status === 422 && essai < 3; essai++) {
+    const txt = await r.clone().text().catch(() => ""); let det = null; try { det = JSON.parse(txt).detail; } catch {}
+    const corrige = corrigerSelon422(corps, det); if (!corrige) break;
+    corps = corrige; r = await appel(corps);
+  }
   if (!r.ok) throw await lireErreur(r);
-  const d = await r.json().catch(() => ({})), b64 = d.artifacts?.[0]?.base64 || d.image || d.images?.[0];
+  const d = await r.json().catch(() => ({})), b64 = d.artifacts?.[0]?.base64 || d.image || d.images?.[0] || d.b64_json || d.data?.[0]?.b64_json;
   if (d.artifacts?.[0]?.finishReason && !/SUCCESS/i.test(d.artifacts[0].finishReason)) throw Object.assign(new Error("image refusée par le filtre de NVIDIA"), { status: 400 });
   if (!b64) throw Object.assign(new Error("image vide"), { status: 502 });
   return /^data:/.test(b64) ? b64 : "data:image/jpeg;base64," + b64;
@@ -2806,6 +2843,7 @@ export async function retoucherImagePerso({ url, apiKey, model, image, prompt, f
   const ff = fetchFn || ((...a) => fetch(...a)), ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     if (estGoogle(url)) return await imageGoogle({ ff, apiKey, model, prompt, image, signal: ctrl.signal });
+    if (estNvidia(url) && /^genai\//.test(model)) return await imageNvidia({ ff, apiKey, model, prompt, image: await versDataUrl(image), signal: ctrl.signal });   // FLUX Kontext (3.6.1)
     if (estFal(url)) { const d = await versDataUrl(image); return await versDataUrl(await fal({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), image_url: d }, signal: ctrl.signal })); }
     if (estReplicate(url)) { const d = await versDataUrl(image); return await versDataUrl(await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), input_image: d, image: d }, signal: ctrl.signal })); }
     const fd = new FormData(); fd.append("model", model); fd.append("prompt", String(prompt).slice(0, 3000)); fd.append("image", image, image.name || "photo.png"); if (/dall-?e/i.test(model)) fd.append("response_format", "b64_json");
@@ -2880,16 +2918,22 @@ async function videoCosmos({ ff, apiKey, model, prompt, R = {}, image = false, s
   const u = "https://ai.api.nvidia.com/v1/" + model.replace(/^cosmos\//, "cosmos/"), q = R.qualite ? [256, 480, 720].reduce((a, b) => (Math.abs(b - R.qualite) < Math.abs(a - R.qualite) ? b : a), 720) : null;
   const fmt = R.format ? String(R.format).replace(":", "_") : null, fps = R.fps != null ? Math.max(1, Math.min(60, Math.round(R.fps))) : null;
   const corpsDe = (mode, extra = {}) => { const c = { model_mode: mode, prompt: String(prompt).slice(0, 20000), ...extra }; const v = mode !== "text2image";
-    if (q || fmt) c.resolution = (q || 720) + (fmt ? "_" + fmt : "");
-    if (v && R.duree != null) c.num_frames = Math.max(25, Math.min(COSMOS_MAX_IMAGES[q || 720], Math.round(R.duree * (fps || 24)) + 1));
+    // 3.6.1 : vidéo légère par défaut (480p, ~5 s) — sans réglage, NVIDIA fait du 720p de 189 images (long, risque de dépasser le délai)
+    const qv = q || (v ? 480 : null);
+    if (qv || fmt) c.resolution = (qv || 720) + (fmt ? "_" + fmt : "");
+    if (v) c.num_frames = Math.max(25, Math.min(COSMOS_MAX_IMAGES[qv || 720], Math.round((R.duree != null ? R.duree : 5) * (fps || 24)) + 1));
     if (v && fps) c.fps = fps; if (R.eviter) c.negative_prompt = String(R.eviter).slice(0, 2000); if (R.graine != null) c.seed = Math.round(R.graine);
     if (R.etapes != null) c.num_inference_steps = Math.max(1, Math.min(100, Math.round(R.etapes))); if (R.fidelite != null) c.guidance_scale = Math.max(1, Math.min(7, +R.fidelite));
     return c; };
   const essais = [];
   const lire = async (r) => { const d = await r.json().catch(() => ({})); return d; };
-  const tenter = async (corps, nom) => { const r = await appelCosmos(ff, u, apiKey, corps, signal); if (r.ok) { essais.push(nom + " : ok"); return await lire(r); } const e = await lireErreur(r); essais.push(nom + " : " + r.status + " " + e.message.slice(0, 80)); e.essais = essais; throw e; };
+  const tenter = async (corps, nom) => { const r = await appelCosmos(ff, u, apiKey, corps, signal); if (r.ok) { essais.push(nom + " : ok"); return await lire(r); } const e = await lireErreur(r); essais.push(nom + " : " + r.status + " " + e.message.slice(0, 80)); e.essais = essais;
+    // Porte d'entrée de NVIDIA fermée pour les clés (« 404 page not found » en une fraction de seconde, quel que soit le format) :
+    // inutile d'essayer d'autres formats. Constaté le 2 décembre 2026 : cosmos3-nano marche sur le site NVIDIA, pas par clé.
+    if (r.status === 404 && /page not found/i.test(e.message)) { e.fermeNVIDIA = true; e.horsCompte = true; e.message = "Cosmos n'est pas encore ouvert par NVIDIA aux clés (il marche sur leur site, pas encore par clé) ; Nexus réessaiera plus tard"; }
+    throw e; };
   const versBlobCosmos = (d, video) => { const b64 = video ? (d.b64_video || d.b64_image) : (d.b64_image || d.b64_video); if (!b64) throw Object.assign(new Error("résultat vide"), { status: 502 }); const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); return new Blob([bin], { type: video && d.b64_video ? "video/mp4" : "image/jpeg" }); };
-  const refuse = (e) => [400, 404, 405, 422].includes(e && e.status);
+  const refuse = (e) => [400, 404, 405, 422].includes(e && e.status) && !(e && e.fermeNVIDIA);
   const finale = (e) => { if (e && e.status === 422 && !/refusée par NVIDIA/.test(e.message)) e.message = "demande refusée par NVIDIA (réglage invalide ou consignes de sécurité) : " + e.message; if (e) e.essais = essais; return e; };
   // Image (texte → image), avec le format de la page NVIDIA en secours
   const faireImage = async () => { try { return await tenter(corpsDe("text2image"), "texte→image"); }
@@ -4291,10 +4335,12 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   // COMPARAISON / DUEL À L'AVEUGLE : la même question, avec le même contexte, posée en parallèle aux meilleures IA de
   // fournisseurs DIFFÉRENTS. L'utilisateur choisit la meilleure : son vote apprend au routeur (noterAvis).
   // -> { fonctionnalite, reps:[{ id, texte, ms, erreur }] } (dans l'ordre des IA choisies ; l'appli mélange pour le duel)
-  async comparerIA(texte, { n = 2, onProgres = null, timeoutMs = 60000 } = {}){
+  async comparerIA(texte, { n = 2, onProgres = null, timeoutMs = 60000, decision = null } = {}){
     const q = String(texte || "").trim(); if(!q) throw new Error("question vide");
     const comp = comprendre(q, this.historique, null);
-    const f = this.annuaire.listerPour(comp.fonctionnalite).length ? comp.fonctionnalite : "general";
+    // 3.6.1 : la décision du routeur par le sens passe d'abord (l'ancien aiguillage par mots-clés prenait « drapeau français » pour une traduction)
+    const fd = decision && decision.f && this.annuaire.listerPour(decision.f).length ? decision.f : null;
+    const f = fd || (this.annuaire.listerPour(comp.fonctionnalite).length ? comp.fonctionnalite : "general");
     const nq = normTxt(q), raisonnement = /\b(enigme|logique|probleme|raisonne|demontre|prouve|calcule|combien)\b/.test(nq);
     this.annuaire.reglage = { niveau: raisonnement ? 5 : 4, budget: 4, difficulte: "difficile", raison: "comparaison" };
     // Une IA par fournisseur, les meilleures d'abord ; si l'une échoue (quota, panne), la suivante d'un AUTRE fournisseur la remplace.
