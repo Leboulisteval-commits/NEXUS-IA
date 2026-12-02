@@ -1,16 +1,21 @@
-// NEXUS — Studio de création : Image · Vidéo · Musique, avec tous les réglages (rien n'est imposé : « Auto » = choix du fournisseur).
-// Les créations tournent en arrière-plan (on peut fermer le studio), restent dans l'historique sur l'appareil
-// et peuvent être envoyées dans la conversation. Le studio ne remplace rien : on peut toujours tout demander dans le chat.
+// NEXUS — Studio de création (3.6) : un atelier, pas un formulaire.
+// Au centre, la « page vierge » montre toujours ce qui compte : l'image ou la vidéo de départ, la création en cours, le résultat.
+// Autour : les onglets Image · Vidéo · Musique en haut, les actions sur le résultat, les créations en vignettes, et la barre de
+// commande en bas (joindre, décrire, créer). Les réglages s'ouvrent dans un panneau (colonne fixe sur grand écran).
+// Rien n'est imposé : « Auto » = choix du fournisseur. Les créations tournent en arrière-plan et restent sur l'appareil.
 import { ic } from "./icones.js";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const TYPES = { image: "Image", video: "Vidéo", musique: "Musique" };
-const NOTES = { video: "Création vidéo : opération gourmande en quotas et crédits de ta clé.", musique: "Création musicale : opération gourmande en quotas et crédits de ta clé.", image: "" };
-const MAX_HIST = 40;
-let X = null;            // contexte donné par l'appli
-const travaux = new Map(); // créations en cours (survivent à la fermeture du studio)
-let etat = { type: "image", prompt: "", R: {}, ia: "auto", image: null };
+const ICONE = { image: "image", video: "video", musique: "journalAudio" };
+const NOTES = { video: "Création vidéo : opération gourmande en quotas et crédits de ta clé.", musique: "Création musicale : opération gourmande en quotas et crédits de ta clé." };
+const MAX_HIST = 60;
+const SEND = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4 20-7z"></path></svg>';
+let X = null;               // contexte donné par l'appli
+const travaux = new Map();  // créations en cours (survivent à la fermeture du studio)
+const SRC = new Map();      // adresses des fichiers déjà lus (évite de les relire)
+let etat = { type: "image", prompt: "", R: {}, ia: "auto", ref: null, refUrl: null, refMime: "", vue: null, panneau: false };
 
-/** Réglages du formulaire -> objet de réglages (seulement ceux qui sont choisis). Exporté pour les tests. */
+/** Réglages du panneau -> objet de réglages (seulement ceux qui sont choisis). Exporté pour les tests. */
 export function lireReglages(v) {
   const R = {}, n = (x) => (x === "" || x == null || isNaN(+x) ? null : +x);
   if (n(v.duree) != null) R.duree = n(v.duree);
@@ -25,137 +30,229 @@ export function lireReglages(v) {
 }
 const hist = () => { try { return X.S.g("studio", []) || []; } catch { return []; } };
 const garderHist = (l) => { try { X.S.s("studio", l.slice(0, MAX_HIST)); } catch {} };
+const ratio = (f) => ({ "16:9": "16 / 9", "9:16": "9 / 16", "1:1": "1 / 1", "4:3": "4 / 3", "3:4": "3 / 4" }[f] || null);
+const formatDefaut = (t) => (t === "video" ? "16:9" : "1:1");
 
 function css() {
   if (document.getElementById("studio-css")) return;
   const s = document.createElement("style"); s.id = "studio-css";
-  s.textContent = `#studio{position:fixed;inset:0;z-index:1050;background:var(--fond,var(--card));color:var(--tx);overflow:auto;padding:calc(var(--sat,0px) + 12px) 16px calc(var(--sab,0px) + 24px)}
-#studio .st-in{max-width:640px;margin:0 auto}#studio .st-h{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
-#studio h2{font-size:1.25rem;margin:0}#studio .st-x{background:none;border:0;color:var(--tx);padding:8px;border-radius:12px;cursor:pointer}
-#studio .st-tabs{display:flex;gap:6px;margin:6px 0 12px}#studio .st-tabs button{flex:1;padding:10px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:inherit;cursor:pointer}
-#studio .st-tabs button[aria-selected="true"]{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:600}
-#studio textarea,#studio select,#studio input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:inherit;font-size:16px}
-#studio label{display:block;font-size:.85rem;color:var(--ink2);margin:10px 0 4px}#studio .st-g{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:0 10px}
-#studio details{margin-top:10px;border:1px solid var(--line);border-radius:14px;padding:4px 12px 10px}#studio summary{cursor:pointer;padding:8px 0;font-weight:600}
-#studio .st-note{font-size:.85rem;color:var(--ink2);margin:10px 0 0;font-style:italic}#studio .st-go{margin-top:14px;width:100%;padding:13px;border-radius:16px;border:0;background:var(--brand);color:#fff;font:inherit;font-weight:600;font-size:1.05rem;cursor:pointer}
-#studio .st-go:disabled{opacity:.5}#studio .st-hist{margin-top:22px}#studio .st-it{border:1px solid var(--line);border-radius:16px;padding:10px;margin-top:10px;background:var(--card)}
-#studio .st-it img,#studio .st-it video{width:100%;border-radius:12px;display:block;max-height:60vh;object-fit:contain;background:#0001}#studio .st-it audio{width:100%}
-#studio .st-p{font-size:.9rem;margin:6px 0 2px}#studio .st-m{font-size:.78rem;color:var(--ink2)}#studio .st-a{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-#studio .st-a button,#studio .st-a a{padding:7px 11px;border-radius:12px;border:1px solid var(--line);background:none;color:var(--tx);font:inherit;font-size:.85rem;text-decoration:none;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
-#studio .st-encours{display:flex;align-items:center;gap:8px}#studio .st-img0{display:flex;align-items:center;gap:8px}#studio .st-img0 img{width:56px;height:56px;object-fit:cover;border-radius:10px}`;
+  s.textContent = `#studio{position:fixed;inset:0;z-index:1050;background:var(--fond);color:var(--tx);display:flex;flex-direction:column;padding:calc(var(--sat,0px) + 10px) calc(12px + var(--sar,0px)) 0 calc(12px + var(--sal,0px));box-sizing:border-box}
+#studio *{box-sizing:border-box}
+#studio .st-top{display:flex;align-items:center;gap:10px;max-width:1180px;width:100%;margin:0 auto 10px}
+#studio .st-ic{width:44px;height:44px;flex-shrink:0;border-radius:50%;background:linear-gradient(135deg,rgba(var(--bc),.16),rgba(200,107,255,.16));border:1px solid rgba(var(--bc),.18);color:var(--brand);box-shadow:0 8px 24px rgba(60,30,140,.14);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;touch-action:manipulation}
+#studio .st-ic[aria-pressed="true"]{background:linear-gradient(135deg,rgba(var(--bc),.32),rgba(200,107,255,.32))}
+#studio .st-ic.petit{width:38px;height:38px;box-shadow:none}
+#studio .st-tabs{flex:1;display:flex;justify-content:center;gap:4px;padding:4px;border-radius:999px;background:var(--card);border:1px solid var(--line);max-width:420px;margin:0 auto}
+#studio .st-tabs button{flex:1;padding:9px 8px;border:0;border-radius:999px;background:none;color:var(--ink2);font:inherit;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px}
+#studio .st-tabs button[aria-selected="true"]{background:rgba(var(--bc),.14);color:var(--tx);font-weight:600}#studio .st-tabs button[aria-selected="true"] svg{color:var(--brand)}
+#studio .st-main{flex:1;min-height:0;display:flex;gap:16px;max-width:1180px;width:100%;margin:0 auto}
+#studio .st-zone{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;min-height:0}
+#studio .st-scene{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;border-radius:22px;background:var(--glass1);border:1px solid var(--line);padding:14px;position:relative;overflow:hidden}
+#studio .st-cadre{position:relative;max-width:100%;max-height:100%;width:100%;display:flex;align-items:center;justify-content:center;border-radius:16px}
+#studio .st-cadre.vide{border:2px dashed rgba(var(--bc),.28);background:rgba(var(--bc),.04);height:auto;max-height:100%}
+#studio .st-cadre img,#studio .st-cadre video{max-width:100%;max-height:100%;border-radius:14px;display:block;object-fit:contain;background:#0001}
+#studio .st-invite{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;color:var(--dm);font-size:14px;padding:18px;max-width:320px}
+#studio .st-invite .mi{width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;color:var(--brand);background:rgba(var(--bc),.10)}
+#studio .st-voile{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(20,14,50,.38);color:#fff;border-radius:14px;font-size:14px;text-align:center;padding:12px}
+#studio .st-voile .tourne{width:26px;height:26px;border-width:3px;border-color:rgba(255,255,255,.35);border-top-color:#fff}
+#studio .st-son{width:min(100%,460px);display:flex;flex-direction:column;align-items:center;gap:14px;padding:22px;border-radius:18px;background:var(--card);border:1px solid var(--line)}
+#studio .st-onde{display:flex;align-items:center;gap:3px;height:56px}
+#studio .st-onde i{display:block;width:4px;border-radius:2px;background:linear-gradient(180deg,var(--brand),var(--brand2));opacity:.8}
+#studio .st-son audio{width:100%}
+#studio .st-info{font-size:13px;color:var(--dm);text-align:center;min-height:18px;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#studio .st-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+#studio .st-actions button,#studio .st-actions a{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--tx);font:inherit;font-size:13px;text-decoration:none;cursor:pointer}
+#studio .st-film{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;min-height:64px}
+#studio .st-film:empty{display:none}
+#studio .st-vig{flex:0 0 auto;width:60px;height:60px;border-radius:14px;border:2px solid transparent;background:var(--card);overflow:hidden;position:relative;padding:0;cursor:pointer;scroll-snap-align:start;display:flex;align-items:center;justify-content:center;color:var(--brand)}
+#studio .st-vig[aria-current="true"]{border-color:var(--brand)}
+#studio .st-vig img,#studio .st-vig video{width:100%;height:100%;object-fit:cover;display:block}
+#studio .st-vig .tourne{width:20px;height:20px}
+#studio .st-vig.err{color:var(--er)}
+#studio .st-panel{width:330px;flex-shrink:0;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:22px;padding:14px 16px 16px}
+#studio .st-panel h2{margin:2px 0 8px;font-size:15px}
+#studio label{display:block;font-size:12px;color:var(--ink2);margin:10px 0 4px}
+#studio select,#studio input[type=number],#studio input[type=text]{width:100%;padding:9px 11px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--tx)!important;-webkit-text-fill-color:var(--tx);opacity:1;font:inherit;font-size:16px}#studio select option{color:var(--tx);background:var(--card)}
+#studio .st-g{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+#studio details{margin-top:12px;border-top:1px solid var(--line);padding-top:4px}
+#studio summary{cursor:pointer;padding:8px 0;font-weight:600;font-size:14px;color:var(--ink2)}
+#studio .st-aide{font-size:12px;color:var(--dm);margin:10px 0 0;line-height:1.45}
+#studio .st-cmd{max-width:820px;width:100%;margin:10px auto 0;padding-bottom:calc(10px + var(--sab,0px))}
+#studio .st-ref{display:flex;align-items:center;gap:8px;margin:0 0 6px 4px;font-size:12px;color:var(--ink2)}
+#studio .st-ref img,#studio .st-ref video{width:38px;height:38px;border-radius:10px;object-fit:cover}
+#studio .st-ref button{border:0;background:var(--soft);color:var(--ink2);width:26px;height:26px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+#studio .st-row{display:flex;align-items:flex-end;gap:8px;padding:6px;border-radius:26px;background:var(--card);border:1px solid var(--line);box-shadow:0 10px 30px rgba(20,10,60,.10)}
+#studio .st-row textarea{flex:1;min-width:0;border:0;background:none;color:var(--tx);font:inherit;font-size:16px;resize:none;max-height:140px;padding:10px 4px;line-height:1.35;outline:none}
+#studio .st-row .st-ic{width:40px;height:40px;box-shadow:none}
+#studio .st-row .st-ic:disabled{opacity:.45;cursor:default}
+#studio .st-note{font-size:12px;color:var(--dm);text-align:center;margin:6px 0 0}
+@media (max-width:899px){#studio .st-panel{position:absolute;left:12px;right:12px;bottom:calc(84px + var(--sab,0px));max-height:62vh;z-index:5;box-shadow:0 18px 50px rgba(20,10,60,.28);display:none}
+#studio .st-panel.ouvert{display:block;animation:stUp .16s ease-out}#studio .st-scene{padding:10px}}
+@media (min-width:900px){#studio .st-bt-reg{display:none}}
+@keyframes stUp{from{transform:translateY(8px)}to{transform:none}}`;
   document.head.appendChild(s);
 }
 
-function choixIA(type) {
-  const l = X.candidats(type, true);
-  return '<option value="auto">Automatique (la meilleure de tes IA' + (type === "image" ? ", puis Nexus gratuit" : "") + ")</option>" + l.map((x, i) => '<option value="' + i + '">' + esc(x.p.nom + " · " + x.m) + "</option>").join("");
-}
-function formulaire() {
+// ---- Panneau des réglages (identique pour mobile et grand écran) ----
+function panneauHtml() {
   const t = etat.type, R = etat.R || {}, sel = (nom, opts, v) => '<select id="st-' + nom + '">' + opts.map(([val, lib]) => '<option value="' + esc(val) + '"' + (String(v ?? "") === String(val) ? " selected" : "") + ">" + esc(lib) + "</option>").join("") + "</select>";
   const nb = (nom, v, min, max, pas, ph) => '<input id="st-' + nom + '" type="number" inputmode="decimal" min="' + min + '" max="' + max + '" step="' + pas + '" placeholder="' + esc(ph) + '" value="' + esc(v ?? "") + '">';
-  const ia = X.candidats(t, true).length;
-  const formats = [["", "Auto"], ["16:9", "Horizontal 16:9"], ["9:16", "Vertical 9:16"], ["1:1", "Carré 1:1"], ["4:3", "4:3"], ["3:4", "3:4"]];
-  return `<label for="st-prompt">Décris ce que tu veux créer</label><textarea id="st-prompt" rows="4" maxlength="4000" placeholder="${t === "image" ? "Ex. : un phare sous l'orage, style aquarelle" : t === "video" ? "Ex. : un chat qui saute dans des feuilles d'automne, au ralenti" : "Ex. : une musique calme au piano pour se concentrer"}">${esc(etat.prompt)}</textarea>
-${t === "video" ? `<label>Image de départ (facultatif : anime une photo)</label><div class="st-img0">${etat.image ? '<img alt="" src="' + esc(etat.imageUrl || "") + '"><button type="button" class="b2" data-st="img0x">Retirer</button>' : '<button type="button" class="b2" data-st="img0">Choisir une photo</button>'}<input type="file" id="st-file" accept="image/*" hidden></div>` : ""}
+  const l = X.candidats(t, true), formats = [["", "Auto"], ["16:9", "Horizontal 16:9"], ["9:16", "Vertical 9:16"], ["1:1", "Carré 1:1"], ["4:3", "4:3"], ["3:4", "3:4"]];
+  const ia = '<option value="auto">Automatique</option>' + l.map((x, i) => '<option value="' + i + '"' + (String(etat.ia) === String(i) ? " selected" : "") + ">" + esc(x.p.nom + " · " + x.m) + "</option>").join("");
+  return `<h2>Réglages</h2><label for="st-ia">IA</label><select id="st-ia">${ia}</select>${t === "image" ? '<p class="st-aide">Automatique : la meilleure de tes IA, puis l\'IA gratuite de Nexus en secours.</p>' : ""}
 <div class="st-g">${t !== "image" ? `<div><label for="st-duree">Durée</label>${sel("duree", [["", "Auto"], ...(t === "video" ? [4, 5, 6, 8, 10, 12, 15, 20] : [10, 15, 30, 45, 60, 90, 120, 180]).map((s) => [s, s >= 60 ? Math.floor(s / 60) + " min" + (s % 60 ? " " + (s % 60) + " s" : "") : s + " s"])], R.duree)}</div>` : ""}
 ${t !== "musique" ? `<div><label for="st-format">Format</label>${sel("format", formats, R.format)}</div>` : ""}
 ${t === "video" ? `<div><label for="st-qualite">Qualité</label>${sel("qualite", [["", "Auto"], [480, "480p"], [720, "720p"], [1080, "1080p"]], R.qualite)}</div>` : ""}</div>
-<label for="st-ia">IA</label><select id="st-ia">${choixIA(t)}</select>
 <details${R.fps || R.fidelite || R.etapes || R.eviter || R.graine != null ? " open" : ""}><summary>Réglages avancés</summary><div class="st-g">
 ${t === "video" ? `<div><label for="st-fps">Images par seconde</label>${nb("fps", R.fps, 1, 60, 1, "Auto")}</div>` : ""}
-${t !== "musique" ? `<div><label for="st-fidelite">Fidélité à la description</label>${nb("fidelite", R.fidelite, 1, 20, 0.5, "Auto")}</div><div><label for="st-etapes">Étapes de calcul</label>${nb("etapes", R.etapes, 1, 100, 1, "Auto")}</div>` : ""}
-<div><label for="st-graine">Graine (pour refaire pareil)</label>${nb("graine", R.graine, 0, 4294967295, 1, "Au hasard")}</div></div>
-<label for="st-eviter">À éviter</label><input id="st-eviter" maxlength="500" placeholder="Ex. : texte, flou, mains déformées" value="${esc(R.eviter || "")}">
-<p class="st-note">Chaque IA n'accepte pas tous les réglages : ceux qu'elle ne connaît pas sont simplement ignorés.</p></details>
-${NOTES[t] ? '<p class="st-note">' + esc(NOTES[t]) + "</p>" : ""}
-${!ia && t !== "image" ? '<p class="st-note">' + esc((X.raison && X.raison(t)) || ("Aucune de tes clés ne sait créer de " + (t === "video" ? "vidéo" : "musique") + " pour le moment : ajoute-en une dans Réglages → Connexions IA (NVIDIA Cosmos, Google Veo/Lyria, OpenAI Sora, fal, Replicate, ElevenLabs…).")).replace(/\*\*/g, "") + "</p>" : ""}
-<button type="button" class="st-go" data-st="creer"${!ia && t !== "image" ? " disabled" : ""}>Créer</button>`;
+${t !== "musique" ? `<div><label for="st-fidelite">Fidélité au texte</label>${nb("fidelite", R.fidelite, 1, 20, 0.5, "Auto")}</div><div><label for="st-etapes">Étapes de calcul</label>${nb("etapes", R.etapes, 1, 100, 1, "Auto")}</div>` : ""}
+<div><label for="st-graine">Graine</label>${nb("graine", R.graine, 0, 4294967295, 1, "Au hasard")}</div></div>
+<label for="st-eviter">À éviter</label><input id="st-eviter" type="text" maxlength="500" placeholder="Ex. : texte, flou, mains déformées" value="${esc(R.eviter || "")}">
+<p class="st-aide">Chaque IA n'accepte pas tous les réglages : ceux qu'elle ne connaît pas sont ignorés. La graine permet de refaire une création à l'identique.</p></details>`;
 }
-function itemHtml(h) {
-  const tr = travaux.get(h.id);
-  if (tr) return `<div class="st-it" data-id="${esc(h.id)}"><div class="st-encours"><span class="tourne" aria-hidden="true"></span><span>${esc(tr.etat || "Création en cours…")}</span></div><p class="st-p">${esc(h.prompt)}</p></div>`;
-  const src = h.src || "", nomF = "nexus-" + h.type + (h.type === "video" ? ".mp4" : h.type === "musique" ? ".mp3" : ".png");
-  const media = h.err ? '<p class="st-m">⚠️ ' + esc(h.err) + "</p>" : !src ? '<p class="st-m">Fichier plus disponible sur cet appareil.</p>' : h.mime && /^audio/.test(h.mime) ? '<audio controls preload="metadata" src="' + esc(src) + '"></audio>' : h.mime && /^video/.test(h.mime) ? '<video controls playsinline preload="metadata" src="' + esc(src) + '"></video>' : '<img alt="' + esc(h.prompt) + '" src="' + esc(src) + '">';
-  return `<div class="st-it" data-id="${esc(h.id)}">${media}<p class="st-p">${esc(h.prompt)}</p><p class="st-m">${esc(TYPES[h.type] || "")}${h.via ? " · " + esc(h.via) : ""}${h.reg ? " · " + esc(h.reg) : ""}${h.ms ? " · " + Math.round(h.ms / 1000) + " s" : ""}</p>
-<div class="st-a">${src && !h.err ? '<a download="' + nomF + '" href="' + esc(src) + '">' + ic("telecharger", 14) + " Télécharger</a><button type=\"button\" data-st=\"envoyer\">Envoyer dans la conversation</button>" : ""}<button type="button" data-st="refaire">Refaire</button><button type="button" data-st="suppr" aria-label="Supprimer de l'historique">Supprimer</button></div></div>`;
-}
-async function rendreHist(el) {
-  const l = hist(), z = el.querySelector(".st-hist"); if (!z) return;
-  for (const h of l) if (!h.src) h.src = SRC.get(h.id) || (h.mediaId ? await X.IMG.lire(h.mediaId) : null);
-  z.innerHTML = l.length ? "<h3>Tes créations</h3>" + l.map(itemHtml).join("") : "";
-  SRC = new Map(l.map((h) => [h.id, h.src]));
-}
-let SRC = new Map();
-function rendre() {
-  const el = document.getElementById("studio"); if (!el) return;
-  el.querySelector(".st-f").innerHTML = formulaire();
-  el.querySelectorAll(".st-tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.t === etat.type)));
-  const ia = el.querySelector("#st-ia"); if (ia && [...ia.options].some((o) => o.value === etat.ia)) ia.value = etat.ia;
-  rendreHist(el);
-}
-function lireForm(el) {
+function lirePanneau(el) {
   const v = (id) => { const x = el.querySelector("#st-" + id); return x ? x.value : ""; };
-  etat.prompt = v("prompt").trim(); etat.ia = v("ia") || "auto";
-  etat.R = lireReglages({ duree: v("duree"), format: v("format"), qualite: v("qualite"), fps: v("fps"), fidelite: v("fidelite"), etapes: v("etapes"), eviter: v("eviter"), graine: v("graine") });
-}
-async function creer(el) {
-  lireForm(el);
-  if (!etat.prompt) { X.toast("Décris d'abord ce que tu veux créer"); el.querySelector("#st-prompt")?.focus(); return; }
-  const type = etat.type, R = { ...etat.R }, prompt = etat.prompt, image = type === "video" ? etat.image : null;
-  let cands = X.candidats(type, true); if (image) cands = cands.filter((x) => !/^cosmos\//.test(x.m));
-  if (etat.ia !== "auto") { const c = X.candidats(type, true)[+etat.ia]; cands = c ? [c] : []; }
-  if (!cands.length && type !== "image") { X.toast(image ? "Aucune de tes IA vidéo ne sait animer une photo" : "Aucune IA disponible pour ça"); return; }
-  const id = "st" + Date.now().toString(36), h = { id, type, prompt, R, reg: X.texteReglages(R), t: Date.now() };
-  garderHist([h, ...hist()]); travaux.set(id, { etat: "Création en cours…" }); rendreHist(el);
-  X.journal("studio", { etape: "debut", sorte: type, ia: etat.ia === "auto" ? "auto" : cands[0] && cands[0].m, reglages: h.reg || undefined, image: !!image });
-  const t0 = Date.now();
-  try {
-    let blob = null, via = "";
-    try { const r = await X.creerMedia({ type, prompt, cands, R, image, surProgres: (pc) => { const tr = travaux.get(id); if (tr) { tr.etat = "Création en cours…" + (pc != null ? " " + Math.round(pc) + " %" : "") + " (" + Math.round((Date.now() - t0) / 1000) + " s)"; const z = document.querySelector('#studio .st-it[data-id="' + id + '"] .st-encours span:last-child'); if (z) z.textContent = tr.etat; } } }); blob = r.blob; via = r.via + " · " + r.modele; }
-    catch (e) { if (type !== "image" || etat.ia !== "auto") throw e; }
-    if (!blob && type === "image") { const g = await X.imageGratuite(prompt, R); blob = g.blob; via = g.via; }
-    if (!blob) throw new Error("aucune IA disponible");
-    const mediaId = await X.IMG.garder(blob);
-    const l = hist(), x = l.find((y) => y.id === id); if (x) Object.assign(x, { mediaId, via, mime: blob.type || (type === "video" ? "video/mp4" : type === "musique" ? "audio/mpeg" : "image/png"), ms: Date.now() - t0 }); garderHist(l);
-    if (x && !mediaId) x.src = URL.createObjectURL(blob);
-    X.journal("studio", { etape: "ok", sorte: type, via, ms: Date.now() - t0 });
-    if (!document.getElementById("studio")) { try { X.notifier("Nexus a terminé", "Ta création du studio est prête"); } catch {} X.toast("✦ Création du studio prête"); }
-    if (x && x.src) SRC.set(id, x.src);
-  } catch (e) {
-    const msg = String(e && e.message || e).slice(0, 160), l = hist(), x = l.find((y) => y.id === id); if (x) x.err = "Échec : " + msg; garderHist(l);
-    X.journal("studio", { etape: "echec", sorte: type, msg });
-  } finally {
-    travaux.delete(id); const s = document.getElementById("studio"); if (s) rendreHist(s);
-  }
+  if (el.querySelector("#st-ia")) { etat.ia = v("ia") || "auto"; etat.R = lireReglages({ duree: v("duree"), format: v("format"), qualite: v("qualite"), fps: v("fps"), fidelite: v("fidelite"), etapes: v("etapes"), eviter: v("eviter"), graine: v("graine") }); }
+  const p = el.querySelector("#st-prompt"); if (p) etat.prompt = p.value.trim();
 }
 
-/** Ouvre le studio. o = { type, prompt, R } pour reprendre une création de la conversation. */
+// ---- La page vierge ----
+async function srcDe(h) { if (!h) return null; if (SRC.has(h.id)) return SRC.get(h.id); const u = h.mediaId ? await X.IMG.lire(h.mediaId) : null; if (u) SRC.set(h.id, u); return u; }
+function mediaHtml(src, mime, alt) {
+  if (/^audio/.test(mime || "")) return '<div class="st-son"><div class="st-onde" aria-hidden="true">' + Array.from({ length: 32 }, (_, i) => '<i style="height:' + (14 + Math.round(Math.abs(Math.sin(i * 1.7) * 30 + Math.cos(i * .7) * 12))) + 'px"></i>').join("") + '</div><audio controls preload="metadata" src="' + esc(src) + '"></audio></div>';
+  if (/^video/.test(mime || "")) return '<video controls playsinline preload="metadata" src="' + esc(src) + '"></video>';
+  return '<img alt="' + esc(alt || "Création") + '" src="' + esc(src) + '">';
+}
+async function rendreScene(el) {
+  const sc = el.querySelector(".st-scene"), info = el.querySelector(".st-info"), act = el.querySelector(".st-actions"); if (!sc) return;
+  const h = etat.vue && hist().find((x) => x.id === etat.vue), tr = h && travaux.get(h.id);
+  const fmt = (h && h.R && h.R.format) || etat.R.format || formatDefaut(etat.type);
+  act.innerHTML = ""; info.textContent = "";
+  // création en cours
+  if (tr) {
+    const fond = etat.refUrl && h && h.avecRef ? mediaHtml(etat.refUrl, etat.refMime) : "";
+    sc.innerHTML = '<div class="st-cadre' + (fond ? "" : " vide") + '"' + (!fond && ratio(fmt) && h.type !== "musique" ? ' style="aspect-ratio:' + ratio(fmt) + ';max-width:min(100%,' + (fmt === "9:16" || fmt === "3:4" ? "360px" : "640px") + ')"' : "") + ">" + fond + '<div class="st-voile" role="status"><span class="tourne" aria-hidden="true"></span><span>' + esc(tr.etat || "Création en cours…") + "</span></div></div>";
+    info.textContent = h.prompt; return;
+  }
+  // résultat (ou échec)
+  if (h) {
+    const src = await srcDe(h);
+    if (h.err) sc.innerHTML = '<div class="st-cadre vide" style="aspect-ratio:' + (ratio(fmt) || "1 / 1") + ';max-width:min(100%,420px)"><div class="st-invite"><span class="mi" aria-hidden="true">' + ic("aide", 24) + "</span><span>" + esc(h.err) + "</span></div></div>";
+    else if (!src) sc.innerHTML = '<div class="st-cadre vide" style="max-width:420px;aspect-ratio:1 / 1"><div class="st-invite">Ce fichier n\'est plus disponible sur cet appareil.</div></div>';
+    else sc.innerHTML = '<div class="st-cadre">' + mediaHtml(src, h.mime, h.prompt) + "</div>";
+    info.textContent = h.prompt + (h.via ? " · " + h.via : "") + (h.reg ? " · " + h.reg : "") + (h.ms ? " · " + Math.round(h.ms / 1000) + " s" : "");
+    const nomF = "nexus-" + h.type + (h.type === "video" ? ".mp4" : h.type === "musique" ? ".mp3" : ".png");
+    act.innerHTML = (src && !h.err ? '<a download="' + nomF + '" href="' + esc(src) + '">' + ic("telecharger", 15) + "Télécharger</a>" : "")
+      + '<button type="button" data-st="refaire">' + ic("regenerer", 15) + "Refaire</button>"
+      + (src && !h.err ? '<button type="button" data-st="envoyer">' + ic("partager", 15) + "Envoyer dans le chat</button>" : "")
+      + (src && !h.err && h.type === "image" ? '<button type="button" data-st="animer">' + ic("video", 15) + "Animer</button><button type=\"button\" data-st=\"retoucher\">" + ic("crayon", 15) + "Retoucher</button>" : "")
+      + '<button type="button" data-st="suppr" aria-label="Supprimer cette création">' + ic("corbeille", 15) + "</button>";
+    return;
+  }
+  // page vierge : image / vidéo de départ, ou invitation dans le format choisi
+  if (etat.refUrl) { sc.innerHTML = '<div class="st-cadre">' + mediaHtml(etat.refUrl, etat.refMime) + "</div>"; info.textContent = etat.type === "video" ? "Image de départ : elle sera animée." : "Image de départ : décris la retouche voulue."; return; }
+  const r = etat.type !== "musique" && ratio(fmt);
+  sc.innerHTML = '<div class="st-cadre vide"' + (r ? ' style="aspect-ratio:' + r + ';max-width:min(100%,' + (fmt === "9:16" || fmt === "3:4" ? "360px" : "640px") + ')"' : ' style="max-width:420px;min-height:220px"') + '><div class="st-invite"><span class="mi" aria-hidden="true">' + ic(ICONE[etat.type], 26) + "</span><span>" + (etat.type === "image" ? "Décris l'image à créer, ou joins une photo à retoucher." : etat.type === "video" ? "Décris la vidéo à créer, ou joins une photo à animer." : "Décris la musique à créer : style, ambiance, instruments.") + "</span></div></div>";
+}
+async function rendreFilm(el) {
+  const z = el.querySelector(".st-film"); if (!z) return;
+  const l = hist();
+  const vig = await Promise.all(l.map(async (h) => {
+    const tr = travaux.get(h.id), src = !tr && !h.err ? await srcDe(h) : null, cur = h.id === etat.vue ? ' aria-current="true"' : "";
+    const inner = tr ? '<span class="tourne" aria-hidden="true"></span>' : h.err ? ic("aide", 20) : src && /^image/.test(h.mime || "image") ? '<img alt="" src="' + esc(src) + '">' : src && /^video/.test(h.mime || "") ? '<video muted playsinline preload="metadata" src="' + esc(src) + '#t=0.1"></video>' : ic(ICONE[h.type] || "image", 20);
+    return '<button type="button" class="st-vig' + (h.err ? " err" : "") + '" data-vig="' + esc(h.id) + '"' + cur + ' aria-label="' + esc(TYPES[h.type] + " : " + h.prompt) + '">' + inner + "</button>";
+  }));
+  z.innerHTML = vig.join("");
+}
+function rendreTout(el) {
+  el.querySelectorAll(".st-tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.t === etat.type)));
+  el.querySelector(".st-panel").innerHTML = panneauHtml();
+  el.querySelector(".st-panel").classList.toggle("ouvert", !!etat.panneau);
+  { const b = el.querySelector(".st-bt-reg"); if (b) b.setAttribute("aria-pressed", String(!!etat.panneau)); }
+  const p = el.querySelector("#st-prompt"); if (p && p.value !== etat.prompt) { p.value = etat.prompt; ajuster(p); }
+  p.placeholder = etat.type === "image" ? "Décris l'image à créer…" : etat.type === "video" ? "Décris la vidéo à créer…" : "Décris la musique à créer…";
+  const ref = el.querySelector(".st-ref");
+  ref.hidden = !etat.refUrl; ref.innerHTML = etat.refUrl ? (/^video/.test(etat.refMime) ? '<video muted playsinline src="' + esc(etat.refUrl) + '"></video>' : '<img alt="" src="' + esc(etat.refUrl) + '">') + "<span>" + (etat.type === "video" ? "Photo à animer" : "Image de départ") + '</span><button type="button" data-st="ref-x" aria-label="Retirer l\'image de départ">' + ic("fermer", 14) + "</button>" : "";
+  el.querySelector(".st-joindre").hidden = etat.type === "musique";
+  const n = el.querySelector(".st-note"), ri = !X.candidats(etat.type, true).length && etat.type !== "image" ? ((X.raison && X.raison(etat.type)) || ("Aucune de tes clés ne sait créer de " + (etat.type === "video" ? "vidéo" : "musique") + " : ajoute-en une dans Réglages, Connexions IA.")) : "";
+  n.textContent = ri ? String(ri).replace(/\*\*/g, "") : NOTES[etat.type] || ""; n.hidden = !n.textContent;
+  el.querySelector(".st-go").disabled = !!ri;
+  rendreScene(el); rendreFilm(el);
+}
+const ajuster = (t) => { t.style.height = "auto"; t.style.height = Math.min(140, t.scrollHeight) + "px"; };
+
+// ---- Création ----
+async function creer(el) {
+  lirePanneau(el);
+  if (!etat.prompt) { X.toast("Décris d'abord ce que tu veux créer"); el.querySelector("#st-prompt")?.focus(); return; }
+  const type = etat.type, R = { ...etat.R }, prompt = etat.prompt, ref = type !== "musique" ? etat.ref : null;
+  let cands = X.candidats(type, true);
+  if (etat.ia !== "auto") { const c = cands[+etat.ia]; cands = c ? [c] : []; }
+  if (!cands.length && type !== "image") { X.toast("Aucune IA disponible pour ça"); return; }
+  const id = "st" + Date.now().toString(36), h = { id, type, prompt, R, reg: X.texteReglages(R), t: Date.now(), avecRef: !!ref };
+  garderHist([h, ...hist()]); travaux.set(id, { etat: "Création en cours…" }); etat.vue = id; etat.panneau = false; rendreTout(el);
+  X.journal("studio", { etape: "debut", sorte: type, ia: etat.ia === "auto" ? "auto" : cands[0] && cands[0].m, reglages: h.reg || undefined, depart: !!ref });
+  const t0 = Date.now(), maj = (pc) => { const tr = travaux.get(id); if (!tr) return; tr.etat = "Création en cours…" + (pc != null ? " " + Math.round(pc) + " %" : "") + " · " + Math.round((Date.now() - t0) / 1000) + " s"; const v = document.querySelector("#studio .st-voile span:last-child"); if (v && etat.vue === id) v.textContent = tr.etat; };
+  const minuteur = setInterval(() => maj(null), 1000);
+  try {
+    let blob = null, via = "";
+    if (type === "image" && ref) { const r = await X.retoucher({ prompt, image: ref }); blob = r.blob; via = r.via; }
+    else {
+      try { const r = await X.creerMedia({ type, prompt, cands, R, image: type === "video" ? ref : null, surProgres: maj }); blob = r.blob; via = r.via + " · " + r.modele; }
+      catch (e) { if (type !== "image" || etat.ia !== "auto") throw e; }
+      if (!blob && type === "image") { const g = await X.imageGratuite(prompt, R); blob = g.blob; via = g.via; }
+    }
+    if (!blob) throw new Error("aucune IA disponible");
+    const mediaId = await X.IMG.garder(blob), mime = blob.type || (type === "video" ? "video/mp4" : type === "musique" ? "audio/mpeg" : "image/png");
+    SRC.set(id, URL.createObjectURL(blob));
+    const l = hist(), x = l.find((y) => y.id === id); if (x) Object.assign(x, { mediaId, via, mime, ms: Date.now() - t0 }); garderHist(l);
+    X.journal("studio", { etape: "ok", sorte: type, via, ms: Date.now() - t0 });
+    if (!document.getElementById("studio")) { try { X.notifier("Nexus a terminé", "Ta création du studio est prête"); } catch {} X.toast("Création du studio prête"); }
+  } catch (e) {
+    const msg = String(e && e.message || e).slice(0, 220), l = hist(), x = l.find((y) => y.id === id); if (x) x.err = "La création a échoué : " + msg; garderHist(l);
+    X.journal("studio", { etape: "echec", sorte: type, msg });
+  } finally {
+    clearInterval(minuteur); travaux.delete(id); const s = document.getElementById("studio"); if (s) { rendreScene(s); rendreFilm(s); }
+  }
+}
+function poserRef(el, blob, mime) { etat.ref = blob; etat.refMime = mime || blob.type || "image/png"; etat.refUrl = URL.createObjectURL(blob); etat.vue = null; rendreTout(el); }
+
+/** Ouvre le studio. o = { type, prompt, R, media:{src,mime}, galerie } */
 export function ouvrirStudio(ctx, o = {}) {
   X = ctx; css();
-  if (o.type) etat = { ...etat, type: TYPES[o.type] ? o.type : "image", prompt: o.prompt || "", R: o.R || {}, ia: "auto", image: null, imageUrl: null };
+  if (o.type) etat = { ...etat, type: TYPES[o.type] ? o.type : "image", prompt: o.prompt || "", R: o.R || {}, ia: "auto", ref: null, refUrl: null, refMime: "", vue: null };
+  if (o.galerie) { const h = hist()[0]; if (h) { etat.type = h.type; etat.vue = h.id; } }
   document.getElementById("studio")?.remove();
   const el = document.createElement("div"); el.id = "studio"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Studio de création");
-  el.innerHTML = `<div class="st-in"><div class="st-h"><h2>✦ Studio de création</h2><button type="button" class="st-x" data-st="fermer" aria-label="Fermer le studio">${ic("fermer", 22)}</button></div>
-<div class="st-tabs" role="tablist">${Object.entries(TYPES).map(([k, v]) => '<button type="button" role="tab" data-t="' + k + '" aria-selected="' + (k === etat.type) + '">' + v + "</button>").join("")}</div>
-<div class="st-f"></div><div class="st-hist" aria-live="polite"></div></div>`;
+  el.innerHTML = `<div class="st-top"><button type="button" class="st-ic" data-st="fermer" aria-label="Fermer le studio" title="Fermer">${ic("fermer", 19)}</button>
+<div class="st-tabs" role="tablist" aria-label="Type de création">${Object.entries(TYPES).map(([k, v]) => '<button type="button" role="tab" data-t="' + k + '" aria-selected="false">' + ic(ICONE[k], 16) + "<span>" + v + "</span></button>").join("")}</div>
+<button type="button" class="st-ic st-bt-reg" data-st="reglages" aria-label="Réglages" aria-pressed="false" title="Réglages">${ic("reglages", 19)}</button></div>
+<div class="st-main"><div class="st-zone"><div class="st-scene" aria-live="polite"></div><div class="st-info"></div><div class="st-actions"></div><div class="st-film" aria-label="Tes créations"></div></div>
+<aside class="st-panel" aria-label="Réglages de la création"></aside></div>
+<div class="st-cmd"><div class="st-ref" hidden></div><div class="st-row"><button type="button" class="st-ic petit st-joindre" data-st="joindre" aria-label="Joindre une image de départ" title="Image de départ">${ic("trombone", 19)}</button>
+<textarea id="st-prompt" rows="1" maxlength="4000" aria-label="Description de la création"></textarea><button type="button" class="st-ic st-go" data-st="creer" aria-label="Créer" title="Créer">${SEND}</button></div><p class="st-note"></p></div>
+<input type="file" id="st-file" accept="image/*" hidden>`;
   document.body.appendChild(el);
   el.addEventListener("click", async (e) => {
-    const tb = e.target.closest("[data-t]"); if (tb) { lireForm(el); etat.type = tb.dataset.t; etat.ia = "auto"; rendre(); return; }
-    const b = e.target.closest("[data-st]"); if (!b) return; const k = b.dataset.st, it = b.closest(".st-it"), h = it && hist().find((x) => x.id === it.dataset.id);
-    if (k === "fermer") { lireForm(el); el.remove(); return; }
+    const tb = e.target.closest("[data-t]"); if (tb) { lirePanneau(el); if (etat.type !== tb.dataset.t) { etat.type = tb.dataset.t; etat.ia = "auto"; etat.vue = null; if (etat.type === "musique") { etat.ref = null; etat.refUrl = null; } } rendreTout(el); return; }
+    const vg = e.target.closest("[data-vig]"); if (vg) { lirePanneau(el); const h = hist().find((x) => x.id === vg.dataset.vig); if (h) { etat.vue = h.id; etat.type = h.type; } rendreTout(el); return; }
+    const b = e.target.closest("[data-st]"); if (!b) return; const k = b.dataset.st, h = etat.vue && hist().find((x) => x.id === etat.vue);
+    if (k === "fermer") { lirePanneau(el); el.remove(); return; }
+    if (k === "reglages") { lirePanneau(el); etat.panneau = !etat.panneau; rendreTout(el); return; }
     if (k === "creer") { creer(el).catch((x) => { X.toast("Création impossible : " + String(x && x.message || x).slice(0, 80)); X.journal("studio", { etape: "erreur", msg: String(x && x.message || x).slice(0, 120) }); }); return; }
-    if (k === "img0") { el.querySelector("#st-file").click(); return; }
-    if (k === "img0x") { lireForm(el); etat.image = null; etat.imageUrl = null; rendre(); return; }
+    if (k === "joindre") { el.querySelector("#st-file").click(); return; }
+    if (k === "ref-x") { etat.ref = null; etat.refUrl = null; etat.refMime = ""; rendreTout(el); return; }
     if (!h) return;
-    if (k === "refaire") { etat = { ...etat, type: h.type, prompt: h.prompt, R: h.R || {}, ia: "auto" }; rendre(); el.scrollTo({ top: 0, behavior: "smooth" }); return; }
-    if (k === "suppr") { garderHist(hist().filter((x) => x.id !== h.id)); if (h.mediaId) X.IMG.supprimer([h.mediaId]); rendreHist(el); return; }
-    if (k === "envoyer") { X.envoyer({ ...h, src: SRC.get(h.id) || h.src }); el.remove(); X.toast("Création envoyée dans la conversation"); }
+    if (k === "refaire") { lirePanneau(el); etat = { ...etat, type: h.type, prompt: h.prompt, R: h.R || {}, ia: "auto", vue: null }; rendreTout(el); el.querySelector("#st-prompt").focus(); return; }
+    if (k === "suppr") { garderHist(hist().filter((x) => x.id !== h.id)); if (h.mediaId) X.IMG.supprimer([h.mediaId]); SRC.delete(h.id); etat.vue = hist()[0] ? hist()[0].id : null; rendreTout(el); return; }
+    const src = await srcDe(h); if (!src) return;
+    if (k === "envoyer") { X.envoyer({ ...h, src }); el.remove(); X.toast("Création envoyée dans la conversation"); return; }
+    if (k === "animer" || k === "retoucher") { const bl = await (await fetch(src)).blob(); etat.type = k === "animer" ? "video" : "image"; etat.prompt = k === "animer" ? "" : h.prompt; poserRef(el, bl, h.mime || bl.type); el.querySelector("#st-prompt").focus(); return; }
   });
-  el.addEventListener("change", async (e) => {
-    if (e.target.id !== "st-file") return; const f = e.target.files && e.target.files[0]; if (!f) return;
-    lireForm(el); etat.image = f; etat.imageUrl = URL.createObjectURL(f); rendre();
-  });
-  el.addEventListener("keydown", (e) => { if (e.key === "Escape") { lireForm(el); el.remove(); } });
-  rendre();
-  setTimeout(() => el.querySelector("#st-prompt")?.focus(), 50);
+  el.addEventListener("change", (e) => { if (e.target.id !== "st-file") return; const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return; lirePanneau(el); poserRef(el, f, f.type); });
+  el.addEventListener("input", (e) => { if (e.target.id === "st-prompt") { ajuster(e.target); etat.prompt = e.target.value; } else if (/^st-(format)$/.test(e.target.id)) { lirePanneau(el); rendreScene(el); } });
+  el.addEventListener("keydown", (e) => { if (e.key === "Escape") { lirePanneau(el); el.remove(); } else if (e.key === "Enter" && e.target.id === "st-prompt" && !e.shiftKey && innerWidth >= 900) { e.preventDefault(); el.querySelector("[data-st=creer]").click(); } });
+  if (o.media && o.media.src) { const l = hist(), dejaLa = l.find((x) => x.mediaId && x.mediaId === o.media.mediaId); if (dejaLa) etat.vue = dejaLa.id; else { fetch(o.media.src).then((r) => r.blob()).then((bl) => { if (etat.type === "image") poserRef(el, bl, o.media.mime || bl.type); }).catch(() => {}); } }
+  rendreTout(el);
+  if (!o.galerie) setTimeout(() => el.querySelector("#st-prompt")?.focus(), 60);
 }

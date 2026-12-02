@@ -2681,9 +2681,10 @@ export const definirRelaisAdaptateurs = (u) => { RELAIS_ADAPTATEURS = String(u |
 const estReplicate = (url) => /api\.replicate\.com/.test(String(url || ""));
 // Catalogue des modèles officiels connus (Replicate ne donne pas de liste courte : des centaines de milliers de modèles publics)
 export const CATALOGUE_REPLICATE = ["black-forest-labs/flux-1.1-pro", "google/imagen-4", "ideogram-ai/ideogram-v3-turbo", "black-forest-labs/flux-schnell", "black-forest-labs/flux-kontext-pro", "google/veo-3", "kwaivgi/kling-v2.1", "minimax/hailuo-02", "wan-video/wan-2.2-t2v-fast", "meta/musicgen", "minimax/music-1.5", "minimax/speech-02-turbo"];
-async function viaRelais(ff, { url, key, methode = "POST", corps = null, auth = "bearer", prefer = "", formulaire = null, accept = "" }) {
+async function viaRelais(ff, { url, key, methode = "POST", corps = null, auth = "bearer", prefer = "", formulaire = null, accept = "", signal = null }) {
   if (!RELAIS_ADAPTATEURS) throw Object.assign(new Error("le relais Nexus n'est pas joignable"), { status: 0 });
-  const r = await ff(RELAIS_ADAPTATEURS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "persohttp", url, key, methode, auth, ...(corps ? { corps: JSON.stringify(corps) } : {}), ...(formulaire ? { formulaire } : {}), ...(prefer ? { prefer } : {}), ...(accept ? { accept } : {}) }) });
+  // signal : une création arrêtée (bouton stop, course perdue) coupe aussi l'appel qui passe par le relais (journal 3.5.1 : 90 s pour rien)
+  const r = await ff(RELAIS_ADAPTATEURS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "persohttp", url, key, methode, auth, ...(corps ? { corps: JSON.stringify(corps) } : {}), ...(formulaire ? { formulaire } : {}), ...(prefer ? { prefer } : {}), ...(accept ? { accept } : {}) }), ...(signal ? { signal } : {}) });
   return r;
 }
 async function replicate({ ff, apiKey, model, input, signal, maxMs = 10 * 60e3, surProgres = null }) {
@@ -2710,7 +2711,7 @@ async function imageNvidia({ ff, apiKey, model, prompt, signal }) {
   let r = null;
   try { r = await ff(u, { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(corps), signal }); }
   catch (e) { if (!RELAIS_ADAPTATEURS) throw e; }
-  if (!r) r = await viaRelais(ff, { url: u, key: apiKey, corps });   // navigateur bloqué : par le relais (v17)
+  if (!r) r = await viaRelais(ff, { url: u, key: apiKey, corps, accept: "application/json", signal });   // navigateur bloqué : par le relais (v17)
   if (!r.ok) throw await lireErreur(r);
   const d = await r.json().catch(() => ({})), b64 = d.artifacts?.[0]?.base64 || d.image || d.images?.[0];
   if (d.artifacts?.[0]?.finishReason && !/SUCCESS/i.test(d.artifacts[0].finishReason)) throw Object.assign(new Error("image refusée par le filtre de NVIDIA"), { status: 400 });
@@ -2862,24 +2863,44 @@ export async function genererVideoPerso({ url, apiKey, model, prompt, reglages =
 }
 // ---- NVIDIA Cosmos (cosmos3-nano) : texte → vidéo ou image, réponse directe en base64 (format relevé sur build.nvidia.com) ----
 const COSMOS_MAX_IMAGES = { 256: 397, 480: 297, 720: 197 };
-async function videoCosmos({ ff, apiKey, model, prompt, R = {}, image = false, signal }) {
-  if (R.image) throw Object.assign(new Error("animer une photo n'est pas encore pris en charge avec Cosmos"), { status: 501 });
-  const u = "https://ai.api.nvidia.com/v1/" + model.replace(/^cosmos\//, "cosmos/"), q = R.qualite ? [256, 480, 720].reduce((a, b) => (Math.abs(b - R.qualite) < Math.abs(a - R.qualite) ? b : a), 720) : null;
-  const fmt = R.format ? String(R.format).replace(":", "_") : null, fps = R.fps != null ? Math.max(1, Math.min(60, Math.round(R.fps))) : null;
-  const corps = { model_mode: image ? "text2image" : "text2video", prompt };
-  if (q || fmt) corps.resolution = (q || 720) + (fmt ? "_" + fmt : "");
-  if (!image && R.duree != null) corps.num_frames = Math.max(25, Math.min(COSMOS_MAX_IMAGES[q || 720], Math.round(R.duree * (fps || 24)) + 1));
-  if (fps && !image) corps.fps = fps; if (R.eviter) corps.negative_prompt = String(R.eviter).slice(0, 2000); if (R.graine != null) corps.seed = Math.round(R.graine);
-  if (R.etapes != null) corps.num_inference_steps = Math.max(1, Math.min(100, Math.round(R.etapes))); if (R.fidelite != null) corps.guidance_scale = Math.max(1, Math.min(7, +R.fidelite));
+// Un appel Cosmos : direct d'abord, sinon par le relais (navigateur bloqué), avec l'en-tête Accept de l'exemple officiel de NVIDIA.
+async function appelCosmos(ff, u, apiKey, corps, signal) {
   let r = null;
   try { r = await ff(u, { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(corps), signal }); }
   catch (e) { if (!RELAIS_ADAPTATEURS || (signal && signal.aborted)) throw e; }
-  if (!r) r = await viaRelais(ff, { url: u, key: apiKey, corps });
-  if (!r.ok) { const e = await lireErreur(r); if (r.status === 422) e.message = "demande refusée par NVIDIA (réglage invalide ou consignes de sécurité) : " + e.message; throw e; }
-  const d = await r.json().catch(() => ({})), b64 = image ? (d.b64_image || d.b64_video) : (d.b64_video || d.b64_image);
-  if (!b64) throw Object.assign(new Error("résultat vide"), { status: 502 });
-  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), estVideo = !!d.b64_video && !image;
-  return new Blob([bin], { type: estVideo ? "video/mp4" : "image/jpeg" });
+  if (!r) r = await viaRelais(ff, { url: u, key: apiKey, corps, accept: "application/json", signal });
+  return r;
+}
+// NVIDIA Cosmos3 (version gratuite hébergée) : sur son site, seuls « image », « image → vidéo » et « vidéo → vidéo » sont proposés.
+// Vidéo depuis un texte : texte → vidéo d'abord ; s'il est refusé (introuvable, refusé), DEUX ÉTAPES automatiques : Cosmos crée
+// une image depuis la description, puis l'anime. Animer une photo : image → vidéo directement. Les réglages non permis pour
+// un mode ne sont pas envoyés (NVIDIA les refuse). Si le format détaillé est refusé (404), le format de la page NVIDIA
+// (« messages ») est essayé. Chaque essai est noté dans l'erreur (journal) pour savoir lequel a marché.
+async function videoCosmos({ ff, apiKey, model, prompt, R = {}, image = false, signal }) {
+  const u = "https://ai.api.nvidia.com/v1/" + model.replace(/^cosmos\//, "cosmos/"), q = R.qualite ? [256, 480, 720].reduce((a, b) => (Math.abs(b - R.qualite) < Math.abs(a - R.qualite) ? b : a), 720) : null;
+  const fmt = R.format ? String(R.format).replace(":", "_") : null, fps = R.fps != null ? Math.max(1, Math.min(60, Math.round(R.fps))) : null;
+  const corpsDe = (mode, extra = {}) => { const c = { model_mode: mode, prompt: String(prompt).slice(0, 20000), ...extra }; const v = mode !== "text2image";
+    if (q || fmt) c.resolution = (q || 720) + (fmt ? "_" + fmt : "");
+    if (v && R.duree != null) c.num_frames = Math.max(25, Math.min(COSMOS_MAX_IMAGES[q || 720], Math.round(R.duree * (fps || 24)) + 1));
+    if (v && fps) c.fps = fps; if (R.eviter) c.negative_prompt = String(R.eviter).slice(0, 2000); if (R.graine != null) c.seed = Math.round(R.graine);
+    if (R.etapes != null) c.num_inference_steps = Math.max(1, Math.min(100, Math.round(R.etapes))); if (R.fidelite != null) c.guidance_scale = Math.max(1, Math.min(7, +R.fidelite));
+    return c; };
+  const essais = [];
+  const lire = async (r) => { const d = await r.json().catch(() => ({})); return d; };
+  const tenter = async (corps, nom) => { const r = await appelCosmos(ff, u, apiKey, corps, signal); if (r.ok) { essais.push(nom + " : ok"); return await lire(r); } const e = await lireErreur(r); essais.push(nom + " : " + r.status + " " + e.message.slice(0, 80)); e.essais = essais; throw e; };
+  const versBlobCosmos = (d, video) => { const b64 = video ? (d.b64_video || d.b64_image) : (d.b64_image || d.b64_video); if (!b64) throw Object.assign(new Error("résultat vide"), { status: 502 }); const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); return new Blob([bin], { type: video && d.b64_video ? "video/mp4" : "image/jpeg" }); };
+  const refuse = (e) => [400, 404, 405, 422].includes(e && e.status);
+  const finale = (e) => { if (e && e.status === 422 && !/refusée par NVIDIA/.test(e.message)) e.message = "demande refusée par NVIDIA (réglage invalide ou consignes de sécurité) : " + e.message; if (e) e.essais = essais; return e; };
+  // Image (texte → image), avec le format de la page NVIDIA en secours
+  const faireImage = async () => { try { return await tenter(corpsDe("text2image"), "texte→image"); }
+    catch (e) { if (!refuse(e) || e.status === 422) throw finale(e); return await tenter({ messages: [{ role: "user", content: String(prompt).slice(0, 20000) }] }, "texte→image (format messages)").catch((x) => { throw finale(x); }); } };
+  if (image) return versBlobCosmos(await faireImage(), false);
+  const animer = async (img) => { const du = typeof img === "string" ? img : await versDataUrl(img); return versBlobCosmos(await tenter(corpsDe("image2video", { input_reference: du }), "image→vidéo"), true); };
+  if (R.image) { try { return await animer(R.image); } catch (e) { throw finale(e); } }
+  try { return versBlobCosmos(await tenter(corpsDe("text2video"), "texte→vidéo"), true); }
+  catch (e) { if (!refuse(e) || (signal && signal.aborted)) throw finale(e); }
+  // Deux étapes : une image depuis la description, puis son animation
+  try { const d = await faireImage(); const im = versBlobCosmos(d, false); return await animer(im); } catch (e) { throw finale(e); }
 }
 /** Crée une musique avec la clé de l'utilisateur (Google Lyria par generateContent). -> Blob (audio) */
 export async function genererMusiquePerso({ url, apiKey, model, prompt, reglages = {}, fetchFn, signal = null }) {
@@ -3006,7 +3027,8 @@ export function equipeComplete(resultats, modeles) {
 /** Raison lisible d'une erreur de fournisseur (formats OpenAI, NVIDIA, Google…). */
 export function raisonErreurFournisseur(d, status) {
   const x = Array.isArray(d) ? d[0] : d;
-  const m = x && (x.error && (x.error.message || (typeof x.error === "string" ? x.error : "")) || x.detail || x.message || x.title);
+  const det = x && Array.isArray(x.detail) ? x.detail.map((v) => (v && typeof v === "object" ? [Array.isArray(v.loc) ? v.loc.filter((p) => p !== "body").join(".") : "", v.msg || v.message || ""].filter(Boolean).join(" : ") : String(v))).filter(Boolean).join(" ; ") : "";
+  const m = x && (x.error && (x.error.message || (typeof x.error === "string" ? x.error : "")) || det || (typeof x.detail === "string" ? x.detail : "") || x.message || x.title);
   return (typeof m === "string" && m) ? m.slice(0, 300) : status === 401 || status === 403 ? "clé refusée par le fournisseur" : status === 404 ? "adresse ou modèle introuvable" : "erreur " + status;
 }
 /**
@@ -4436,7 +4458,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
         try{
           const r=await this.annuaire.appelerViaAnnuaire({ fonctionnalite:"vision", messages, timeoutMs:30000, onToken:opts.onToken||null });
           const out={ from:"Nexus", intent:"vision", fonctionnalite:"vision", chemin:"pharmacie-externe", via:r.via, transportId:r.transportId, texte:this.mains.donnerMedicament(r.texte,null), version:this.version };
-          this.noterEchange(q+" [image : "+(fichier.name||"image")+"]", out.texte);
+          this.noterEchange(q+(/\.(mov|mp4|m4v|webm|mkv|avi|3gp)$/i.test(fichier.name||"")?" [vidéo jointe par l'utilisateur, réellement regardée par Nexus (images clés et son) : ":" [image jointe, réellement regardée par Nexus : ")+(fichier.name||"image")+"]", out.texte);
           this.nerfs.emit("reponse", out);
           return out;
         }catch(e){
