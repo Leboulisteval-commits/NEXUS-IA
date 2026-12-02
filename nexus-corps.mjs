@@ -2586,7 +2586,7 @@ export const adaptateurDe = (url) => (ADAPTATEURS.find((x) => x.repere(String(ur
 export async function appelPersoSimple({ url, apiKey, model, messages, fetchFn, workerUrl = "", timeoutMs = 25000, maxTokens = 600 }) {
   const ff = fetchAdapte(fetchFn), u = String(url).replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "") + "/chat/completions";
   const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
-  const lire = async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) { const e = new Error(raisonErreurFournisseur(d, r.status)); e.status = r.status; throw e; } return String(d?.choices?.[0]?.message?.content ?? d?.response ?? ""); };
+  const lire = async (r) => { if (!r.ok) throw await lireErreur(r); const d = await r.json().catch(() => ({})); return String(d?.choices?.[0]?.message?.content ?? d?.response ?? ""); };
   try {
     try { return await lire(await ff(u, { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ model, messages, max_tokens: maxTokens }), signal: ctrl.signal })); }
     catch (e) { if (e && e.status) throw e; if (!workerUrl || ctrl.signal.aborted) throw e; }
@@ -2653,8 +2653,9 @@ export async function comprendreVideoPerso({ url, apiKey, model, fichier, questi
 }
 const basePerso = (url) => String(url || "").replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
 /** Crée une image avec la clé de l'utilisateur (format commun /images/generations). -> URL de l'image (data: ou https:). */
-export async function genererImagePerso({ url, apiKey, model, prompt, reglages = {}, fetchFn, timeoutMs = 120000 }) {
+export async function genererImagePerso({ url, apiKey, model, prompt, reglages = {}, fetchFn, timeoutMs = 120000, signal = null }) {
   const ff = fetchFn || ((...a) => fetch(...a)), ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
+  if (signal) { if (signal.aborted) ctrl.abort(); else signal.addEventListener("abort", () => ctrl.abort(), { once: true }); } // arrêtée (bouton stop, ou une autre IA a gagné la course)
   try {
     if (estGoogle(url)) return await imageGoogle({ ff, apiKey, model, prompt, R: reglages, signal: ctrl.signal });
     if (estReplicate(url)) return await versDataUrl(await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), aspect_ratio: reglages.format || "1:1", ...(reglages.eviter ? { negative_prompt: reglages.eviter } : {}), ...(reglages.graine != null ? { seed: reglages.graine } : {}) }, signal: ctrl.signal }));
@@ -2664,8 +2665,8 @@ export async function genererImagePerso({ url, apiKey, model, prompt, reglages =
     if (estFal(url)) return await versDataUrl(await fal({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), ...(reglages.format ? { aspect_ratio: reglages.format } : {}), ...(reglages.eviter ? { negative_prompt: reglages.eviter } : {}), ...(reglages.graine != null ? { seed: reglages.graine } : {}) }, signal: ctrl.signal }));
     const corps = { model, prompt: String(prompt).slice(0, 3000), n: 1, size: "1024x1024", ...(/dall-?e/i.test(model) ? { response_format: "b64_json" } : {}) };
     const r = await ff(basePerso(url) + "/images/generations", { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: ctrl.signal });
+    if (!r.ok) throw await lireErreur(r);
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(raisonErreurFournisseur(d, r.status)); e.status = r.status; throw e; }
     const x = (d.data || d.images || [])[0] || {}, b64 = x.b64_json || x.b64 || (typeof x === "string" && !/^https?:/.test(x) ? x : "");
     if (b64) return /^data:/.test(b64) ? b64 : "data:image/png;base64," + b64;
     const u = x.url || (typeof x === "string" ? x : ""); if (u) return u;
@@ -2778,7 +2779,27 @@ async function imageGoogle({ ff, apiKey, model, prompt, image = null, R: RG = {}
 }
 const racineGoogle = (url) => "https://generativelanguage.googleapis.com/v1beta";
 const attendre = (ms, signal) => new Promise((ok, ko) => { const t = setTimeout(ok, ms); if (signal) signal.addEventListener("abort", () => { clearTimeout(t); ko(Object.assign(new Error("annulé"), { kind: "annule" })); }, { once: true }); });
-async function lireErreur(r) { const d = await r.json().catch(() => ({})); const e = new Error(raisonErreurFournisseur(d, r.status)); e.status = r.status; return e; }
+async function lireErreur(r) {
+  let brut = ""; try { brut = typeof r.text === "function" ? await r.text() : JSON.stringify(await r.json()); } catch {}
+  let d = {}; try { d = JSON.parse(brut); } catch {}
+  let m = raisonErreurFournisseur(d, r.status);
+  if (/^(erreur \d+|adresse ou modèle introuvable)$/.test(m) && brut && !/^\s*\{/.test(brut)) m = brut.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200) || m;
+  const e = new Error(m); e.status = r.status; enrichirErreur(e, d, brut, r); return e;
+}
+/** Ajoute à une erreur ce que dit le fournisseur : délai à attendre (retryMs), quota à zéro (l'offre n'y donne pas droit),
+ *  modèle non ouvert pour ce compte. Sert à la mémoire des échecs : on ne bloque que ce qui est vraiment bloqué, et le temps qu'il faut. */
+export function enrichirErreur(e, d = {}, brut = "", r = null) {
+  let dj = ""; try { dj = d && typeof d === "object" ? JSON.stringify(d) : ""; } catch {}
+  const s = String(brut || "") + " " + dj + " " + String(e && e.message || "");
+  let ms = 0;
+  try { const ra = r && r.headers && r.headers.get && r.headers.get("retry-after"); if (ra && +ra > 0) ms = +ra * 1000; } catch {}
+  for (const x of (d && d.error && Array.isArray(d.error.details) ? d.error.details : [])) { const v = x && x.retryDelay; if (v) { const n = parseFloat(v); if (n > 0) ms = Math.max(ms, n * 1000); } }
+  { const m = s.match(/(?:retry|try again|réessa\w*)[^0-9]{0,20}(\d+(?:\.\d+)?)\s*(ms|s|sec|seconds?|m|min)\b/i); if (m && !ms) ms = parseFloat(m[1]) * (/^m(in)?$/i.test(m[2]) ? 60000 : /^ms$/i.test(m[2]) ? 1 : 1000); }
+  if (ms) e.retryMs = Math.min(Math.round(ms), 24 * 3600e3);
+  if (/limit:\s*0\b|"quotaValue"\s*:\s*"0"|free.?tier[^.]{0,80}(not|no)\s+(available|access|supported)/i.test(s)) e.quotaZero = true;
+  if (/not found for account|not available (?:for|to) (?:your|this) (?:account|plan|key)|does not have access|no access to (?:this )?model|not enabled for|requires (?:a )?(?:paid|upgrade)|is not supported for (?:this|your)/i.test(s)) e.horsCompte = true;
+  return e;
+}
 /** Retouche une photo avec la clé de l'utilisateur (format commun /images/edits). -> data: URL */
 export async function retoucherImagePerso({ url, apiKey, model, image, prompt, fetchFn, timeoutMs = 120000 }) {
   const ff = fetchFn || ((...a) => fetch(...a)), ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -2907,8 +2928,8 @@ export async function transcrirePerso({ url, apiKey, model, fichier, langue = ""
     const fd = new FormData(); fd.append("file", fichier, fichier.name || "audio.webm"); fd.append("model", model); fd.append("response_format", "json");
     if (/^[a-z]{2}$/.test(langue)) fd.append("language", langue); if (indice) fd.append("prompt", String(indice).slice(0, 400));
     const r = await ff(basePerso(url) + "/audio/transcriptions", { method: "POST", headers: { Authorization: "Bearer " + apiKey }, body: fd, signal: ctrl.signal });
+    if (!r.ok) throw await lireErreur(r);
     const d = await r.json().catch(() => ({}));
-    if (!r.ok) { const e = new Error(raisonErreurFournisseur(d, r.status)); e.status = r.status; throw e; }
     return String(d.text || "").trim();
   } finally { clearTimeout(t); }
 }
@@ -3222,7 +3243,7 @@ class NexusAnnuaire {
   }
   leverPanneFournisseur(f) { this.pannesFourn.delete(f); }
   // Une IA a échoué : est-ce le MODÈLE (on n'écarte que lui) ou le FOURNISSEUR (on écarte tous ses modèles) ?
-  signalerEchec(entree, err) {
+  signalerEchec(entree, err, fonction = "") {
     if (err && estSurcharge(classifierErreur(err), texteErreur(err))) err.surcharge = true;
     { const cl = classifierErreur(err), n = this.charge(entree); if ((cl.status === 429 || /rate.?limit|too many requests/i.test(texteErreur(err))) && n >= 5) { const f0 = this.fournisseurDe(entree); (this.limitesApprises ??= {})[f0] = { n: Math.max(4, n - 2), t: Date.now() }; } }
     const f = this.fournisseurDe(entree), cls = classifierErreur(err), msg = texteErreur(err), now = Date.now();
@@ -3266,7 +3287,12 @@ class NexusAnnuaire {
     if (cls.kind === "timeout") return f === "puter" ? fourn(10 * 60e3) : (distincts(["timeout", "network"]) >= 3 ? fourn(120e3) : modele(3 * 60e3));
     if (cls.status >= 500 && cls.status < 600) return distincts(["unknown", "timeout", "network"]) >= 3 ? fourn(120e3) : modele(5 * 60e3);
     if (cls.kind === "empty" || cls.kind === "truncated") return modele(3 * 60e3);
-    return distincts(["unknown"]) >= 4 ? fourn(120e3) : modele(10 * 60e3); // 400 / 404 / 422 : ce modèle seulement
+    // 422 « aucune réponse valable » : raté ponctuel du modèle sur CETTE demande → on passe simplement à la suivante, rien n'est bloqué.
+    if (cls.status === 422 || /no valid response|try updating messages/i.test(msg)) return { niveau: "aucun", fournisseur: f, kind: "rate" };
+    // 400 encore refusée après adaptation, cause pas claire : ce modèle attend 10 min POUR CETTE TÂCHE seulement (le message
+    // complet est au journal pour décider ensuite). Il reste utilisé pour tout le reste.
+    if (cls.status === 400 && fonction) { (entree.pauseF ??= {})[fonction] = now + 10 * 60e3; try { this.surPanne && this.surPanne({ niveau: "tache", fournisseur: f, id: entree.id, kind: cls.kind, tache: fonction, jusqua: now + 10 * 60e3, raison: msg.slice(0, 300) }); } catch {} return { niveau: "tache", fournisseur: f, kind: cls.kind }; }
+    return distincts(["unknown"]) >= 4 ? fourn(120e3) : modele(10 * 60e3); // 404 et autres : ce modèle seulement
   }
   etatFournisseurs() {
     const out = {};
@@ -3315,7 +3341,7 @@ class NexusAnnuaire {
   // rapide : petite tâche (traduction, JSON d'une action, recherches) → la plus rapide parmi celles qui ont le niveau.
   listerPour(fonctionnalite, { forcer = null, rapide = false } = {}) {
     const f = String(fonctionnalite || "").toLowerCase();
-    let cands = [...this.entrees.values()].filter((e) => e.actif && !e.horsCatalogue && e.fonctionnalites.includes(f) && !this.modeleEnPause(e) && !this.fournisseurEnPause(this.fournisseurDe(e)) && !this.limiteAtteinte(e));
+    let cands = [...this.entrees.values()].filter((e) => e.actif && !e.horsCatalogue && e.fonctionnalites.includes(f) && !(e.pauseF && e.pauseF[f] > Date.now()) && !this.modeleEnPause(e) && !this.fournisseurEnPause(this.fournisseurDe(e)) && !this.limiteAtteinte(e));
     if (forcer) { const vf = String(forcer).toLowerCase(); cands = cands.filter((e) => this.nomForcable(e) === vf || this.fournisseurDe(e) === vf); }
     if (f === "vision" || !cands.some((e) => e.meta)) return cands.sort((a, b) => (this.estLente(a) ? 1 : 0) - (this.estLente(b) ? 1 : 0) || (a.priorite - b.priorite) || a.id.localeCompare(b.id));
     const rg = this.reglage || {};
@@ -3341,10 +3367,13 @@ class NexusAnnuaire {
       const gros = (e) => (lvl(e) >= niv + 2 ? 1 : 0);
       // fournisseur payé au crédit (Pollinations…) : jamais dépensé pour une petite tâche interne s'il y a une autre IA
       const credit = (e) => (/pollinations/.test(this.fournisseurDe(e)) ? 1 : 0);
-      return cands.sort((a, b) => ok(a) - ok(b) || credit(a) - credit(b) || lente(a) - lente(b) || vite(a) - vite(b) || gros(a) - gros(b) || poids(a) - poids(b) || lat(a) - lat(b) || cout(a) - cout(b) || a.id.localeCompare(b.id)); }
+      // quotas des clés de l'utilisateur épargnés pour ces petites tâches : une IA commune rapide passe devant
+      const cle = (e) => (e.tags.includes("perso") ? 1 : 0);
+      return cands.sort((a, b) => ok(a) - ok(b) || credit(a) - credit(b) || lente(a) - lente(b) || vite(a) - vite(b) || cle(a) - cle(b) || gros(a) - gros(b) || poids(a) - poids(b) || lat(a) - lat(b) || cout(a) - cout(b) || a.id.localeCompare(b.id)); }
     // CONVERSATION VOCALE (réponse courte, lue à voix haute) : on attend une réponse en 1 à 2 s → parmi les IA qui ont le niveau,
     // la plus RAPIDE d'abord (journal 3.2.1 : 4,6 s perdues sur un modèle lent avant de passer à une IA qui répond en 1 s).
-    if (this.vocal) return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || vitesse(a) - vitesse(b) || lat(a) - lat(b) || (lvl(b) - lvl(a)) || a.id.localeCompare(b.id));
+    // PETITE PHRASE (« comment ça va ? », « merci », « c'était long ») : même niveau exigé, mais la plus RAPIDE d'abord.
+    if (this.vocal || rg.petit) return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || vitesse(a) - vitesse(b) || lat(a) - lat(b) || (lvl(b) - lvl(a)) || a.id.localeCompare(b.id));
     // Réponse : à qualité et rapidité égales, le modèle le moins sollicité de la dernière minute passe devant (répartition).
     const occupe = (e) => (this.charge(e, true) >= 3 ? 1 : 0);
     // Règle de choix (décidée avec l'éditeur) : QUALITÉ d'abord, puis DÉLAI (rapide, moyen, lent), puis COÛT en jetons.
@@ -3367,7 +3396,9 @@ class NexusAnnuaire {
       const noter = (e, issue, extra = {}) => { const x = essais.find((k) => k.id === e.id && !k.issue); if (x) Object.assign(x, { issue, ms: Date.now() - t00 - x.t, ...extra }); };
       const tracer = (choisi) => { const tr = { f, niveau: this.reglage?.niveau || null, raison: this.reglage?.raison || "", essais: essais.map(({ id, issue, kind, ms, t }) => ({ id, issue: issue || "arrêtée", kind, ms, t })), saute, choisi, total: Date.now() - t00 }; this.derniereTrace = tr; return tr; };
       const enCours = new Set();
-      const delai = (e) => relanceMs || (this.vocal ? 1500 : 0) || Math.max(3000, Math.min(this.latAttendue(e) * 2, 7000));   // délai limité : 7 s au plus avant qu'une 2e IA démarre
+      // Une 2e IA ne démarre que si la 1re est VRAIMENT en retard sur son temps habituel (chaque IA lancée consomme un quota,
+      // même arrêtée) : environ 2 fois son délai habituel, entre 4 et 12 s (vocal : entre 2,5 et 6 s).
+      const delai = (e) => relanceMs || (this.vocal ? Math.max(2500, Math.min(this.latAttendue(e) * 1.6, 6000)) : Math.max(4000, Math.min(this.latAttendue(e) * 1.8 + 1500, 12000)));
       // Taille de la demande (environ 3,3 caractères par jeton) : une IA qui ne peut pas la recevoir n'est pas appelée.
       const jetons = estimerJetons(messages);
       // Fournisseur dont un modèle vient de répondre « surchargé » : ses autres modèles passent APRÈS les autres fournisseurs
@@ -3407,7 +3438,7 @@ class NexusAnnuaire {
             if (fini) return;
             lastErr = e; entree.pannes++; noter(entree, "échec", { kind: e && e.kind || "inconnu" });
             if (!(typeof navigator !== "undefined" && navigator.onLine === false)) this.noterResultat(entree, false, 0);
-            this.signalerEchec(entree, e); if (e && e.surcharge) satures.add(this.fournisseurDe(entree));
+            this.signalerEchec(entree, e, f); if (e && e.surcharge) satures.add(this.fournisseurDe(entree));
             if (leader === run) leader = null;           // elle avait commencé puis a échoué : la suivante recommence l'affichage
             if (enCours.size === 0) lancer();            // sinon l'autre IA en lice continue
           });
@@ -4144,13 +4175,24 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     const enLigne = () => !(typeof navigator !== "undefined" && navigator.onLine === false);
     // Appel direct : la clé reste sur l'appareil (fonctionne avec Groq, OpenRouter, Mistral, Cloudflare…).
     // Longueur de réponse demandée (sans elle, certains fournisseurs coupent vite) ; si le fournisseur la refuse, on réessaie sans.
-    const avecLongueur = async (envoyer) => { const mt = Math.min(16384, Number(corps.economie?.().max_tokens) || 8192); let r = await envoyer({ max_tokens: mt });
-      if (r && r.status === 400) { let txt = ""; try { txt = await r.clone().text(); } catch {} if (/max_?(?:completion_)?tokens|max.?output|maximum.*tokens|tokens.*(?:exceed|limit|max)/i.test(txt)) r = await envoyer({}); } return r; };
-    const direct = async ({ messages, signal, onToken, enFlux }) => avecLongueur((x) => fetchFn(u, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey }, body: JSON.stringify({ model, messages: messages.map((m) => ({ role: m.role, content: m.content })), ...x, ...(enFlux ? { stream: true } : {}) }), signal }));
+    // 3.5.1 : une demande refusée (400) à cause d'un réglage de NEXUS est ADAPTÉE puis renvoyée aussitôt (le modèle n'est pas écarté) :
+    // longueur de réponse refusée → sans longueur ; consignes « system » refusées → consignes mises en tête du message. Retenu pour ce modèle.
+    const adapt = (corps._adaptations ??= new Map()), cleA = String(url) + "|" + model;
+    const fusionSysteme = (msgs) => { const sys = msgs.filter((m) => m.role === "system").map((m) => m.content).join("\n\n"), reste = msgs.filter((m) => m.role !== "system"); if (!sys) return msgs; const i = reste.findIndex((m) => m.role === "user"); if (i < 0) return [{ role: "user", content: sys }, ...reste]; const c = reste[i].content; reste[i] = { ...reste[i], content: typeof c === "string" ? sys + "\n\n" + c : [{ type: "text", text: sys }, ...(Array.isArray(c) ? c : [])] }; return reste; };
+    const avecLongueur = async (envoyer, messages) => { const a = adapt.get(cleA) || {}, mt = Math.min(16384, Number(corps.economie?.().max_tokens) || 8192);
+      let msgs = a.sansSysteme ? fusionSysteme(messages) : messages, x = a.sansLongueur ? {} : { max_tokens: mt };
+      let r = await envoyer(x, msgs);
+      for (let essai = 0; essai < 2 && r && r.status === 400; essai++) { let txt = ""; try { txt = await r.clone().text(); } catch {}
+        if (x.max_tokens && /max_?(?:completion_)?tokens|max.?output|maximum.*tokens|tokens.*(?:exceed|limit|max)/i.test(txt)) { x = {}; adapt.set(cleA, { ...(adapt.get(cleA) || {}), sansLongueur: true }); }
+        else if (msgs.some((m) => m.role === "system") && /system|developer|role/i.test(txt) && /support|allow|invalid|unknown|expected|must/i.test(txt)) { msgs = fusionSysteme(msgs); adapt.set(cleA, { ...(adapt.get(cleA) || {}), sansSysteme: true }); }
+        else break;
+        r = await envoyer(x, msgs); }
+      return r; };
+    const direct = async ({ messages, signal, onToken, enFlux }) => avecLongueur((x, msgs) => fetchFn(u, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + apiKey }, body: JSON.stringify({ model, messages: msgs.map((m) => ({ role: m.role, content: m.content })), ...x, ...(enFlux ? { stream: true } : {}) }), signal }), messages);
     // Relais par le Worker (quand le fournisseur bloque le navigateur). La clé n'y est ni stockée ni journalisée.
-    const viaRelais = async ({ messages, signal, onToken, enFlux }) => avecLongueur((x) => fetchFn(corps._byokWorker, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "perso", url: u, key: apiKey, model, messages: messages.map((m) => ({ role: m.role, content: m.content })), ...x, ...(enFlux ? { stream: true, ...(corps._fluxBrut ? { brut: true } : {}) } : {}) }), signal }));
+    const viaRelais = async ({ messages, signal, onToken, enFlux }) => avecLongueur((x, msgs) => fetchFn(corps._byokWorker, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "perso", url: u, key: apiKey, model, messages: msgs.map((m) => ({ role: m.role, content: m.content })), ...x, ...(enFlux ? { stream: true, ...(corps._fluxBrut ? { brut: true } : {}) } : {}) }), signal }), messages);
     const lire = async (r, onToken, enFlux) => {
-      if (!r.ok) { let d = {}; try { d = await r.clone().json(); } catch {} const e = new Error("IA perso " + r.status + " : " + raisonErreurFournisseur(d, r.status)); e.status = r.status; e.kind = d.kind || (r.status === 401 || r.status === 403 ? "auth" : r.status === 429 || r.status === 402 ? "quota" : r.status >= 400 && r.status < 600 ? "unknown" : "network"); throw e; }
+      if (!r.ok) { let d = {}, brut = ""; try { brut = await r.clone().text(); d = JSON.parse(brut); } catch {} const e = new Error("IA perso " + r.status + " : " + raisonErreurFournisseur(d, r.status)); enrichirErreur(e, d, brut, r); e.status = r.status; e.kind = d.kind || (r.status === 401 || r.status === 403 ? "auth" : r.status === 429 || r.status === 402 ? "quota" : r.status >= 400 && r.status < 600 ? "unknown" : "network"); throw e; }
       if (enFlux) return lireFlux(r, onToken);
       const j = await r.json();
       return { texte: sansPensee(String(j?.response ?? j?.choices?.[0]?.message?.content ?? "")).trim(), finishReason: j?.choices?.[0]?.finish_reason || "stop" };
@@ -4329,15 +4371,21 @@ export class NexusCorpsV12 extends NexusCorpsV11{
     return { texte:String(r.texte||""), via:r.via, transportId:r.transportId };
   }
   // Recherche approfondie : l'IA propose des recherches complémentaires (JSON) ; repli sans IA si besoin.
-  async sousRequetes(question, n=3){
+  // contexte : la fin de la conversation. Une question sans sujet propre (« et en 2025 ? ») reprend le sujet d'avant ;
+  // une question sur un NOUVEAU sujet l'ignore. Avec un contexte, le 1er élément rendu est la question complète, autonome.
+  async sousRequetes(question, n=3, contexte=""){
     const repli=()=>[String(question).slice(0,200)];
     try{
-      this.annuaire.reglage={ niveau:2, difficulte:"simple", premium:false };
-      const r=await this.annuaire.appelerViaAnnuaire({ rapide:true, fonctionnalite:"general", messages:[{ role:"system", content:"Tu prépares une recherche sur Internet. Réponds UNIQUEMENT par un tableau JSON de "+n+" requêtes de recherche courtes et complémentaires (mots-clés, en français ou en anglais selon le sujet), sans autre texte." },{ role:"user", content:String(question).slice(0,600) }] });
+      this.annuaire.reglage={ niveau:contexte?3:2, difficulte:"simple", premium:false };
+      const ctx=String(contexte||"").trim().slice(0,900);
+      const sys=ctx
+        ? "Tu prépares une recherche sur Internet. Lis la conversation précédente puis la nouvelle demande. Si la nouvelle demande n'a pas de sujet propre (ex. « et en 2025 ? », « résume-moi ça », « qui a gagné ? »), elle parle du sujet de la conversation : reprends-le. Si elle annonce un sujet différent, ignore complètement l'ancien. Réponds UNIQUEMENT par un tableau JSON : d'abord la demande réécrite en une question complète et autonome (en français), puis "+n+" requêtes de recherche courtes et complémentaires (mots-clés, en français ou en anglais selon le sujet), sans autre texte."
+        : "Tu prépares une recherche sur Internet. Réponds UNIQUEMENT par un tableau JSON de "+n+" requêtes de recherche courtes et complémentaires (mots-clés, en français ou en anglais selon le sujet), sans autre texte.";
+      const r=await this.annuaire.appelerViaAnnuaire({ rapide:true, fonctionnalite:"general", messages:[{ role:"system", content:sys },{ role:"user", content:(ctx?"Conversation précédente :\n"+ctx+"\n\nNouvelle demande : ":"")+String(question).slice(0,600) }] });
       const m=String(r.texte||"").match(/\[[\s\S]*\]/); const l=m?JSON.parse(m[0]):null;
       // Certaines IA renvoient [{"requête":"…"}] au lieu de ["…"] (journal : « [object Object] ») : on prend le texte dans l'objet.
       const txt=(x)=>typeof x==="string"?x:(x&&typeof x==="object"?String(Object.values(x).find((v)=>typeof v==="string")||""):String(x??""));
-      return Array.isArray(l)&&l.length ? l.map(x=>txt(x).trim().slice(0,150)).filter(Boolean).slice(0,n) : repli();
+      return Array.isArray(l)&&l.length ? l.map(x=>txt(x).trim().slice(0,200)).filter(Boolean).slice(0,ctx?n+1:n) : repli();
     }catch{ return repli(); }
   }
   effacerConversation(){ this.echanges=[]; this.resumeLignes=[]; this.historique=[]; this.webCourant=""; this.annuaire.prefere=null; }
@@ -4368,6 +4416,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
       niveau: niveauQualite,
       raison: dec ? "décision : " + dec.cat + (dec.source ? " (" + dec.source + ")" : "") : niveau === 5 ? "qualité maximale demandée" : raisonnement ? "problème à raisonner" : outilProbable ? "action de l'appli" : niveau === 4 ? "demande complexe" : "conversation",
       budget: niveau,
+      petit: !!dec && dec.cat === "conversation" && String(texte || "").length < 90 && !raisonnement && !outilProbable && !fichier,
       difficulte: ((texte||"").length>500 || /\b(analyse|raisonne|raisonnement|demontre|algorithme|architecture|optimis\w*|complexe|approfondi\w*|en detail|pas a pas)\b/.test(n)) ? "difficile" : "simple",
       premium: /\b(meilleure qualite|haute qualite|qualite maximale|le meilleur modele|mode pro|reflechis bien|reflechis longuement)\b/.test(n),
     };

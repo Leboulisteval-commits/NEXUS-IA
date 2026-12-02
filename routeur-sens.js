@@ -104,8 +104,8 @@ export class RouteurSens {
         const r = voisins(v, banque);
         proposition = r; cats = r.cats.slice(0, 4).map((x) => x.c);
         for (const c of ["conversation", "explication", "conseil", "redaction"]) if (cats.length < 4 && !cats.includes(c)) cats.push(c); // toujours un vrai choix
-        // Le sens suffit quand une catégorie domine nettement et que l'exemple le plus proche est très ressemblant
-        if (r.cats[0] && r.cats[0].part >= 0.9 && r.top >= 0.86) return this._garder(cle, decision(r.cats[0].c, { source: "sens", confiance: r.cats[0].part, ms: Date.now() - t0 }));
+        // Le sens suffit quand une catégorie domine nettement (seuil abaissé en 3.5.1 : l'arbitre consomme un quota à chaque appel) et que l'exemple le plus proche est très ressemblant
+        if (r.cats[0] && r.cats[0].part >= 0.8 && r.top >= 0.86) return this._garder(cle, decision(r.cats[0].c, { source: "sens", confiance: r.cats[0].part, ms: Date.now() - t0 }));
       }
     } catch { proposition = null; cats = Object.keys(CATEGORIES); }
     if (this.arbitre) {

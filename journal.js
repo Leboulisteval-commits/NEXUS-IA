@@ -26,7 +26,9 @@ function ouvrir() {
   return ready;
 }
 export async function log(type, data = {}) {
-  const e = { t: new Date().toISOString(), type, ...nettoie(data && typeof data === "object" ? data : { v: data }) };
+  // Le nom de l'entrée n'est jamais écrasé par une donnée appelée « type » (journal 3.5 : lignes du studio sans nom) : elle devient « sorte ».
+  const dd = nettoie(data && typeof data === "object" ? data : { v: data }); if (dd && "type" in dd) { if (dd.type !== undefined && dd.sorte === undefined) dd.sorte = dd.type; delete dd.type; }
+  const e = { t: new Date().toISOString(), type, ...dd };
   mem.push(e); if (mem.length > 400) mem.shift();
   const d = await ouvrir(); if (!d) return;
   try {

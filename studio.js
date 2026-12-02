@@ -68,7 +68,7 @@ ${t !== "musique" ? `<div><label for="st-fidelite">Fidélité à la description<
 <label for="st-eviter">À éviter</label><input id="st-eviter" maxlength="500" placeholder="Ex. : texte, flou, mains déformées" value="${esc(R.eviter || "")}">
 <p class="st-note">Chaque IA n'accepte pas tous les réglages : ceux qu'elle ne connaît pas sont simplement ignorés.</p></details>
 ${NOTES[t] ? '<p class="st-note">' + esc(NOTES[t]) + "</p>" : ""}
-${!ia && t !== "image" ? '<p class="st-note">Aucune de tes clés ne sait créer de ' + (t === "video" ? "vidéo" : "musique") + " pour le moment : ajoute-en une dans Réglages → Connexions IA (NVIDIA Cosmos, Google Veo/Lyria, OpenAI Sora, fal, Replicate, ElevenLabs…).</p>" : ""}
+${!ia && t !== "image" ? '<p class="st-note">' + esc((X.raison && X.raison(t)) || ("Aucune de tes clés ne sait créer de " + (t === "video" ? "vidéo" : "musique") + " pour le moment : ajoute-en une dans Réglages → Connexions IA (NVIDIA Cosmos, Google Veo/Lyria, OpenAI Sora, fal, Replicate, ElevenLabs…).")).replace(/\*\*/g, "") + "</p>" : ""}
 <button type="button" class="st-go" data-st="creer"${!ia && t !== "image" ? " disabled" : ""}>Créer</button>`;
 }
 function itemHtml(h) {
@@ -107,7 +107,7 @@ async function creer(el) {
   if (!cands.length && type !== "image") { X.toast(image ? "Aucune de tes IA vidéo ne sait animer une photo" : "Aucune IA disponible pour ça"); return; }
   const id = "st" + Date.now().toString(36), h = { id, type, prompt, R, reg: X.texteReglages(R), t: Date.now() };
   garderHist([h, ...hist()]); travaux.set(id, { etat: "Création en cours…" }); rendreHist(el);
-  X.journal("studio", { etape: "debut", type, ia: etat.ia === "auto" ? "auto" : cands[0] && cands[0].m, reglages: h.reg || undefined, image: !!image });
+  X.journal("studio", { etape: "debut", sorte: type, ia: etat.ia === "auto" ? "auto" : cands[0] && cands[0].m, reglages: h.reg || undefined, image: !!image });
   const t0 = Date.now();
   try {
     let blob = null, via = "";
@@ -118,12 +118,12 @@ async function creer(el) {
     const mediaId = await X.IMG.garder(blob);
     const l = hist(), x = l.find((y) => y.id === id); if (x) Object.assign(x, { mediaId, via, mime: blob.type || (type === "video" ? "video/mp4" : type === "musique" ? "audio/mpeg" : "image/png"), ms: Date.now() - t0 }); garderHist(l);
     if (x && !mediaId) x.src = URL.createObjectURL(blob);
-    X.journal("studio", { etape: "ok", type, via, ms: Date.now() - t0 });
+    X.journal("studio", { etape: "ok", sorte: type, via, ms: Date.now() - t0 });
     if (!document.getElementById("studio")) { try { X.notifier("Nexus a terminé", "Ta création du studio est prête"); } catch {} X.toast("✦ Création du studio prête"); }
     if (x && x.src) SRC.set(id, x.src);
   } catch (e) {
     const msg = String(e && e.message || e).slice(0, 160), l = hist(), x = l.find((y) => y.id === id); if (x) x.err = "Échec : " + msg; garderHist(l);
-    X.journal("studio", { etape: "echec", type, msg });
+    X.journal("studio", { etape: "echec", sorte: type, msg });
   } finally {
     travaux.delete(id); const s = document.getElementById("studio"); if (s) rendreHist(s);
   }

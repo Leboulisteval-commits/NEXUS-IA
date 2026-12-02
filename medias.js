@@ -68,9 +68,19 @@ export async function transcrire(fichier, workerUrl, { onProgress = () => {}, si
 // Vidéo : 6 images clés réparties sur toute la durée, assemblées en UNE mosaïque (une seule image à analyser = moins de crédits).
 export async function mosaiqueVideo(fichier, { n = 6, largeur = 384 } = {}) {
   const url = URL.createObjectURL(fichier), v = document.createElement("video");
-  v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;
+  // iPhone (Safari) : une vidéo hors écran ne se charge pas tant qu'on ne la « réveille » pas (journal 3.5 : .MOV « trop longue à ouvrir »).
+  // On la met dans la page (invisible), on demande son chargement, puis une lecture muette d'un instant ; on accepte le 1er signal utile.
+  v.muted = true; v.defaultMuted = true; v.playsInline = true; v.setAttribute("playsinline", ""); v.setAttribute("muted", ""); v.preload = "auto"; v.crossOrigin = "anonymous";
+  v.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none"; document.body.appendChild(v);
+  v.src = url;
   try {
-    await new Promise((ok, ko) => { v.onloadeddata = ok; v.onerror = () => ko(new Error("vidéo illisible sur cet appareil")); setTimeout(() => ko(new Error("vidéo trop longue à ouvrir")), 20000); });
+    await new Promise((ok, ko) => { let fait = false; const pret = () => { if (fait) return; if (v.readyState >= 2 || (v.readyState >= 1 && v.videoWidth)) { fait = true; ok(); } };
+      for (const ev of ["loadeddata", "loadedmetadata", "canplay", "seeked", "timeupdate"]) v.addEventListener(ev, pret);
+      v.onerror = () => { if (!fait) { fait = true; ko(new Error("vidéo illisible sur cet appareil")); } };
+      try { v.load(); } catch {}
+      setTimeout(() => { if (fait) return; try { const p = v.play(); if (p && p.then) p.then(() => { v.pause(); pret(); }).catch(() => { try { v.currentTime = 0.01; } catch {} }); } catch {} }, 600);
+      setTimeout(() => { if (!fait) { fait = true; ko(new Error("vidéo trop longue à ouvrir")); } }, 25000); });
+    try { v.pause(); } catch {}
     const d = isFinite(v.duration) && v.duration > 0 ? v.duration : 1, w = v.videoWidth || 640, h = v.videoHeight || 360;
     const lw = largeur, lh = Math.round(largeur * h / w), cols = 3, lignes = Math.ceil(n / cols);
     const cv = document.createElement("canvas"); cv.width = lw * cols; cv.height = lh * lignes;
@@ -85,7 +95,7 @@ export async function mosaiqueVideo(fichier, { n = 6, largeur = 384 } = {}) {
       const s = Math.round(t); cx.fillText(Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"), (i % cols) * lw + 6, Math.floor(i / cols) * lh + 16);
     }
     return { image: cv.toDataURL("image/jpeg", 0.72), duree: d, largeur: w, hauteur: h };
-  } finally { URL.revokeObjectURL(url); }
+  } finally { try { v.removeAttribute("src"); v.load(); v.remove(); } catch {} URL.revokeObjectURL(url); }
 }
 
 // Dictée universelle : enregistrement sur l'appareil (iPhone compris), puis transcription par le relais.
