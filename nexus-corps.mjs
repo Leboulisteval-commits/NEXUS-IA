@@ -3405,7 +3405,10 @@ class NexusAnnuaire {
   // Ordre : fournisseur forcé seulement (si demandé) ; puis IA personnelles RAPIDES, IA qui atteignent le niveau demandé,
   // IA de la conversation, Puter, puis la moins coûteuse (coût réel = tarif × fiabilité × rapidité apprises).
   // rapide : petite tâche (traduction, JSON d'une action, recherches) → la plus rapide parmi celles qui ont le niveau.
-  listerPour(fonctionnalite, { forcer = null, rapide = false } = {}) {
+  // 3.6.2 : un fournisseur qui a déjà trop de demandes en cours (Pollinations : 2) passe en fin de liste
+  sature(e) { const f = this.fournisseurDe(e); if (!/pollinations/.test(f)) return false; const o = globalThis.__nxOccupation; return !!o && o("gen.pollinations.ai") >= 2; }
+  listerPour(fonctionnalite, opts = {}) { const l = this._listerPour(fonctionnalite, opts); if (!l.some((e) => this.sature(e))) return l; return [...l.filter((e) => !this.sature(e)), ...l.filter((e) => this.sature(e))]; }
+  _listerPour(fonctionnalite, { forcer = null, rapide = false } = {}) {
     const f = String(fonctionnalite || "").toLowerCase();
     let cands = [...this.entrees.values()].filter((e) => e.actif && !e.horsCatalogue && e.fonctionnalites.includes(f) && !(e.pauseF && e.pauseF[f] > Date.now()) && !this.modeleEnPause(e) && !this.fournisseurEnPause(this.fournisseurDe(e)) && !this.limiteAtteinte(e));
     if (forcer) { const vf = String(forcer).toLowerCase(); cands = cands.filter((e) => this.nomForcable(e) === vf || this.fournisseurDe(e) === vf); }
@@ -3439,7 +3442,10 @@ class NexusAnnuaire {
     // CONVERSATION VOCALE (réponse courte, lue à voix haute) : on attend une réponse en 1 à 2 s → parmi les IA qui ont le niveau,
     // la plus RAPIDE d'abord (journal 3.2.1 : 4,6 s perdues sur un modèle lent avant de passer à une IA qui répond en 1 s).
     // PETITE PHRASE (« comment ça va ? », « merci », « c'était long ») : même niveau exigé, mais la plus RAPIDE d'abord.
-    if (this.vocal || rg.petit) return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || vitesse(a) - vitesse(b) || lat(a) - lat(b) || (lvl(b) - lvl(a)) || a.id.localeCompare(b.id));
+    // 3.6.2 : pour une petite phrase ou la voix, une IA gratuite rapide passe AVANT une IA payée au crédit (Pollinations) :
+    // inutile de dépenser du crédit (et d'occuper le compte) pour « ça va ? ».
+    if (this.vocal || rg.petit) { const credit = (e) => (/pollinations/.test(this.fournisseurDe(e)) ? 1 : 0);
+      return cands.sort((a, b) => ok(a) - ok(b) || lente(a) - lente(b) || credit(a) - credit(b) || vitesse(a) - vitesse(b) || lat(a) - lat(b) || (lvl(b) - lvl(a)) || a.id.localeCompare(b.id)); }
     // Réponse : à qualité et rapidité égales, le modèle le moins sollicité de la dernière minute passe devant (répartition).
     const occupe = (e) => (this.charge(e, true) >= 3 ? 1 : 0);
     // Règle de choix (décidée avec l'éditeur) : QUALITÉ d'abord, puis DÉLAI (rapide, moyen, lent), puis COÛT en jetons.

@@ -47,6 +47,12 @@ export async function all() { const r = await lire((s) => s.getAll()); return r 
 export async function count() { const r = await lire((s) => s.count()); return r ?? mem.length; }
 export async function clear() { mem = []; const d = await ouvrir(); if (d) try { d.transaction(ST, "readwrite").objectStore(ST).clear(); } catch {} }
 
+// 3.6.2 : demandes en cours par serveur. Une demande coupée par Nexus compte encore 30 s (le fournisseur continue
+// souvent de la traiter : journal 3.6.1, Pollinations « limite de 5 demandes en même temps » atteinte avec les courses coupées).
+const OCC = new Map();
+const occ = (h, d) => { if (!h) return; const v = Math.max(0, (OCC.get(h) || 0) + d); if (v) OCC.set(h, v); else OCC.delete(h); };
+export function occupation(hote) { return OCC.get(hote) || 0; }
+globalThis.__nxOccupation = occupation;
 // Capte tout ce qui se passe : réseau, clics, erreurs, état de l'appareil et de l'app.
 export function instrumenter(info = {}) {
   const w = globalThis;
@@ -56,8 +62,11 @@ export function instrumenter(info = {}) {
     w.fetch = async (u, o = {}) => {
       const t0 = Date.now(), url = masque(typeof u === "string" ? u : (u && u.url) || ""), m = (o && o.method) || "GET";
       let taille = 0; try { taille = o && o.body ? String(o.body).length : 0; } catch {}
+      let hote = ""; try { hote = new URL(typeof u === "string" ? u : (u && u.url) || "", location.href).host; } catch {}
+      occ(hote, 1); let coupe = false;
       try { const r = await f0(u, o); log("reseau", { m, url: url.slice(0, 220), statut: r.status, ok: r.ok, ms: Date.now() - t0, envoye: taille }); return r; }
-      catch (e) { if (!(e && (e.name === "AbortError" || /aborted/i.test(String(e.message || ""))))) log("reseau_erreur", { m, url: url.slice(0, 220), ms: Date.now() - t0, msg: String(e && e.message || e) }); else log("appel_arrete", { url: url.slice(0, 80), ms: Date.now() - t0 }); throw e; }
+      catch (e) { if (!(e && (e.name === "AbortError" || /aborted/i.test(String(e.message || ""))))) log("reseau_erreur", { m, url: url.slice(0, 220), ms: Date.now() - t0, msg: String(e && e.message || e) }); else { coupe = true; log("appel_arrete", { url: url.slice(0, 80), ms: Date.now() - t0 }); } throw e; }
+      finally { if (coupe) setTimeout(() => occ(hote, -1), 30000); else occ(hote, -1); }
     };
     w.fetch.__nx = 1;
   }

@@ -386,10 +386,11 @@ function noterLent(k){LENTS_SPE[k]=Date.now()+24*3600e3;try{S.s('lents_spe',LENT
 const estLentSpe=k=>(LENTS_SPE[k]||0)>Date.now();
 function persoPour(fonction,tous=false,avecPauses=false){const l=[];if(!peut('byok'))return l;
   for(const p of st.perso||[]){if(!p||p.actif===false||!p.apiKey||!p.url)continue;const ms=modelesParFonction([...(p.ids||[]),...catalogueSupplementaire(p.url)])[fonction]||[];
-    for(const m of (tous?ms:ms.slice(0,3))){const k=cleSpe(p,fonction,m);if(!avecPauses&&pauseActive(k))continue;l.push({p,m,k})}}return l.map((x,i)=>[x,i]).sort((a,b)=>(estLentSpe(a[0].k)?1:0)-(estLentSpe(b[0].k)?1:0)||a[1]-b[1]).map(y=>y[0])}
+    for(const m of (tous?ms:ms.slice(0,3))){const k=cleSpe(p,fonction,m);if(!avecPauses&&pauseActive(k))continue;l.push({p,m,k})}}return l.map((x,i)=>[x,i]).sort((a,b)=>(estLentSpe(a[0].k)?1:0)-(estLentSpe(b[0].k)?1:0)||(scoreCrea(cleCrea(a[0].p.nom,a[0].m))<=-2?1:0)-(scoreCrea(cleCrea(b[0].p.nom,b[0].m))<=-2?1:0)||a[1]-b[1]).map(y=>y[0])}
 function pauseSpe(k,err){const msg=String(err&&err.message||err||''),s=err&&err.status||0,[n,f]=String(k).split('|'),now=Date.now();
   const poser=(cle,ms,niveau)=>{PAUSE_SPE.set(cle,now+ms);ECHEC_SPE.set(cle,{msg:msg.slice(0,200),niveau});garderPausesSpe();JN.log('creation_pause',{cle,niveau,min:Math.round(ms/60e3),msg:msg.slice(0,300)})};
   if(err&&(err.name==='AbortError'||/abort|load failed|failed to fetch|network|injoignable|timeout|délai/i.test(msg))&&!s)return; // lenteur ou réseau : rien n'est bloqué
+  if(/concurrent/i.test(msg))return poser(n+'|*|*',60e3,'occupe'); // 3.6.2 : limite de demandes simultanées du compte (Pollinations : 5) : toute la clé souffle 1 min
   if(s===401||s===403||/clé refusée|invalid api key|unauthorized/i.test(msg))return poser(n+'|*|*',6*3600e3,'cle');
   if(s===402||/insufficient|crédit|credit balance|out of credits|payment required|billing details/i.test(msg)&&!(err&&err.retryMs)&&!(err&&err.quotaZero)&&s!==429)return poser(n+'|*|*',6*3600e3,'cle');
   if(err&&err.quotaZero)return poser(n+'|'+f+'|*',24*3600e3,'fonction');
@@ -402,8 +403,12 @@ function pauseSpe(k,err){const msg=String(err&&err.message||err||''),s=err&&err.
   poser(k,10*60e3,'modele')}
 function reussiSpe(k){const [n,f]=String(k).split('|');let ch=false;for(const x of [k,n+'|'+f+'|*'])if(PAUSE_SPE.delete(x)){ECHEC_SPE.delete(x);ch=true}if(ch)garderPausesSpe()}
 // Pourquoi une fonction n'a plus d'IA disponible alors qu'une clé sait la faire : le problème vient-il de la clé, du fournisseur ou du modèle ?
+// 3.6.2 : message d'un fournisseur lisible (journal : « … head to: https://aistudio.g » coupé au milieu d'une adresse)
+function msgPropre(s){const t=String(s||'');if(/exceeded your current quota|quota exceeded|resource.?exhausted|free tier/i.test(t))return'quota gratuit épuisé';if(/concurrent/i.test(t))return'trop de demandes en même temps';if(/authorization failed|unauthorized|invalid api key|incorrect api key/i.test(t))return'clé refusée';
+  let x=t.replace(/https?:\/\/\S+/g,'').replace(/\s*(for more information|to monitor|please (check|try|visit|see)|head to|see https?)[\s\S]*$/i,'').replace(/\s+/g,' ').trim();if(x.length>110){const p=x.slice(0,110).lastIndexOf(' ');x=x.slice(0,p>60?p:110)+'…'}return x.replace(/[\s,:;(«]+$/,'')}
 function raisonIndispo(fonction){const l=persoPour(fonction,true,true).filter(x=>fonction!=='musique'||MUSIQUE_OK.test(x.p.url||''));if(!l.length)return null;const ps=l.map(x=>({...x,pa:pauseActive(x.k)})).filter(x=>x.pa);if(!ps.length)return null;const x=ps.sort((a,b)=>a.pa.jusqua-b.pa.jusqua)[0],min=Math.max(1,Math.round((x.pa.jusqua-Date.now())/60e3)),qd=min>=90?'dans environ '+Math.round(min/60)+' h':'dans '+min+' min';
-  const pq=x.pa.msg?' (« '+x.pa.msg.slice(0,140)+' »)':'';
+  const mp=x.pa.msg?msgPropre(x.pa.msg):'',pq=mp?' ('+mp+')':'';
+  if(x.pa.niveau==='occupe')return'Ta clé **'+x.p.nom+'** a trop de demandes en cours. Nexus réessaiera '+qd+'.';
   if(x.pa.niveau==='cle')return'Ta clé **'+x.p.nom+'** est refusée ou sans crédit chez le fournisseur'+pq+'. Vérifie-la dans Réglages → Connexions IA ; Nexus la réessaiera '+qd+'.';
   if(x.pa.niveau==='fonction')return'Ta clé **'+x.p.nom+'** n\'a pas droit à cette fonction avec ton offre actuelle'+pq+'. Nexus réessaiera '+qd+'.';
   return'Le modèle **'+x.m+'** de ta clé **'+x.p.nom+'** a échoué récemment'+pq+'. Nexus le réessaiera '+qd+'.'}
@@ -444,6 +449,14 @@ const MARQUE_IA=m=>/veo|imagen|lyria|gemini/i.test(m)?' Elle contient un filigra
 function texteReglages(R){const l=[];if(R.duree)l.push(R.duree+' s');if(R.format)l.push({'9:16':'vertical','16:9':'horizontal','1:1':'carré'}[R.format]||R.format);if(R.qualite)l.push(R.qualite+'p');if(R.fps)l.push(R.fps+' images/s');return l.join(' · ')}
 // Musique : seulement les fournisseurs que Nexus sait vraiment faire jouer (journal 3.6 : modèles de voix Pollinations essayés pour rien)
 const MUSIQUE_OK=/generativelanguage\.googleapis|api\.replicate\.com|fal\.(run|ai)|elevenlabs\.io/;
+// 3.6.2 : jamais plus de 2 demandes à la fois chez Pollinations (son compte en accepte 5, demandes coupées comprises)
+const satureP=p=>/pollinations/i.test(String(p&&p.url||''))&&((globalThis.__nxOccupation&&globalThis.__nxOccupation('gen.pollinations.ai'))||0)>=2;
+// 3.6.2 : avis sur les créations (studio et chat) : une IA qui fait des images ratées recule dans le classement
+const AVIS_CREA=(()=>{try{return S.g('avis_crea',{})||{}}catch{return{}}})();
+function cleCrea(fourn,modele){let f=String(fourn||'').toLowerCase().replace(/\(.*?\)/g,'').trim();if(f==='nexus'||f==='nexus gratuit')f='cloudflare';return f+'|'+String(modele||'').toLowerCase().trim()}
+const cleVia=v=>{const p=String(v||'').split(' · ');return cleCrea(p[0],p.slice(1).join(' · '))};
+function noterAvisCrea(cle,val,avant){if(!cle||cle==='|')return;const x=AVIS_CREA[cle]||(AVIS_CREA[cle]={b:0,m:0});if(avant===1)x.b=Math.max(0,x.b-1);if(avant===-1)x.m=Math.max(0,x.m-1);if(val===1)x.b++;if(val===-1)x.m++;try{S.s('avis_crea',AVIS_CREA)}catch{}JN.log('avis_creation',{cle,bon:x.b,mauvais:x.m})}
+const scoreCrea=cle=>{const x=AVIS_CREA[cle];return x?x.b-x.m:0};
 function candidatsMedia(type,avecImage,tous=false){const l=persoPour(type,tous);return type==='musique'?l.filter(x=>MUSIQUE_OK.test(x.p.url||'')):l}
 function proposerMedia(c,type,raw,image=null){const cands=candidatsMedia(type,!!image);
   // Une clé sait le faire mais vient d'échouer : on dit d'où vient le problème (clé, offre du fournisseur ou modèle), pas « ajoute une clé »
@@ -461,13 +474,14 @@ function courseCreation(voies,{delai=20000,signal=null,maxMs=180000}={}){return 
   const lances=[];
   const suivant=()=>{if(fini)return;clearTimeout(tnext);if(i>=voies.length){if(!enCours)fin(null);return}const v=voies[i++];
     if(v.saute&&v.saute()){suivant();return} // mise de côté entre-temps (ex. quota de ce fournisseur constaté juste avant) : pas d'appel
+    if(v.differe&&!v.attendu&&enCours>0){v.attendu=true;i--;tnext=setTimeout(suivant,40000);return} // 3.6.2 : mal notée : on laisse 40 s de plus aux autres
     const c=new AbortController();ctrls.push(c);enCours++;const t0=Date.now(),x={v,t0,fini:false};lances.push(x);
     tnext=setTimeout(suivant,delai);
     Promise.resolve().then(()=>v.f(c.signal)).then(r=>{enCours--;x.fini=true;if(!fini){for(const y of lances)if(!y.fini&&y!==x&&Date.now()-y.t0>=delai){try{y.v.lent&&y.v.lent()}catch{}}fin({...r,ms:Date.now()-t0})}},e=>{enCours--;x.fini=true;if(fini||c.signal.aborted)return;derniere=e;try{v.echec&&v.echec(e,Date.now()-t0)}catch{}suivant()})};
   suivant()})}
 const versBlob=async x=>x instanceof Blob?x:await (await fetch(x)).blob();
 async function creerMedia({type,prompt,cands,R={},image=null,surProgres=null,signal=null}){let raison='';
-  if(type==='image'){const r=await courseCreation(cands.map(({p,m,k})=>({saute:()=>!!pauseActive(k),lent:()=>noterLent(k),f:async sig=>{const u=await genererImagePerso({url:p.url,apiKey:p.apiKey,model:m,prompt,reglages:R,fetchFn:(...x)=>fetch(...x),signal:sig,timeoutMs:150000});reussiSpe(k);return{blob:await versBlob(u),via:p.nom,modele:m}},
+  if(type==='image'){const r=await courseCreation(cands.map(({p,m,k})=>({cle:cleCrea(p.nom,m),saute:()=>!!pauseActive(k)||satureP(p),lent:()=>noterLent(k),f:async sig=>{const u=await genererImagePerso({url:p.url,apiKey:p.apiKey,model:m,prompt,reglages:R,fetchFn:(...x)=>fetch(...x),signal:sig,timeoutMs:150000});reussiSpe(k);return{blob:await versBlob(u),via:p.nom,modele:m}},
       echec:(e,ms)=>{pauseSpe(k,e);JN.log('creation_echec',{sorte:type,nom:p.nom,modele:m,ms,msg:String(e&&e.message||e).slice(0,300)})}})),{signal});
     JN.log('creation_ok',{sorte:type,nom:r.via,modele:r.modele,ms:r.ms,reglages:texteReglages(R)||undefined});return r}
   for(const {p,m,k} of cands){if(signal&&signal.aborted)break;const t0=Date.now();try{const brut=type==='video'?await genererVideoPerso({url:p.url,apiKey:p.apiKey,model:m,prompt,reglages:{...R,...(image?{image}:{})},fetchFn:(...x)=>fetch(...x),surProgres,signal}):await genererMusiquePerso({url:p.url,apiKey:p.apiKey,model:m,prompt,reglages:R,fetchFn:(...x)=>fetch(...x)});
@@ -497,7 +511,7 @@ async function retoucherStudio({prompt,image}){const fic=image instanceof File?i
   const r=await limite(fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'retouche',image:du,prompt:pEn,traduit:pEn!==prompt||!FR_RE.test(prompt)})}),90000);const j=await r.json().catch(()=>({}));
   if(!r.ok||!j.image)throw new Error(j.error||('retouche impossible (HTTP '+r.status+')'));return{blob:await versBlob(j.image),via:'Nexus (gratuit) · retouche'}}
 async function ouvrirStudio(o={}){fermerOutils();let ST;try{ST=await import('./studio.js')}catch{toast('Studio indisponible');return}JN.log('studio',{etape:'ouvert',sorte:o.type||undefined});
-  ST.ouvrirStudio({S,IMG,toast,notifier,journal:(k,d)=>JN.log(k,d),texteReglages,creerMedia,imageGratuite,retoucher:retoucherStudio,candidats:(type,tous)=>candidatsMedia(type==='image'?'images':type,false,tous),raison:type=>raisonIndispo(type==='image'?'images':type),
+  ST.ouvrirStudio({S,IMG,toast,notifier,journal:(k,d)=>JN.log(k,d),avis:(h,val,avant)=>noterAvisCrea(cleVia(h.via),val,avant),texteReglages,creerMedia,imageGratuite,retoucher:retoucherStudio,candidats:(type,tous)=>candidatsMedia(type==='image'?'images':type,false,tous),raison:type=>raisonIndispo(type==='image'?'images':type),
     envoyer:h=>{const c=cur(),img=!/^(video|audio)/.test(h.mime||'');const m={p:'local',c:(h.type==='video'?'Vidéo':h.type==='musique'?'Musique':'Image')+' créée dans le studio'+(h.via?' avec **'+h.via+'**':'')+' : « '+h.prompt+' »'+MARQUE_IA(h.via||''),studio:{type:h.type,prompt:h.prompt,R:h.R||{}}};
       if(img){m.img=h.src;m.imgId=h.mediaId;m.prompt=h.prompt;m.imgIA={modele:h.via||'',fournisseur:'Studio'}}else{m.media=h.type==='video'?'video':'audio';m.mediaId=h.mediaId;m.mediaSrc=h.src}
       say(c,m);view('chat')}},o)}
@@ -521,11 +535,13 @@ async function genImage(c,prompt,tok=st.req){
   const pEn=await enAnglais(prompt);if(!vivant(tok))return;
   const voies=[];let modeleImg='',fournImg='';
   const dejaEn=pEn!==prompt||!FR_RE.test(prompt);
-  for(const {p,m,k} of persoPour('images'))voies.push({nom:'perso',saute:()=>!!pauseActive(k),lent:()=>noterLent(k),f:async sig=>{const u=await genererImagePerso({url:p.url,apiKey:p.apiKey,model:m,prompt:/^(gpt-image|dall-?e|imagen)/i.test(m)?prompt:pEn,fetchFn:(...x)=>fetch(...x),signal:sig,timeoutMs:150000});reussiSpe(k);return{u,modele:m,fourn:p.nom}},
+  for(const {p,m,k} of persoPour('images'))voies.push({nom:'perso',cle:cleCrea(p.nom,m),saute:()=>!!pauseActive(k)||satureP(p),lent:()=>noterLent(k),f:async sig=>{const u=await genererImagePerso({url:p.url,apiKey:p.apiKey,model:m,prompt:/^(gpt-image|dall-?e|imagen)/i.test(m)?prompt:pEn,fetchFn:(...x)=>fetch(...x),signal:sig,timeoutMs:150000});reussiSpe(k);return{u,modele:m,fourn:p.nom}},
     echec:(e,ms)=>{pauseSpe(k,e);JN.log('image_echec',{voie:'perso',nom:p.nom,modele:m,ms,msg:String(e&&e.message||e).slice(0,300)})}});
   const pannePuter=e=>{const l=String(e&&e.message||e);JN.log('image_echec',{voie:'puter',msg:l.slice(0,200)});nx.annuaire.poserPanneFournisseur('puter',{kind:/credit|quota|limit|insufficient|402|429/i.test(l)?'quota':'unknown',raison:l,dureeMs:/credit|quota|limit|insufficient|402|429/i.test(l)?3*3600e3:5*60e3})};
   if(puterOK&&!nx.annuaire.fournisseurEnPause('puter'))voies.push({nom:'puter',f:async()=>{const im=await puterGuardImg(pEn);if(!im||!im.src)throw new Error('image vide');return{u:im.src,modele:'',fourn:'Puter'}},echec:pannePuter});
-  if(cfV>=2&&!nx.annuaire.fournisseurEnPause('cloudflare'))voies.push({nom:'cloudflare',f:async sig=>{const r=await limite(fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:true,prompt:pEn,traduit:dejaEn}),signal:sig}),60000);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(!j.image)throw new Error('image vide');return{u:j.image,modele:j.model||'@cf/black-forest-labs/flux-1-schnell',fourn:'Cloudflare'}},echec:(e,ms)=>JN.log('image_echec',{voie:'cloudflare',ms,msg:String(e&&e.message||e).slice(0,200)})});
+  if(cfV>=2&&!nx.annuaire.fournisseurEnPause('cloudflare'))voies.push({nom:'cloudflare',cle:cleCrea('cloudflare','@cf/black-forest-labs/flux-1-schnell'),f:async sig=>{const r=await limite(fetch(WORKER_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:true,prompt:pEn,traduit:dejaEn}),signal:sig}),60000);if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();if(!j.image)throw new Error('image vide');return{u:j.image,modele:j.model||'@cf/black-forest-labs/flux-1-schnell',fourn:'Cloudflare'}},echec:(e,ms)=>JN.log('image_echec',{voie:'cloudflare',ms,msg:String(e&&e.message||e).slice(0,200)})});
+  // 3.6.2 : une voie qui a reçu plusieurs avis négatifs attend plus longtemps avant d'être lancée (une meilleure a le temps de finir)
+  for(const v of voies)if(v.cle&&scoreCrea(v.cle)<=-2)v.differe=true;
   // Course (3.5.1) + arrêt réel : le bouton stop coupe toutes les créations en cours
   const ac=new AbortController(),garde=setInterval(()=>{if(!vivant(tok)){ac.abort();clearInterval(garde)}},400);
   let voieImg='',msImg=0;
@@ -593,7 +609,7 @@ async function send(t0){
   JN.log('message_utilisateur',{texte:raw,fichier:att?{name:att.name,kind:att.kind,size:att.size,trunc:att.trunc,src:att.src}:null,hors_ligne:!navigator.onLine});
   try{
     let web='',webInfo=null,srcs=null,pageUrl=null,pageInfo=null,l=null,minDem=false,dec=null;
-    await pret;apprendre(raw);
+    await pret;if((!st.vocal&&c.mode!=='vocal')||/\b(souviens|retiens|n'?oublie pas|note que|m[ée]morise|rappelle[- ]toi)\b/i.test(raw))apprendre(raw); // 3.6.2 : en vocal, une phrase entendue au passage n'est pas un souvenir
     if(!att){
       // Comparaison / duel : la même question à plusieurs IA, l'utilisateur choisit (son vote apprend au routeur)
       if(c.mode==='comparer'&&!HL&&!st.comparer)st.comparer=c.cmp==='aveugle'?'aveugle':'ouvert';
@@ -623,7 +639,7 @@ async function send(t0){
         // ou un mot d'appli (jeu, quiz, simulateur…) avec une décision sûre du routeur.
         if(st.appli||AP.test(raw)||MA.estDemandeAppli(raw)||(dec&&AD==='appli'&&mentionne&&(dec.confiance==null||dec.confiance>=0.6))){st.appli=false;majModes();await faireAppli(c,raw.replace(AP,'').trim()||raw,tok);return}}
       // Vidéo et musique : possibles dès qu'une clé perso sait le faire (Nexus ne bride rien), avec le prix annoncé avant
-      {const VID=/\b(cr[ée]e[rz]?|g[ée]n[èe]re[rz]?|fais|faire|fabrique[rz]?|r[ée]alise[rz]?|produi[st]|monte[rz]?|anime[rz]?)\b[^.?!]{0,40}\b(vid[ée]o|clip|film|court[- ]m[ée]trage|animation)\b/i,MUS=/\b(cr[ée]e[rz]?|compose[rz]?|g[ée]n[èe]re[rz]?|fais|faire|produi[st])\b[^.?!]{0,40}\b(musique|chanson|morceau|m[ée]lodie|jingle|instrumental|bande[- ]son|beat)\b/i;
+      {const VID=/\b(cr[ée]e[rz]?|g[ée]n[èe]re[rz]?|fais|faire|fabrique[rz]?|r[ée]alise[rz]?|produi[st]|monte[rz]?|anime[rz]?)\b[^.?!,;]{0,40}\b(vid[ée]o|clip|film|court[- ]m[ée]trage|animation)\b/i,MUS=/\b(cr[ée]e[rz]?|compose[rz]?|g[ée]n[èe]re[rz]?|fais|faire|produi[st])\b[^.?!,;]{0,40}\b(musique|chanson|morceau|m[ée]lodie|jingle|instrumental|bande[- ]son|beat)\b/i;
         const ANIM=/\b(fais|fait|faire|rends?|peux tu)\b[^.?!]{0,30}\b(bouger|animer|anime|vivre)\b|\bdonne[rz]? vie\b|\banime[rz]?\b[^.?!]{0,20}\b(photo|image)\b/i;
         const imgJ=att&&att.kind==='image',typeM=att&&att.kind==='video'?null:!/youtu|https?:\/\/|paroles|lyrics|texte d/i.test(raw)?(VID.test(raw)||(imgJ&&ANIM.test(raw))?'video':!att&&MUS.test(raw)?'musique':null):null;
         if(typeM&&!st.horsLigne){JN.log('route',{via:typeM,photo:imgJ||undefined});let image=null;if(imgJ&&typeM==='video'){try{image=att.file||await (await fetch(att.img)).blob()}catch{}}proposerMedia(c,typeM,raw,image);return}}
@@ -686,6 +702,7 @@ async function send(t0){
       wait('Nexus regarde la vidéo…');fichier={name:att.name,kind:'image',text:'',img:att.img}}
     if(att&&att.kind!=='image'&&att.kind!=='video'){const large=/\b(resume|synthese|analyse|explique|traduis|corrige|relis|detaille|tout|entier|complet)\w*/.test(nm(raw));const cp=compresser({name:att.name,text:String(att.text||''),question:raw,budget:large?6000:3500});fichier={name:att.name,text:cp.text};JN.log('compression',{fichier:att.name,avant:cp.avant,apres:cp.apres,methode:cp.methode});if(att.donnee){const nd=nomData(att.name);donnees(c).set(nd,att.donnee);texte=raw+'\n\n[Le fichier complet est aussi disponible pour Python à l\'emplacement /data/'+nd+'. Pour des calculs, statistiques, tris ou graphiques sur ces données, écris un code Python complet (pandas, matplotlib) qui lit ce fichier : il sera exécuté sur l\'appareil de l\'utilisateur et le résultat affiché sous le code.]'}}
     if(att&&att.kind==='image'){wait('Nexus regarde l\'image…');fichier={name:att.name,kind:'image',text:'',img:att.img}}
+    {const dF=TL&&TL.demandeDeFichier&&TL.demandeDeFichier(raw);if(dF&&dF.fmt)texte+='\n\n[Nexus crée lui-même le fichier ('+dF.fmt+') à partir de ta réponse et le propose au téléchargement : écris directement le contenu complet du document (titres, listes, tableaux en Markdown), sans phrase d\'introduction et sans dire que tu ne peux pas créer de fichier.]'}
     const t1=Date.now();LASTVIA=null;
     const reflexionOn=(!!st.reflexion||c.mode==='approfondi')&&!(nm(raw).split(' ').length<=3&&(!dec||dec.cat==='conversation'));if(reflexionOn)wait('Mode approfondi : plusieurs IA travaillent…');st.flux='';let r=await nx.recevoirAutonome({texte,fichier,enLigne:!HL,contexteWeb:web,indice:enLigneVerifie||'',sansLocal:!HL,decision:dec||undefined,onToken:fluxRecevoir(tok),reflexion:reflexionOn});st.flux='';
     
@@ -712,7 +729,7 @@ async function send(t0){
     if(r.outils&&r.outils.length&&!r.panne){if(await executerOutils(c,r,raw,tok))return}
     if(!srcs&&r.sources&&r.sources.length)srcs=r.sources;
     const loc=/^pharmacie-(local|sacoche)$/.test(r.chemin||''),err=!!r.bloque||/panne|quota|hors-ligne|refuse|invalide|nez-|fermee|vide/.test(r.chemin||'');
-    dire(c,{p:loc?'local':'nexus',c:r.texte,err:err?1:0,...(err&&!puterOK&&!loc?{pbtn:1}:{}),...(!loc&&!err&&(LASTVIA||r.cache)?{via:LASTVIA||'cache'}:{}),...(r.reflexion?{reflexion:1}:{}),...(r.cache?{cache:1}:{}),...(!err&&srcs&&srcs.length?{src:srcs.slice(0,6)}:{}),...(!loc&&!err?{ms:Date.now()-t1,ia:LASTVIA||undefined,fn:r.fonctionnalite||undefined,trace:r.trace||undefined,dcat:dec?dec.cat:undefined}:{}),...(!err&&r.choix&&r.choix.length?{choix:r.choix}:{}),...(err&&(r.chemin==='pharmacie-fermee'||r.kind==='network'||!navigator.onLine)?{reseau:1}:{})});
+    dire(c,{p:loc?'local':'nexus',c:r.texte,err:err?1:0,...(err&&!puterOK&&!loc?{pbtn:1}:{}),...(!loc&&!err&&(LASTVIA||r.cache)?{via:LASTVIA||'cache'}:{}),...(r.reflexion?{reflexion:1}:{}),...(r.cache?{cache:1}:{}),...(!err&&srcs&&srcs.length?{src:srcs.slice(0,6)}:{}),...(!loc&&!err?{ms:Date.now()-t1,ia:LASTVIA||undefined,fn:(dec&&dec.f)||r.fonctionnalite||undefined,trace:r.trace||undefined,dcat:dec?dec.cat:undefined}:{}),...(!err&&r.choix&&r.choix.length?{choix:r.choix}:{}),...(err&&(r.chemin==='pharmacie-fermee'||r.kind==='network'||!navigator.onLine)?{reseau:1}:{})});
     if(!err&&!st.routineEnCours)notifier('Nexus a répondu',String(r.texte||'').replace(/[*#_`>|]/g,'').slice(0,140));
     if(!err&&vivant(tok)){const bl=blocsCode(r.texte),b=bl.findIndex(x=>EXE.langageExecutable(x.lg)==='python');if(b>=0&&(att&&att.donnee||donnees(c).size&&/\b(analyse|graphique|courbe|diagramme|histogramme|statistique|moyenne|tableau|donnees)\w*/.test(nm(raw))||/\b(execute|lance|fais tourner|teste|simule|trace)\w*|\bcode python\b.*\b(calcul|affiche)/.test(nm(raw))))executerBloc(c,c.m.length-1,b)}
   }catch(e){L('send_error',{msg:String(e&&e.message||e),pile:String(e&&e.stack||'').slice(0,600)});dire(c,{p:'local',err:1,c:'Un problème inattendu m\'a empêché de répondre. Réessaie ; si cela recommence, signale-le dans Réglages → Aide et contact.'})}
@@ -1576,7 +1593,7 @@ if(a==='plus'){basculerMenu(b);return}
 fermerMenus();
 if(a==='cardok'){await cardOk();return}if(a==='cardalt'){if(st.card){st.card.open=!st.card.open;render()}return}if(a==='cardpick'){cardPick(b.dataset.id);return}if(a==='cardno'){st.card=null;render();return}
 const c=cur0(),m=c&&c.m[b.dataset.i];if(!m)return;
-if(a==='tts')lire(m.c);else if(a==='gd'){avisIA(m,!m.good,false);if(!m.good&&m.dcat&&nx.routeurSens){const u=c.m[+b.dataset.i-1];if(u&&u.r==='user'&&!u.file)nx.routeurSens.apprendre(u.c,m.dcat)}m.good=!m.good;if(m.good)m.bad=false;L('feedback',{bon:m.good,via:m.via||m.p,qtxt:(c.m[b.dataset.i-1]||{}).c?.slice(0,200),atxt:m.c.slice(0,300)});save();render()}else if(a==='re'){await reask(+b.dataset.i)}else if(a==='cp')toast(await copy(m.c)?'Copié':'Copie impossible');
+if(a==='tts')lire(m.c);else if(a==='gd'){if(m.imgIA&&!m.err)noterAvisCrea(cleCrea(m.imgIA.fournisseur,m.imgIA.modele),m.good?0:1,m.good?1:m.bad?-1:0);avisIA(m,!m.good,false);if(!m.good&&m.dcat&&nx.routeurSens){const u=c.m[+b.dataset.i-1];if(u&&u.r==='user'&&!u.file)nx.routeurSens.apprendre(u.c,m.dcat)}m.good=!m.good;if(m.good)m.bad=false;L('feedback',{bon:m.good,via:m.via||m.p,qtxt:(c.m[b.dataset.i-1]||{}).c?.slice(0,200),atxt:m.c.slice(0,300)});save();render()}else if(a==='re'){await reask(+b.dataset.i)}else if(a==='cp')toast(await copy(m.c)?'Copié':'Copie impossible');
 else if(a==='sv'){const ex=(st.saved||[]).find(s=>s.c===m.c&&s.conv===c.id);if(ex){toast('Déjà dans « Sauvegardés » (historique)');return}st.saved=[...(st.saved||[]),{id:Date.now(),d:Date.now(),t:(c.t||m.c.slice(0,40)),c:m.c,p:m.p,conv:c.id}];S.s('saved',st.saved);toast('Sauvegardé : retrouve-le dans l\'historique')}
 else if(a==='dl')showDl(+b.dataset.i);
 else if(a==='fdl'||a==='fpart')actionFichier(a,c,+b.dataset.i,b.dataset.f||'');
@@ -1594,7 +1611,7 @@ else if(a==='pascompris'){if(st.busy)return;const i=+b.dataset.i,u=c.m[i];if(!u|
   const mots=x=>String(x).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean),avant=mots(u.c),apres=new Set(mots(u.compris||''));const l=new Set(S.g('sanscorr',[]));for(const w of avant)if(!apres.has(w))l.add(w);S.s('sanscorr',[...l].slice(-300));
   JN.log('pas_compris',{mots:[...l].slice(-5)});IMG.supprimer(idsImages({m:c.m.slice(i)}));const t=u.c;c.m.splice(i);nx.chargerConversation(paires(c));save();render();send(t);return}
 else if(a==='edit'){if(st.busy)return;const i=+b.dataset.i,apres=c.m.length-i-1;if(apres>1&&!confirm('Modifier ce message efface les '+apres+' messages qui suivent. Continuer ?'))return;IMG.supprimer(idsImages({m:c.m.slice(i)}));c.m.splice(i);nx.chargerConversation(paires(c));save();render();const inp=$('#in');inp.value=m.c;inp.dispatchEvent(new Event('input'));inp.focus();try{inp.setSelectionRange(inp.value.length,inp.value.length)}catch{}JN.log('message_modifie',{})}
-else{avisIA(m,false,!m.bad);m.bad=!m.bad;if(m.bad)m.good=false;L('feedback',{bad:m.bad,p:m.p,via:m.via,qtxt:(c.m[b.dataset.i-1]||{}).c?.slice(0,200),atxt:m.c.slice(0,300)});save();render()}};
+else{if(m.imgIA&&!m.err)noterAvisCrea(cleCrea(m.imgIA.fournisseur,m.imgIA.modele),m.bad?0:-1,m.bad?-1:m.good?1:0);avisIA(m,false,!m.bad);m.bad=!m.bad;if(m.bad)m.good=false;L('feedback',{bad:m.bad,p:m.p,via:m.via,qtxt:(c.m[b.dataset.i-1]||{}).c?.slice(0,200),atxt:m.c.slice(0,300)});save();render()}};
 g('dlmenu').addEventListener('click',async e=>{const b=e.target.closest('button');if(e.target.id==='dlmenu'||(b&&!b.dataset.fmt)){g('dlmenu').style.display='none';return}if(b&&b.dataset.fmt){g('dlmenu').style.display='none';await exportMsg(b.dataset.fmt)}});
 $('#hl').onclick=e=>{const pm=e.target.closest('[data-pjmove]');if(pm){fermerMenus();rangerDansProjet(st.convs.find(x=>x.id==pm.dataset.pjmove));return}const pl=e.target.closest('[data-a="plus"]');if(pl){e.stopPropagation();basculerMenu(pl);return}fermerMenus();if(LARGE.matches)setTimeout(rhist,0);const pn=e.target.closest('[data-pin]');if(pn){const c=st.convs.find(x=>x.id==pn.dataset.pin);if(c){c.pin=!c.pin||undefined;save();rhist();toast(c.pin?'📌 Conversation épinglée':'Conversation désépinglée')}return}const rn=e.target.closest('[data-ren]');if(rn){const c=st.convs.find(x=>x.id==rn.dataset.ren);if(c){const t=prompt('Nouveau nom de la conversation :',c.t||'');if(t!==null&&t.trim()){c.t=t.trim().slice(0,80);save();rhist()}}return}const sh=e.target.closest('[data-sh]');if(sh){partager(st.convs.find(c=>c.id==sh.dataset.sh));return}const ex=e.target.closest('[data-exp]');if(ex){exporterConversation(st.convs.find(c=>c.id==ex.dataset.exp));return}const d=e.target.closest('[data-del]');if(d){if(!confirm('Supprimer cette conversation ? Elle sera effacée de cet appareil.'))return;const gone=st.convs.find(c=>c.id==d.dataset.del);if(gone)IMG.supprimer(idsImages(gone));st.convs=st.convs.filter(c=>c.id!=d.dataset.del);if(st.cur==d.dataset.del)st.cur=null;save();rhist();return}const o=e.target.closest('[data-o]');if(o){pf=null;chip();st.cur=+o.dataset.o;{const c0=cur0();if(c0&&c0.nonLu){delete c0.nonLu}}nx.chargerConversation(paires(cur0()));setTimeout(majModes,0);save();render();view('chat');rehydrater(cur0())}};
 $('#stock').onclick=async e=>{const del=e.target.closest('[data-svdel]');if(del){st.saved=(st.saved||[]).filter(s=>s.id!=del.dataset.svdel);S.s('saved',st.saved);rhist();toast('Supprimé');return}const cp=e.target.closest('[data-svcp]');if(cp){const s=(st.saved||[]).find(x=>x.id==cp.dataset.svcp);if(s)toast(await copy(s.c)?'Copié':'Copie impossible')}};

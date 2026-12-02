@@ -479,10 +479,10 @@ export const FORMATS_FICHIER = {
   xml: { ext: 'xml', label: 'XML' }, rtf: { ext: 'rtf', label: 'RTF' }
 };
 const MOTS_FORMAT = [
-  [/\b(?:word|docx?|\.docx?)\b/, 'docx'], [/\b(?:pdf|\.pdf)\b/, 'pdf'], [/\b(?:excel|xlsx|xls|\.xlsx)\b/, 'xlsx'], [/\b(?:csv|\.csv)\b/, 'csv'],
+  [/\b(?:word|world|wrod|worde|docx?|\.docx?)\b/, 'docx'], [/\b(?:pdf|\.pdf)\b/, 'pdf'], [/\b(?:excel|exel|excell|exell|xlsx|xls|\.xlsx)\b/, 'xlsx'], [/\b(?:csv|\.csv)\b/, 'csv'],
   [/\b(?:txt|\.txt|texte brut|fichier texte)\b/, 'txt'], [/\b(?:markdown|\.md|md)\b/, 'md'], [/\b(?:json|\.json)\b/, 'json'],
   [/\b(?:html|\.html|page web)\b/, 'html'], [/\b(?:odt|\.odt|libreoffice writer|opendocument texte|open ?office texte)\b/, 'odt'],
-  [/\b(?:ods|\.ods|libreoffice calc|opendocument tableur)\b/, 'ods'], [/\b(?:powerpoint|power point|pptx?|\.pptx|diaporama)\b/, 'pptx'],
+  [/\b(?:ods|\.ods|libreoffice calc|opendocument tableur)\b/, 'ods'], [/\b(?:powerpoint|power point|powerpoin|power-point|pptx?|\.pptx|diaporama)\b/, 'pptx'],
   [/\b(?:srt|\.srt|fichier de sous[- ]titres|sous[- ]titres)\b/, 'srt'], [/\b(?:xml|\.xml)\b/, 'xml'], [/\b(?:rtf|\.rtf)\b/, 'rtf']
 ];
 // Formats qu'on ne sait pas créer : on le dit franchement au lieu de faire semblant.
