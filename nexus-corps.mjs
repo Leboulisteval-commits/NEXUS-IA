@@ -2596,15 +2596,22 @@ export async function appelPersoSimple({ url, apiKey, model, messages, fetchFn, 
 // ---------- Clés perso : les modèles qui ne sont PAS de conversation servent aussi (images, transcription) ----------
 // Un modèle de chaque clé est rangé dans sa fonction d'après son nom. Ils passent AVANT les quotas gratuits pour leur fonction ;
 // en cas d'échec (crédit, refus, format), Nexus repasse aux suivants sans rien demander.
-const RX_IMAGES = /(dall-?e|gpt-image|imagen-|(?:^|[-_/])flux|sdxl|stable-?diffusion|(?:^|[-_/])sd-?3|playground-v|ideogram|recraft|seedream|kandinsky|hidream|qwen-image|grok-[\w.-]*image|image-gen|hunyuan-?image|cogview|juggernaut|dreamshaper)/i;
+const RX_IMAGES = /(dall-?e|gpt-image|imagen|stable-image|(?:^|[-_/])flux|sdxl|stable-?diffusion|(?:^|[-_/])sd-?3|playground-v|ideogram|recraft|seedream|kandinsky|hidream|qwen-image|grok-[\w.-]*image|image-gen|hunyuan-?image|cogview|juggernaut|dreamshaper)/i;
 const RX_PAS_IMAGES = /(vision|-vl\b|image-to-text|img2txt|caption|edit|inpaint|upscal|embed|detect|segment|ocr)/i;
-const RX_TRANSCRIPTION = /(whisper|transcri|speech-to-text|(?:^|[-_/])stt\b|(?:^|[-_/])asr\b|canary-|parakeet)/i;
-const RX_VIDEO = /(sora|veo-|(?:^|[-_/])video|wan-?2|kling|hailuo|seedance|ltx-?video|runway|(?:^|[-_/])gen-?4|(?:^|[-_/])ray-|mochi|hunyuan-?video|cogvideo|pika)/i;
+const RX_TRANSCRIPTION = /(whisper|transcri|speech-to-text|(?:^|[-_/])stt\b|(?:^|[-_/])asr\b|canary-|parakeet|scribe)/i;
+const RX_VIDEO = /(sora|veo-?\d|veo-|(?:^|[-_/])video|wan-?2|kling|hailuo|seedance|ltx-?video|runway|(?:^|[-_/])gen-?4|(?:^|[-_/])ray-|mochi|hunyuan-?video|cogvideo|pika)/i;
 const RX_MUSIQUE = /(lyria|music|musicgen|stable-?audio|suno|udio|ace-?step|riffusion)/i;
 const RX_VOIX = /(tts|text-to-speech|(?:^|[-_/])speech|playai|kokoro|orpheus|eleven|aura-|sonic)/i;
 export function modelesParFonction(ids = []) {
-  const out = { images: [], retouche: [], transcription: [], video: [], musique: [], voix: [] };
+  const out = { images: [], retouche: [], transcription: [], video: [], musique: [], voix: [], detection: [], live: [], comprehensionVideo: [] };
   for (const brut of ids || []) { const id = String(brut && brut.id || brut || ""); if (!id) continue;
+    // Analyse (pas une création) : détecteurs de contenus faits par IA, compréhension de vidéos, conversation vocale en direct
+    if (/(synthetic|deepfake|ai-generated|fake)[\w.-]*detect|detect[\w.-]*(synthetic|deepfake|ai-generated|fake)/i.test(id)) { out.detection.push(id); continue; }
+    if (/cosmos[\w.-]*reason/i.test(id)) { out.comprehensionVideo.push(id); continue; }
+    if (/(?:^|[-_/])live(?:$|[-_/])|native-audio|realtime/i.test(id) && !/transcri/i.test(id)) { out.live.push(id); continue; }
+    if (/detect|classif|guard|safety|moderat|shield|reward|embed|rerank|understand|caption|watermark|(?:^|[-_/])live(?:$|[-_/])/i.test(id)) continue; // filtre ou temps réel : pas une création
+    if (/^cosmos\//.test(id)) { out.video.push(id); out.images.push(id); continue; } // Cosmos (NVIDIA) : vidéos et images
+    if (/^genai\//.test(id)) { if (/flux|stable-diffusion|sdxl|sd3/i.test(id)) out.images.push(id); continue; }
     if (RX_VIDEO.test(id) && !/understand|caption|vision|-vl\b|embed/i.test(id)) out.video.push(id);
     else if (RX_MUSIQUE.test(id) && !/embed|caption/i.test(id)) out.musique.push(id);
     else if (/gemini-[\w.-]*-image(?!n)/i.test(id) && !/vision/i.test(id)) { out.images.push(id); out.retouche.push(id); } // Gemini qui dessine (et retouche) une image
@@ -2613,18 +2620,48 @@ export function modelesParFonction(ids = []) {
     else if (RX_TRANSCRIPTION.test(id) && !/tts|text-to-speech/i.test(id)) out.transcription.push(id);
     else if (RX_VOIX.test(id) && !/transcri|whisper|speech-to-text|stt/i.test(id)) out.voix.push(id); }
   // Le meilleur d'abord (qualité connue), puis l'ordre du fournisseur
-  const noteImg = (m) => (/gpt-image|gemini-[\w.-]*-image/i.test(m) ? 9 : /imagen-?4|flux[-_.]?(?:1[-_.])?(?:1\.1-)?pro|flux-2-pro|ideogram|recraft|seedream/i.test(m) ? 8 : /dall-?e-?3|imagen|flux[-_.]?(?:1[-_.])?dev|flux-2/i.test(m) ? 7 : /sdxl|sd-?3|stable/i.test(m) ? 5 : /schnell|dall-?e-?2|turbo|lite|mini/i.test(m) ? 4 : 6);
+  const noteImg = (m) => (/^cosmos\//.test(m) ? 3 : /gpt-image|gemini-[\w.-]*-image/i.test(m) ? 9 : /imagen-?4|flux[-_.]?(?:1[-_.])?(?:1\.1-)?pro|flux-2-pro|ideogram|recraft|seedream/i.test(m) ? 8 : /dall-?e-?3|imagen|flux[-_.]?(?:1[-_.])?dev|flux-2/i.test(m) ? 7 : /sdxl|sd-?3|stable/i.test(m) ? 5 : /schnell|dall-?e-?2|turbo|lite|mini/i.test(m) ? 4 : 6);
   const noteStt = (m) => (/gpt-4o(?!-mini).*transcri/i.test(m) ? 9 : /large-v3(?!-turbo)/i.test(m) ? 8 : /large-v3-turbo|gpt-4o-mini.*transcri/i.test(m) ? 7 : /whisper/i.test(m) ? 6 : 5);
   out.images.sort((a, b) => noteImg(b) - noteImg(a)); out.transcription.sort((a, b) => noteStt(b) - noteStt(a));
   return out;
 }
+/** Modèle Gemini capable de regarder une vidéo entière (images et son) : un Flash ou un Pro « normal ». */
+export function modeleVideoGoogle(ids = []) {
+  const l = (ids || []).map((x) => String(x && x.id || x || "").replace(/^models\//, "")).filter((m) => /^gemini-\d[\w.]*-(flash|pro)(-latest|-preview[\w-]*|-\d+)?$/i.test(m) && !/image|tts|audio|live|lite|thinking|exp/i.test(m));
+  const v = (m) => parseFloat((m.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0) * 10 + (/flash/i.test(m) ? 1 : 0) - (/preview/i.test(m) ? 0.5 : 0);
+  return l.sort((a, b) => v(b) - v(a))[0] || null;
+}
+/** Compréhension d'une vidéo envoyée : la vidéo entière (images et son) est jointe à la question.
+ *  Google Gemini (moins de 18 Mo) ou Cosmos Reason (NVIDIA). -> texte de la réponse. */
+export async function comprendreVideoPerso({ url, apiKey, model, fichier, question, fetchFn, timeoutMs = 180000 }) {
+  const ff = fetchFn || ((...a) => fetch(...a)), ctrl = new AbortController(), tm = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    if (!fichier || fichier.size > 18e6) throw Object.assign(new Error("vidéo trop lourde pour être envoyée entière"), { status: 413 });
+    const du = await versDataUrl(fichier), mime = fichier.type || "video/mp4", b64 = du.split(",")[1];
+    const q = String(question || "Décris cette vidéo.").slice(0, 4000) + "\n\nRéponds en français.";
+    if (estGoogle(url)) {
+      const r = await ff("https://generativelanguage.googleapis.com/v1beta/models/" + String(model).replace(/^models\//, "") + ":generateContent", { method: "POST", headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ inlineData: { mimeType: mime, data: b64 } }, { text: q }] }] }), signal: ctrl.signal });
+      if (!r.ok) throw await lireErreur(r); const d = await r.json();
+      const tx = ((d.candidates || [])[0]?.content?.parts || []).map((p) => p.text || "").join("").trim();
+      if (!tx) throw Object.assign(new Error("réponse vide"), { status: 502 }); return tx;
+    }
+    // Cosmos Reason (format OpenAI, la vidéo en « video_url »)
+    const r = await ff(basePerso(url) + "/chat/completions", { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ model, max_tokens: 2048, messages: [{ role: "user", content: [{ type: "video_url", video_url: { url: "data:" + mime + ";base64," + b64 } }, { type: "text", text: q }] }] }), signal: ctrl.signal });
+    if (!r.ok) throw await lireErreur(r); const d = await r.json(), tx = String(d.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+    if (!tx) throw Object.assign(new Error("réponse vide"), { status: 502 }); return tx;
+  } finally { clearTimeout(tm); }
+}
 const basePerso = (url) => String(url || "").replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
 /** Crée une image avec la clé de l'utilisateur (format commun /images/generations). -> URL de l'image (data: ou https:). */
-export async function genererImagePerso({ url, apiKey, model, prompt, fetchFn, timeoutMs = 90000 }) {
+export async function genererImagePerso({ url, apiKey, model, prompt, reglages = {}, fetchFn, timeoutMs = 120000 }) {
   const ff = fetchFn || ((...a) => fetch(...a)), ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    if (estGoogle(url)) return await imageGoogle({ ff, apiKey, model, prompt, signal: ctrl.signal });
-    if (estReplicate(url)) return await versDataUrl(await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), aspect_ratio: "1:1" }, signal: ctrl.signal }));
+    if (estGoogle(url)) return await imageGoogle({ ff, apiKey, model, prompt, R: reglages, signal: ctrl.signal });
+    if (estReplicate(url)) return await versDataUrl(await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), aspect_ratio: reglages.format || "1:1", ...(reglages.eviter ? { negative_prompt: reglages.eviter } : {}), ...(reglages.graine != null ? { seed: reglages.graine } : {}) }, signal: ctrl.signal }));
+    if (estNvidia(url) && /^genai\//.test(model)) return await imageNvidia({ ff, apiKey, model, prompt, signal: ctrl.signal });
+    if (estNvidia(url) && /^cosmos\//.test(model)) return await versDataUrl(await videoCosmos({ ff, apiKey, model, prompt: String(prompt).slice(0, 2000), R: reglages, image: true, signal: ctrl.signal }));
+    if (estStability(url)) return await imageStability({ ff, apiKey, model, prompt, R: reglages, signal: ctrl.signal });
+    if (estFal(url)) return await versDataUrl(await fal({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), ...(reglages.format ? { aspect_ratio: reglages.format } : {}), ...(reglages.eviter ? { negative_prompt: reglages.eviter } : {}), ...(reglages.graine != null ? { seed: reglages.graine } : {}) }, signal: ctrl.signal }));
     const corps = { model, prompt: String(prompt).slice(0, 3000), n: 1, size: "1024x1024", ...(/dall-?e/i.test(model) ? { response_format: "b64_json" } : {}) };
     const r = await ff(basePerso(url) + "/images/generations", { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" }, body: JSON.stringify(corps), signal: ctrl.signal });
     const d = await r.json().catch(() => ({}));
@@ -2643,9 +2680,9 @@ export const definirRelaisAdaptateurs = (u) => { RELAIS_ADAPTATEURS = String(u |
 const estReplicate = (url) => /api\.replicate\.com/.test(String(url || ""));
 // Catalogue des modèles officiels connus (Replicate ne donne pas de liste courte : des centaines de milliers de modèles publics)
 export const CATALOGUE_REPLICATE = ["black-forest-labs/flux-1.1-pro", "google/imagen-4", "ideogram-ai/ideogram-v3-turbo", "black-forest-labs/flux-schnell", "black-forest-labs/flux-kontext-pro", "google/veo-3", "kwaivgi/kling-v2.1", "minimax/hailuo-02", "wan-video/wan-2.2-t2v-fast", "meta/musicgen", "minimax/music-1.5", "minimax/speech-02-turbo"];
-async function viaRelais(ff, { url, key, methode = "POST", corps = null, auth = "bearer", prefer = "" }) {
+async function viaRelais(ff, { url, key, methode = "POST", corps = null, auth = "bearer", prefer = "", formulaire = null, accept = "" }) {
   if (!RELAIS_ADAPTATEURS) throw Object.assign(new Error("le relais Nexus n'est pas joignable"), { status: 0 });
-  const r = await ff(RELAIS_ADAPTATEURS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "persohttp", url, key, methode, auth, ...(corps ? { corps: JSON.stringify(corps) } : {}), ...(prefer ? { prefer } : {}) }) });
+  const r = await ff(RELAIS_ADAPTATEURS, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "persohttp", url, key, methode, auth, ...(corps ? { corps: JSON.stringify(corps) } : {}), ...(formulaire ? { formulaire } : {}), ...(prefer ? { prefer } : {}), ...(accept ? { accept } : {}) }) });
   return r;
 }
 async function replicate({ ff, apiKey, model, input, signal, maxMs = 10 * 60e3, surProgres = null }) {
@@ -2660,12 +2697,74 @@ async function replicate({ ff, apiKey, model, input, signal, maxMs = 10 * 60e3, 
   if (!sortie || typeof sortie !== "string") throw Object.assign(new Error("résultat vide"), { status: 502 });
   const f = await viaRelais(ff, { url: sortie, key: "", methode: "GET" }); if (!f.ok) throw await lireErreur(f); return await f.blob();
 }
+// ---- Adaptateur NVIDIA (images) : la liste de la clé ne montre que la conversation ; les générateurs d'images sont derrière
+// une autre adresse (ai.api.nvidia.com/v1/genai/…). On les ajoute (préfixe « genai/ ») ; leur accès est vérifié au 1er usage.
+const estNvidia = (url) => /integrate\.api\.nvidia\.com/.test(String(url || ""));
+export const CATALOGUE_NVIDIA_VISUEL = ["genai/black-forest-labs/flux.1-dev", "genai/stabilityai/stable-diffusion-3-medium", "genai/black-forest-labs/flux.1-schnell", "cosmos/nvidia/cosmos3-nano"];
+/** Modèles qu'un fournisseur propose mais ne liste pas (adaptateurs) : ajoutés à sa liste pour être rangés par fonction. */
+export const catalogueSupplementaire = (url) => (estNvidia(url) ? CATALOGUE_NVIDIA_VISUEL : catalogueSupplementaireTous(url));
+async function imageNvidia({ ff, apiKey, model, prompt, signal }) {
+  const u = "https://ai.api.nvidia.com/v1/genai/" + model.replace(/^genai\//, ""), schnell = /schnell|turbo/i.test(model);
+  const corps = /stable-diffusion-3|sd3/i.test(model) ? { prompt: String(prompt).slice(0, 1500), aspect_ratio: "1:1", cfg_scale: 5, steps: 30, seed: 0 } : { prompt: String(prompt).slice(0, 1500), width: 1024, height: 1024, steps: schnell ? 4 : 28, cfg_scale: schnell ? 0 : 3.5, seed: 0, mode: "base" };
+  let r = null;
+  try { r = await ff(u, { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(corps), signal }); }
+  catch (e) { if (!RELAIS_ADAPTATEURS) throw e; }
+  if (!r) r = await viaRelais(ff, { url: u, key: apiKey, corps });   // navigateur bloqué : par le relais (v17)
+  if (!r.ok) throw await lireErreur(r);
+  const d = await r.json().catch(() => ({})), b64 = d.artifacts?.[0]?.base64 || d.image || d.images?.[0];
+  if (d.artifacts?.[0]?.finishReason && !/SUCCESS/i.test(d.artifacts[0].finishReason)) throw Object.assign(new Error("image refusée par le filtre de NVIDIA"), { status: 400 });
+  if (!b64) throw Object.assign(new Error("image vide"), { status: 502 });
+  return /^data:/.test(b64) ? b64 : "data:image/jpeg;base64," + b64;
+}
+// ---- Adaptateur fal.ai : file d'attente (queue.fal.run), clé « Key … » ; par le relais (le navigateur est souvent bloqué) ----
+const estFal = (url) => /(^|\.)fal\.(run|ai)/.test(String(url || "").replace(/^https?:\/\//, ""));
+export const CATALOGUE_FAL = ["fal-ai/flux-pro/v1.1", "fal-ai/imagen4/preview", "fal-ai/recraft/v3/text-to-image", "fal-ai/flux/schnell", "fal-ai/flux-pro/kontext", "fal-ai/veo3", "fal-ai/kling-video/v2.1/standard/text-to-video", "fal-ai/minimax/hailuo-02/standard/text-to-video", "fal-ai/wan/v2.2-a14b/text-to-video", "fal-ai/lyria2", "fal-ai/stable-audio"];
+async function fal({ ff, apiKey, model, input, signal, maxMs = 10 * 60e3, surProgres = null }) {
+  const t0 = Date.now(), appel = (url, methode = "GET", corps = null) => viaRelais(ff, { url, key: apiKey, methode, corps, auth: "key" });
+  let r = await appel("https://queue.fal.run/" + model, "POST", input); if (!r.ok) throw await lireErreur(r);
+  const dep = await r.json(), statut = dep.status_url || ("https://queue.fal.run/" + model + "/requests/" + dep.request_id + "/status"), resultat = dep.response_url || ("https://queue.fal.run/" + model + "/requests/" + dep.request_id);
+  for (;;) { const s2 = await appel(statut); if (!s2.ok) throw await lireErreur(s2); const e = await s2.json(); if (/COMPLETED/i.test(e.status || "")) break; if (/FAILED|ERROR/i.test(e.status || "")) throw Object.assign(new Error("refusé par le fournisseur"), { status: 400 });
+    if (Date.now() - t0 > maxMs) throw Object.assign(new Error("trop long à préparer"), { status: 408 }); surProgres && surProgres(null); await attendre(4000, signal); }
+  const fr = await appel(resultat); if (!fr.ok) throw await lireErreur(fr); const d = await fr.json();
+  const sortie = d.video?.url || d.images?.[0]?.url || d.image?.url || d.audio_file?.url || d.audio?.url || d.output?.url; if (!sortie) throw Object.assign(new Error("résultat vide"), { status: 502 });
+  const f = await viaRelais(ff, { url: sortie, key: "", methode: "GET" }); if (!f.ok) throw await lireErreur(f); return await f.blob();
+}
+// ---- Adaptateur Stability AI : images (Ultra, Core, SD 3.5) en formulaire ; réponse = l'image elle-même ----
+const estStability = (url) => /api\.stability\.ai/.test(String(url || ""));
+export const CATALOGUE_STABILITY = ["stable-image-ultra", "stable-image-core", "sd3.5-large", "sd3.5-large-turbo", "sd3.5-medium"];
+async function imageStability({ ff, apiKey, model, prompt, R = {}, signal }) {
+  const route = /ultra/.test(model) ? "ultra" : /core/.test(model) ? "core" : "sd3", champs = { prompt: String(prompt).slice(0, 10000), output_format: "png" };
+  if (route === "sd3") champs.model = model; if (R.format) champs.aspect_ratio = R.format; if (R.eviter) champs.negative_prompt = R.eviter; if (R.graine != null) champs.seed = String(Math.round(R.graine));
+  const u = "https://api.stability.ai/v2beta/stable-image/generate/" + route;
+  let r = null;
+  try { const fd = new FormData(); for (const [k, v] of Object.entries(champs)) fd.append(k, v); r = await ff(u, { method: "POST", headers: { Authorization: "Bearer " + apiKey, Accept: "image/*" }, body: fd, signal }); }
+  catch (e) { if (!RELAIS_ADAPTATEURS) throw e; }
+  if (!r) r = await viaRelais(ff, { url: u, key: apiKey, formulaire: { champs }, accept: "image/*" });
+  if (!r.ok) throw await lireErreur(r);
+  return await versDataUrl(await r.blob());
+}
+// ---- Adaptateur ElevenLabs : voix naturelles, transcription (Scribe) ; clé « xi-api-key » ----
+const estEleven = (url) => /api\.elevenlabs\.io/.test(String(url || ""));
+let VOIX_ELEVEN = null;
+async function appelEleven(ff, apiKey, chemin, { methode = "GET", json = null, formulaire = null, signal = null } = {}) {
+  const u = "https://api.elevenlabs.io/v1" + chemin; let r = null;
+  try { const o = { method: methode, headers: { "xi-api-key": apiKey }, signal };
+    if (json) { o.headers["Content-Type"] = "application/json"; o.body = JSON.stringify(json); }
+    if (formulaire) { const fd = new FormData(); for (const [k, v] of Object.entries(formulaire.champs || {})) fd.append(k, v); for (const [k, f] of Object.entries(formulaire.fichiers || {})) fd.append(k, f, f.name || "audio.webm"); o.body = fd; }
+    r = await ff(u, o); }
+  catch (e) { if (!RELAIS_ADAPTATEURS || (signal && signal.aborted)) throw e; }
+  if (!r) { let fo = null; if (formulaire) { fo = { champs: formulaire.champs || {}, fichiers: {} }; for (const [k, f] of Object.entries(formulaire.fichiers || {})) fo.fichiers[k] = { b64: (await versDataUrl(f)).split(",")[1], type: f.type || "application/octet-stream", nom: f.name || "fichier" }; }
+    r = await viaRelais(ff, { url: u, key: apiKey, methode, corps: json, formulaire: fo, auth: "xi-api-key" }); }
+  if (!r.ok) throw await lireErreur(r); return r;
+}
+/** Modèles qu'un fournisseur propose mais ne liste pas (adaptateurs) : ajoutés à sa liste pour être rangés par fonction. */
+export const catalogueSupplementaireTous = (url) => estFal(url) ? CATALOGUE_FAL : estStability(url) ? CATALOGUE_STABILITY : [];
 const versDataUrl = async (blob) => { const b = new Uint8Array(await blob.arrayBuffer()); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return "data:" + (blob.type || "application/octet-stream") + ";base64," + btoa(s); };
 // Google natif : Imagen (:predict) ou Gemini qui dessine (:generateContent avec une image en sortie, et une photo en entrée pour retoucher)
-async function imageGoogle({ ff, apiKey, model, prompt, image = null, signal }) {
+async function imageGoogle({ ff, apiKey, model, prompt, image = null, R: RG = {}, signal }) {
   const R = "https://generativelanguage.googleapis.com/v1beta/models/" + String(model).replace(/^models\//, ""), H = { "x-goog-api-key": apiKey, "Content-Type": "application/json" };
   if (/imagen/i.test(model) && !image) {
-    const r = await ff(R + ":predict", { method: "POST", headers: H, body: JSON.stringify({ instances: [{ prompt: String(prompt).slice(0, 2000) }], parameters: { sampleCount: 1 } }), signal });
+    const r = await ff(R + ":predict", { method: "POST", headers: H, body: JSON.stringify({ instances: [{ prompt: String(prompt).slice(0, 2000) }], parameters: { sampleCount: 1, ...(RG.format && ["1:1", "3:4", "4:3", "9:16", "16:9"].includes(RG.format) ? { aspectRatio: RG.format } : {}) } }), signal });
     if (!r.ok) throw await lireErreur(r); const d = await r.json(), p = (d.predictions || [])[0];
     if (!p || !p.bytesBase64Encoded) throw Object.assign(new Error("image vide (refusée par le filtre du fournisseur ?)"), { status: 502 });
     return "data:" + (p.mimeType || "image/png") + ";base64," + p.bytesBase64Encoded;
@@ -2685,6 +2784,7 @@ export async function retoucherImagePerso({ url, apiKey, model, image, prompt, f
   const ff = fetchFn || ((...a) => fetch(...a)), ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     if (estGoogle(url)) return await imageGoogle({ ff, apiKey, model, prompt, image, signal: ctrl.signal });
+    if (estFal(url)) { const d = await versDataUrl(image); return await versDataUrl(await fal({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), image_url: d }, signal: ctrl.signal })); }
     if (estReplicate(url)) { const d = await versDataUrl(image); return await versDataUrl(await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), input_image: d, image: d }, signal: ctrl.signal })); }
     const fd = new FormData(); fd.append("model", model); fd.append("prompt", String(prompt).slice(0, 3000)); fd.append("image", image, image.name || "photo.png"); if (/dall-?e/i.test(model)) fd.append("response_format", "b64_json");
     const r = await ff(basePerso(url) + "/images/edits", { method: "POST", headers: { Authorization: "Bearer " + apiKey }, body: fd, signal: ctrl.signal });
@@ -2698,34 +2798,74 @@ export async function retoucherImagePerso({ url, apiKey, model, image, prompt, f
  * Crée une vidéo avec la clé de l'utilisateur. Deux formats : OpenAI (Sora : /videos puis suivi) et Google (Veo : predictLongRunning).
  * Une vidéo prend 1 à 5 min : surProgres(pourcentage|null) est appelé pendant l'attente. -> Blob (vidéo mp4)
  */
-export async function genererVideoPerso({ url, apiKey, model, prompt, secondes = 8, fetchFn, surProgres = null, signal = null, maxMs = 10 * 60e3 }) {
-  const ff = fetchFn || ((...a) => fetch(...a)), t0 = Date.now(), pas = (ms) => attendre(ms, signal);
-  if (estReplicate(url)) return await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000) }, signal, maxMs, surProgres });
+/**
+ * Crée une vidéo avec la clé de l'utilisateur. Formats : OpenAI (Sora), Google (Veo), NVIDIA (Cosmos), Replicate, fal.
+ * reglages (tous FACULTATIFS : un réglage absent n'est pas envoyé, le fournisseur garde sa valeur par défaut) :
+ *   duree (s), format ("16:9" | "9:16" | "1:1" | "4:3" | "3:4"), qualite (256 | 480 | 720 | 1080), fps, fidelite (respect de la demande),
+ *   etapes (finesse), eviter (ce qu'on ne veut pas voir), graine (pour refaire la même), image (Blob : animer une photo).
+ * Une vidéo prend de quelques secondes à plusieurs minutes : surProgres(pourcentage|null) est appelé pendant l'attente. -> Blob (mp4)
+ */
+export async function genererVideoPerso({ url, apiKey, model, prompt, reglages = {}, secondes = null, fetchFn, surProgres = null, signal = null, maxMs = 10 * 60e3 }) {
+  const ff = fetchFn || ((...a) => fetch(...a)), t0 = Date.now(), pas = (ms) => attendre(ms, signal), R0 = { ...(reglages || {}) };
+  if (secondes && R0.duree == null) R0.duree = secondes;
+  const p = String(prompt).slice(0, 2000), def = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== "" && !Number.isNaN(v)));
+  const imgB64 = R0.image ? (await versDataUrl(R0.image)) : null;
+  if (estNvidia(url) && /^cosmos\//.test(model)) return await videoCosmos({ ff, apiKey, model, prompt: p, R: R0, signal });
+  if (estReplicate(url)) return await replicate({ ff, apiKey, model, input: def({ prompt: p, duration: R0.duree, aspect_ratio: R0.format, negative_prompt: R0.eviter, seed: R0.graine, fps: R0.fps, resolution: R0.qualite ? R0.qualite + "p" : null, image: imgB64, start_image: imgB64 }), signal, maxMs, surProgres });
+  if (estFal(url)) { const out = await fal({ ff, apiKey, model, input: def({ prompt: p, duration: R0.duree != null ? String(Math.round(R0.duree)) : null, aspect_ratio: R0.format, negative_prompt: R0.eviter, seed: R0.graine, resolution: R0.qualite ? R0.qualite + "p" : null, image_url: imgB64, cfg_scale: R0.fidelite }), signal, maxMs, surProgres }); return out; }
   if (estGoogle(url)) {
     const H = { "x-goog-api-key": apiKey, "Content-Type": "application/json" }, R = racineGoogle(url);
-    const r = await ff(R + "/models/" + model.replace(/^models\//, "") + ":predictLongRunning", { method: "POST", headers: H, body: JSON.stringify({ instances: [{ prompt: String(prompt).slice(0, 2000) }] }), signal });
+    const inst = { prompt: p }; if (imgB64) inst.image = { bytesBase64Encoded: imgB64.split(",")[1], mimeType: (R0.image.type || "image/png") };
+    const parametres = def({ aspectRatio: /^(16:9|9:16)$/.test(R0.format || "") ? R0.format : null, durationSeconds: R0.duree != null ? Math.round(R0.duree) : null, negativePrompt: R0.eviter, resolution: R0.qualite ? (R0.qualite >= 1080 ? "1080p" : "720p") : null, seed: R0.graine });
+    const r = await ff(R + "/models/" + model.replace(/^models\//, "") + ":predictLongRunning", { method: "POST", headers: H, body: JSON.stringify({ instances: [inst], ...(Object.keys(parametres).length ? { parameters: parametres } : {}) }), signal });
     if (!r.ok) throw await lireErreur(r);
     const op = await r.json(); let etat = op;
     while (!etat.done) { if (Date.now() - t0 > maxMs) throw Object.assign(new Error("vidéo trop longue à préparer"), { status: 408 }); await pas(8000); surProgres && surProgres(null);
-      const s = await ff(R + "/" + op.name, { headers: { "x-goog-api-key": apiKey }, signal }); if (!s.ok) throw await lireErreur(s); etat = await s.json(); }
+      const s2 = await ff(R + "/" + op.name, { headers: { "x-goog-api-key": apiKey }, signal }); if (!s2.ok) throw await lireErreur(s2); etat = await s2.json(); }
     if (etat.error) throw Object.assign(new Error(etat.error.message || "vidéo refusée"), { status: 400 });
     const uri = etat.response?.generateVideoResponse?.generatedSamples?.[0]?.video?.uri; if (!uri) throw Object.assign(new Error("vidéo vide (demande peut-être refusée par le filtre du fournisseur)"), { status: 502 });
     const v = await ff(uri, { headers: { "x-goog-api-key": apiKey }, signal }); if (!v.ok) throw await lireErreur(v); return await v.blob();
   }
-  const B = basePerso(url), H = { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" };
-  const sec = [4, 8, 12].reduce((a, b) => (Math.abs(b - secondes) < Math.abs(a - secondes) ? b : a), 8);
-  const r = await ff(B + "/videos", { method: "POST", headers: H, body: JSON.stringify({ model, prompt: String(prompt).slice(0, 2000), seconds: String(sec), size: "1280x720" }), signal });
+  // Format OpenAI (Sora) : création, suivi, téléchargement
+  const B = basePerso(url), taille = R0.format || R0.qualite ? ({ "16:9": "1280x720", "9:16": "720x1280", "1:1": "1024x1024" }[R0.format || "16:9"] || "1280x720").replace(/^1280x720$/, R0.qualite >= 1080 ? "1792x1024" : "1280x720").replace(/^720x1280$/, R0.qualite >= 1080 ? "1024x1792" : "720x1280") : null;
+  const sec = R0.duree != null ? [4, 8, 12].reduce((a, b) => (Math.abs(b - R0.duree) < Math.abs(a - R0.duree) ? b : a), 8) : null;
+  let r;
+  if (R0.image) { const fd = new FormData(); fd.append("model", model); fd.append("prompt", p); if (sec) fd.append("seconds", String(sec)); if (taille) fd.append("size", taille); fd.append("input_reference", R0.image, R0.image.name || "image.png"); r = await ff(B + "/videos", { method: "POST", headers: { Authorization: "Bearer " + apiKey }, body: fd, signal }); }
+  else r = await ff(B + "/videos", { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" }, body: JSON.stringify(def({ model, prompt: p, seconds: sec ? String(sec) : null, size: taille })), signal });
   if (!r.ok) throw await lireErreur(r);
   let job = await r.json();
   while (!/completed|succeeded|failed|error|cancel/i.test(job.status || "")) { if (Date.now() - t0 > maxMs) throw Object.assign(new Error("vidéo trop longue à préparer"), { status: 408 }); await pas(6000);
-    const s = await ff(B + "/videos/" + job.id, { headers: { Authorization: "Bearer " + apiKey }, signal }); if (!s.ok) throw await lireErreur(s); job = await s.json(); surProgres && surProgres(typeof job.progress === "number" ? job.progress : null); }
+    const s2 = await ff(B + "/videos/" + job.id, { headers: { Authorization: "Bearer " + apiKey }, signal }); if (!s2.ok) throw await lireErreur(s2); job = await s2.json(); surProgres && surProgres(typeof job.progress === "number" ? job.progress : null); }
   if (!/completed|succeeded/i.test(job.status)) throw Object.assign(new Error((job.error && (job.error.message || job.error)) || "vidéo refusée par le fournisseur"), { status: 400 });
   const v = await ff(B + "/videos/" + job.id + "/content", { headers: { Authorization: "Bearer " + apiKey }, signal }); if (!v.ok) throw await lireErreur(v); return await v.blob();
 }
+// ---- NVIDIA Cosmos (cosmos3-nano) : texte → vidéo ou image, réponse directe en base64 (format relevé sur build.nvidia.com) ----
+const COSMOS_MAX_IMAGES = { 256: 397, 480: 297, 720: 197 };
+async function videoCosmos({ ff, apiKey, model, prompt, R = {}, image = false, signal }) {
+  if (R.image) throw Object.assign(new Error("animer une photo n'est pas encore pris en charge avec Cosmos"), { status: 501 });
+  const u = "https://ai.api.nvidia.com/v1/" + model.replace(/^cosmos\//, "cosmos/"), q = R.qualite ? [256, 480, 720].reduce((a, b) => (Math.abs(b - R.qualite) < Math.abs(a - R.qualite) ? b : a), 720) : null;
+  const fmt = R.format ? String(R.format).replace(":", "_") : null, fps = R.fps != null ? Math.max(1, Math.min(60, Math.round(R.fps))) : null;
+  const corps = { model_mode: image ? "text2image" : "text2video", prompt };
+  if (q || fmt) corps.resolution = (q || 720) + (fmt ? "_" + fmt : "");
+  if (!image && R.duree != null) corps.num_frames = Math.max(25, Math.min(COSMOS_MAX_IMAGES[q || 720], Math.round(R.duree * (fps || 24)) + 1));
+  if (fps && !image) corps.fps = fps; if (R.eviter) corps.negative_prompt = String(R.eviter).slice(0, 2000); if (R.graine != null) corps.seed = Math.round(R.graine);
+  if (R.etapes != null) corps.num_inference_steps = Math.max(1, Math.min(100, Math.round(R.etapes))); if (R.fidelite != null) corps.guidance_scale = Math.max(1, Math.min(7, +R.fidelite));
+  let r = null;
+  try { r = await ff(u, { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(corps), signal }); }
+  catch (e) { if (!RELAIS_ADAPTATEURS || (signal && signal.aborted)) throw e; }
+  if (!r) r = await viaRelais(ff, { url: u, key: apiKey, corps });
+  if (!r.ok) { const e = await lireErreur(r); if (r.status === 422) e.message = "demande refusée par NVIDIA (réglage invalide ou consignes de sécurité) : " + e.message; throw e; }
+  const d = await r.json().catch(() => ({})), b64 = image ? (d.b64_image || d.b64_video) : (d.b64_video || d.b64_image);
+  if (!b64) throw Object.assign(new Error("résultat vide"), { status: 502 });
+  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), estVideo = !!d.b64_video && !image;
+  return new Blob([bin], { type: estVideo ? "video/mp4" : "image/jpeg" });
+}
 /** Crée une musique avec la clé de l'utilisateur (Google Lyria par generateContent). -> Blob (audio) */
-export async function genererMusiquePerso({ url, apiKey, model, prompt, fetchFn, signal = null }) {
-  const ff = fetchFn || ((...a) => fetch(...a));
-  if (estReplicate(url)) return await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), duration: 30 }, signal });
+export async function genererMusiquePerso({ url, apiKey, model, prompt, reglages = {}, fetchFn, signal = null }) {
+  const ff = fetchFn || ((...a) => fetch(...a)), dureeM = reglages.duree;
+  if (estReplicate(url)) return await replicate({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), ...(dureeM != null ? { duration: Math.round(dureeM) } : {}) }, signal });
+  if (estFal(url)) return await fal({ ff, apiKey, model, input: { prompt: String(prompt).slice(0, 2000), ...(dureeM != null ? { seconds_total: Math.round(dureeM), duration: Math.round(dureeM) } : {}), ...(reglages.eviter ? { negative_prompt: reglages.eviter } : {}) }, signal });
+  if (estEleven(url)) { const r = await appelEleven(ff, apiKey, "/music", { methode: "POST", json: { prompt: String(prompt).slice(0, 2000), ...(dureeM != null ? { music_length_ms: Math.round(dureeM * 1000) } : {}) }, signal }); return await r.blob(); }
   if (!estGoogle(url)) throw Object.assign(new Error("création de musique pas encore prise en charge pour ce fournisseur"), { status: 501 });
   const r = await ff(racineGoogle(url) + "/models/" + model.replace(/^models\//, "") + ":generateContent", { method: "POST", headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: String(prompt).slice(0, 2000) }] }] }), signal });
   if (!r.ok) throw await lireErreur(r);
@@ -2737,6 +2877,9 @@ export async function genererMusiquePerso({ url, apiKey, model, prompt, fetchFn,
 export async function voixPerso({ url, apiKey, model, texte, voix = "", fetchFn, signal = null }) {
   const ff = fetchFn || ((...a) => fetch(...a));
   if (estReplicate(url)) return await replicate({ ff, apiKey, model, input: { text: String(texte).slice(0, 4000) }, signal });
+  if (estEleven(url)) { // ElevenLabs : une voix (la française si le compte en a une), puis le texte lu
+    if (!voix) { if (!VOIX_ELEVEN) { try { const lv = await (await appelEleven(ff, apiKey, "/voices")).json(); const l = lv.voices || []; VOIX_ELEVEN = (l.find((v) => /fr|french|français/i.test(JSON.stringify(v.labels || {}) + " " + (v.name || ""))) || l[0] || {}).voice_id || "21m00Tcm4TlvDq8ikWAM"; } catch { VOIX_ELEVEN = "21m00Tcm4TlvDq8ikWAM"; } } voix = VOIX_ELEVEN; }
+    const r = await appelEleven(ff, apiKey, "/text-to-speech/" + voix + "?output_format=mp3_44100_128", { methode: "POST", json: { text: String(texte).slice(0, 4000), model_id: model }, signal }); return await r.blob(); }
   if (estGoogle(url)) { // Gemini TTS : son brut (PCM 16 bits, 24 kHz) emballé en WAV pour être lu partout
     const r = await ff("https://generativelanguage.googleapis.com/v1beta/models/" + String(model).replace(/^models\//, "") + ":generateContent", { method: "POST", headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: String(texte).slice(0, 4000) }] }], generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voix || "Kore" } } } } }), signal });
     if (!r.ok) throw await lireErreur(r); const d = await r.json(), p = (d.candidates?.[0]?.content?.parts || []).find((x) => x.inlineData);
@@ -2754,6 +2897,13 @@ export async function voixPerso({ url, apiKey, model, texte, voix = "", fetchFn,
 export async function transcrirePerso({ url, apiKey, model, fichier, langue = "", indice = "", fetchFn, timeoutMs = 45000 }) {
   const ff = fetchFn || ((...a) => fetch(...a)), ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
+    if (estEleven(url)) { const r = await appelEleven(ff, apiKey, "/speech-to-text", { methode: "POST", formulaire: { champs: { model_id: model, ...(langue ? { language_code: langue } : {}) }, fichiers: { file: fichier } }, signal: ctrl.signal }); const d = await r.json(); return String(d.text || "").trim(); }
+    if (estGoogle(url)) { // Gemini : le son est joint à la demande, la réponse est le texte transcrit
+      const d64 = (await versDataUrl(fichier)).split(",")[1];
+      const r = await ff("https://generativelanguage.googleapis.com/v1beta/models/" + String(model).replace(/^models\//, "") + ":generateContent", { method: "POST", headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ parts: [{ text: "Transcris mot pour mot ce qui est dit" + (langue ? " (langue : " + langue + ")" : "") + ". Réponds uniquement par la transcription, sans commentaire." + (indice ? " Contexte : " + String(indice).slice(0, 300) : "") }, { inlineData: { mimeType: (fichier.type || "audio/webm").split(";")[0], data: d64 } }] }] }), signal: ctrl.signal });
+      if (!r.ok) throw await lireErreur(r); const d = await r.json();
+      return String((d.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("")).trim();
+    }
     const fd = new FormData(); fd.append("file", fichier, fichier.name || "audio.webm"); fd.append("model", model); fd.append("response_format", "json");
     if (/^[a-z]{2}$/.test(langue)) fd.append("language", langue); if (indice) fd.append("prompt", String(indice).slice(0, 400));
     const r = await ff(basePerso(url) + "/audio/transcriptions", { method: "POST", headers: { Authorization: "Bearer " + apiKey }, body: fd, signal: ctrl.signal });
@@ -2845,6 +2995,10 @@ export function raisonErreurFournisseur(d, status) {
 export async function listerModelesPerso({ url, apiKey, fetchFn, workerUrl = "", detail = new Map() }) {
   const base = String(url || "").replace(/\/chat\/completions\/?$/, "").replace(/\/+$/, "");
   const ff = fetchAdapte(fetchFn);
+  if (estFal(base)) { if (workerUrl) RELAIS_ADAPTATEURS ||= workerUrl; return CATALOGUE_FAL.slice(); } // fal ne donne pas de liste courte : catalogue vérifié au premier usage
+  if (estStability(base)) { if (workerUrl) RELAIS_ADAPTATEURS ||= workerUrl; let r = null; try { r = await (fetchFn || fetch)("https://api.stability.ai/v1/user/balance", { headers: { Authorization: "Bearer " + apiKey } }); } catch { r = await viaRelais(fetchFn || ((...a) => fetch(...a)), { url: "https://api.stability.ai/v1/user/balance", key: apiKey, methode: "GET" }); }
+    if (!r.ok) { const e = await lireErreur(r); e.kind = r.status === 401 || r.status === 403 ? "auth" : "erreur"; throw e; } return CATALOGUE_STABILITY.slice(); }
+  if (estEleven(base)) { if (workerUrl) RELAIS_ADAPTATEURS ||= workerUrl; const r = await appelEleven(fetchFn || ((...a) => fetch(...a)), apiKey, "/models").catch((e) => { e.kind = e.status === 401 || e.status === 403 ? "auth" : "erreur"; throw e; }); const l = await r.json(); return (Array.isArray(l) ? l : l.models || []).map((m) => m.model_id || m.id).filter(Boolean).concat(["scribe_v1", "music_v1"]); }
   if (estReplicate(base)) { if (workerUrl) RELAIS_ADAPTATEURS ||= workerUrl; const r = await viaRelais(fetchFn || ((...a) => fetch(...a)), { url: "https://api.replicate.com/v1/account", key: apiKey, methode: "GET" }); if (!r.ok) { const e = await lireErreur(r); e.kind = r.status === 401 || r.status === 403 ? "auth" : "erreur"; throw e; } return CATALOGUE_REPLICATE.slice(); }
   const lire = async (r) => {
     const d = await r.json().catch(() => ({}));
@@ -3070,6 +3224,7 @@ class NexusAnnuaire {
   // Une IA a échoué : est-ce le MODÈLE (on n'écarte que lui) ou le FOURNISSEUR (on écarte tous ses modèles) ?
   signalerEchec(entree, err) {
     if (err && estSurcharge(classifierErreur(err), texteErreur(err))) err.surcharge = true;
+    { const cl = classifierErreur(err), n = this.charge(entree); if ((cl.status === 429 || /rate.?limit|too many requests/i.test(texteErreur(err))) && n >= 5) { const f0 = this.fournisseurDe(entree); (this.limitesApprises ??= {})[f0] = { n: Math.max(4, n - 2), t: Date.now() }; } }
     const f = this.fournisseurDe(entree), cls = classifierErreur(err), msg = texteErreur(err), now = Date.now();
     if (typeof navigator !== "undefined" && navigator.onLine === false) return { niveau: "aucun", fournisseur: f, kind: cls.kind }; // pas de réseau : la faute d'aucune IA
     // Demande trop longue pour CE fournisseur (Groq gratuit : 8 000 jetons par minute) : ce n'est ni une panne ni un manque
@@ -3142,6 +3297,12 @@ class NexusAnnuaire {
   noterAppel(e, long = false) { const now = Date.now(), m = (this.recents ??= new Map()); for (const k of [this.fournisseurDe(e), "m:" + e.id, ...(long ? ["L:" + e.id] : [])]) { const l = (m.get(k) || []).filter((t) => now - t < 60e3); l.push(now); m.set(k, l); } }
   // parModele : "long" = longues écritures (mini-appli, document) de ce modèle seulement
   charge(e, parModele = false) { const l = this.recents && this.recents.get(parModele === "long" ? "L:" + e.id : parModele ? "m:" + e.id : this.fournisseurDe(e)); if (!l) return 0; const now = Date.now(); return l.filter((t) => now - t < 60e3).length; }
+  // LIMITE DE VITESSE APPRISE (jamais imposée) : aucune limite par défaut (une clé payante n'est jamais freinée). Seulement quand
+  // un fournisseur répond « trop de demandes » (429), on retient combien d'appels il avait reçus dans la minute et on reste un peu
+  // en dessous pour CETTE clé. Ne joue que sur le choix de la prochaine IA : un travail en cours (vidéo…) n'est jamais coupé.
+  // Une limite apprise expire au bout d'une heure (la clé a pu passer en payant) et disparaît si la clé est changée.
+  limiteMinute(e) { const l = this.limitesApprises && this.limitesApprises[this.fournisseurDe(e)]; if (!l) return 0; if (Date.now() - l.t > 3600e3) { delete this.limitesApprises[this.fournisseurDe(e)]; return 0; } return l.n; }
+  limiteAtteinte(e) { const l = this.limiteMinute(e); return l > 0 && this.charge(e) >= l; }
   // Fournisseur précieux : très rapide et très demandé → gardé pour les vraies réponses, pas pour les petites tâches internes.
   estPrecieux(e) { return this.fournisseurDe(e) === "groq"; }
   latAttendue(e) { const st = e.st; return (st && st.n >= 1 && st.lat) ? st.lat : (e.meta?.latPrior || 4000); }
@@ -3154,7 +3315,7 @@ class NexusAnnuaire {
   // rapide : petite tâche (traduction, JSON d'une action, recherches) → la plus rapide parmi celles qui ont le niveau.
   listerPour(fonctionnalite, { forcer = null, rapide = false } = {}) {
     const f = String(fonctionnalite || "").toLowerCase();
-    let cands = [...this.entrees.values()].filter((e) => e.actif && !e.horsCatalogue && e.fonctionnalites.includes(f) && !this.modeleEnPause(e) && !this.fournisseurEnPause(this.fournisseurDe(e)));
+    let cands = [...this.entrees.values()].filter((e) => e.actif && !e.horsCatalogue && e.fonctionnalites.includes(f) && !this.modeleEnPause(e) && !this.fournisseurEnPause(this.fournisseurDe(e)) && !this.limiteAtteinte(e));
     if (forcer) { const vf = String(forcer).toLowerCase(); cands = cands.filter((e) => this.nomForcable(e) === vf || this.fournisseurDe(e) === vf); }
     if (f === "vision" || !cands.some((e) => e.meta)) return cands.sort((a, b) => (this.estLente(a) ? 1 : 0) - (this.estLente(b) ? 1 : 0) || (a.priorite - b.priorite) || a.id.localeCompare(b.id));
     const rg = this.reglage || {};

@@ -1,6 +1,6 @@
 // Réglages fixes de NEXUS AI (public).
 // Les clés Groq / OpenRouter / Tavily / Cloudflare NE SONT PAS ici : ce sont des secrets du Worker Cloudflare.
-export const VERSION = "3.4";
+export const VERSION = "3.5.0";
 export const WORKER_URL = "https://worker-nexus-relais.leboulisteval.workers.dev/";
 // Fournisseurs proposés pour ajouter une IA personnelle (API de type OpenAI).
 // « cat » : fournisseur dont Nexus connaît déjà les modèles → l'IA personnelle remplace alors les crédits partagés de Nexus.
@@ -11,7 +11,7 @@ export const MODELES_PERSO = [
   { nom: "OpenAI", url: "https://api.openai.com/v1", model: "*", aide: "platform.openai.com/api-keys" },
   { nom: "Google Gemini", url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "*", aide: "aistudio.google.com/apikey" },
   { nom: "Mistral", url: "https://api.mistral.ai/v1", model: "*", aide: "console.mistral.ai/api-keys" },
-  { nom: "NVIDIA", url: "https://integrate.api.nvidia.com/v1", model: "*", aide: "build.nvidia.com (clé nvapi-…)" },
+  { nom: "NVIDIA", url: "https://integrate.api.nvidia.com/v1", model: "*", aide: "build.nvidia.com (clé nvapi-…) : texte, images, vidéo Cosmos. Clé d'essai : usage personnel et tests seulement, n'y mets pas de données personnelles" },
   { nom: "DeepSeek", url: "https://api.deepseek.com/v1", model: "*", aide: "platform.deepseek.com/api_keys" },
   { nom: "xAI (Grok)", url: "https://api.x.ai/v1", model: "*", aide: "console.x.ai" },
   { nom: "Together AI", url: "https://api.together.xyz/v1", model: "*", aide: "api.together.ai/settings/api-keys" },
@@ -25,6 +25,9 @@ export const MODELES_PERSO = [
   { nom: "Cohere", url: "https://api.cohere.ai/compatibility/v1", model: "*", aide: "dashboard.cohere.com/api-keys", defauts: ["command-a-03-2025", "command-r-plus-08-2024", "command-r7b-12-2024", "command-a-reasoning-08-2025"] },
   { nom: "Pollinations", url: "https://gen.pollinations.ai/v1", model: "*", aide: "enter.pollinations.ai", defauts: ["openai", "openai-large", "mistral", "deepseek"] },
   { nom: "Hugging Face", url: "https://router.huggingface.co/v1", model: "*", aide: "huggingface.co/settings/tokens (jeton avec le droit « Inference Providers »)" },
+  { nom: "fal", url: "https://queue.fal.run", model: "*", aide: "fal.ai/dashboard/keys (payant à l'usage) : images, vidéos (Veo, Kling…), musique — passe par le relais Nexus" },
+  { nom: "Stability AI", url: "https://api.stability.ai", model: "*", aide: "platform.stability.ai/account/keys (crédits) : images Stable Image Ultra, Core, SD 3.5" },
+  { nom: "ElevenLabs", url: "https://api.elevenlabs.io/v1", model: "*", aide: "elevenlabs.io/app/settings/api-keys : voix très naturelles, dictée (Scribe), musique selon l'offre" },
   { nom: "Replicate", url: "https://api.replicate.com/v1", model: "*", aide: "replicate.com/account/api-tokens (payant à l'usage) : images, vidéos, musique, voix — passe par le relais Nexus" },
   { nom: "Anthropic (Claude)", url: "https://api.anthropic.com/v1", model: "*", aide: "console.anthropic.com → API Keys (payant)", defauts: ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"] } /* liste lue par l'adaptateur Anthropic ; les « défauts » ne servent que si la liste est indisponible */,
   { nom: "Perplexity", url: "https://api.perplexity.ai", model: "*", aide: "perplexity.ai/settings/api (payant, réponses avec recherche web)", sansListe: true, defauts: ["sonar-pro", "sonar", "sonar-reasoning-pro"] },
