@@ -38,6 +38,30 @@ export function detecterAction(texte) {
   return null;
 }
 
+/**
+ * 3.6.3 (A-1, A-2) : la phrase DIT-ELLE vraiment qu'il faut préparer un message ou un rendez-vous ? Le routeur par le sens
+ * peut se tromper (« Traduis en anglais : … » pris pour un mail, « planning de la semaine » pris pour un rendez-vous) :
+ * Nexus ne prépare un mail, un SMS ou un événement que si la demande le dit. type : "message" | "agenda".
+ */
+export function actionExplicite(texte, type) {
+  const n = norm(texte);
+  if (!n) return false;
+  // Traduire, résumer, corriger, reformuler… : c'est le travail demandé, pas un envoi
+  if (/^(?:(?:peux|pourrais)[- ]tu |tu peux |merci de |stp |svp )?(?:traduis|traduire|traduction|traduit|resume|resumer|resumes|corrige|corriger|reformule|reformuler|relis|relire|ameliore|ameliorer|explique|expliquer)\b/.test(n)) return false;
+  if (type === "message") return /\b(e ?mails?|mails?|courriels?|sms|textos?)\b/.test(n)
+    || /\b(?:ecris|ecrire|envoie|envoyer|envoies|redige|rediger|reponds|repondre)(?: lui| leur)? (?:un (?:mot|message|petit message) )?(?:a|au|aux|pour) (?!propos)\S/.test(n);
+  if (type === "agenda") {
+    const ajout = /\b(ajoute|ajouter|mets|mettre|note|noter|inscris|inscrire|cree|creer|enregistre|planifie|programme)\b.*\b(agenda|calendrier|rendez[- ]vous|rdv|evenement|reunion)\b/.test(n)
+      || /\b(dans|a|sur) (?:mon|ma|l) ?(agenda|calendrier)\b/.test(n) || /\brappelle[- ]moi\b/.test(n);
+    const heure = /\b\d{1,2} ?h(?: ?\d{2})?\b|\b\d{1,2}:\d{2}\b|\bmidi\b|\bminuit\b/.test(n);
+    const jour = /\b(aujourd hui|demain|apres[- ]demain|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|\d{1,2}[\/.-]\d{1,2}|\d{1,2} (?:janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre))\b/.test(n);
+    // planning, programme, organisation de la semaine… : un texte organisé, sauf ajout demandé à l'agenda
+    if (/\b(planning|programme|organisation|organiser|emploi du temps|plan de|semaine type)\b/.test(n) && !/\b(agenda|calendrier)\b/.test(n)) return false;
+    return ajout || (heure && jour);
+  }
+  return false;
+}
+
 /** Lien qui ouvre la messagerie de l'appareil avec le mail prêt. */
 export function lienMail({ destinataire = "", objet = "", corps = "" } = {}) {
   const p = [];

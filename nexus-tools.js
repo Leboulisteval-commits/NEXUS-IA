@@ -708,11 +708,15 @@ const IMG_REQ = /^(?:(?:peux|pourrais)[- ]tu\s+|(?:tu peux|pouvez[- ]vous|peux[-
 const DESSIN_REQ = /^(?:(?:peux|pourrais)[- ]tu\s+|tu peux\s+|pouvez[- ]vous\s+)?(?:me\s+)?dessine[rz]?(?:[- ]moi)?\s+(.{3,})$/i;
 export function parseImageRequest(text) {
   const t = String(text).trim();
-  const m = t.match(IMG_REQ) || t.match(DESSIN_REQ);
+  const mi = t.match(IMG_REQ), m = mi || t.match(DESSIN_REQ);
   let p = m && m[1] ? m[1].replace(/[.!?\s]+$/, '').trim() : '';
   // « une image simple d'une maison » : le style placé avant « de » rejoint la fin (« une maison, simple ») au lieu de « simple d'une maison »
   const st = p.match(/^((?:tr[eè]s |assez |plut[oô]t )?(?:simple|r[ée]aliste|jolie?|belle?|beau|r[ée]elle?|dessin[ée]e?|minimaliste|color[ée]e?|mignonn?e?|dr[oô]le|en noir et blanc|en couleurs?|photor[ée]aliste|cartoon|artistique)(?: et [a-zéèêà]+)?)\s+(?:de |d['’]|du |des )(.+)$/i);
   if (st) p = st[2].trim() + ', ' + st[1].trim();
+  // 3.6.3 (A-3) : logo, affiche, portrait… font partie de la demande : on les garde (« un logo simple pour un club de foot »,
+  // et non « simple pour un club de foot »). Icône et carte sont déjà gardées par le chemin du routeur.
+  const objet = mi ? t.match(/\b(une?|des)\s+((?:logo|affiche|portrait|ic[oô]ne|carte)s?)\b\s*(.*)$/i) : null;
+  if (objet) p = (objet[1] + ' ' + objet[2] + (objet[3] ? ' ' + objet[3] : '')).replace(/[.!?\s]+$/, '').trim();
   return p.length >= 3 ? p : null;
 }
 export async function saveRemoteImage(url, name = 'nexus-image.jpg') {

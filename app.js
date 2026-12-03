@@ -628,7 +628,7 @@ async function send(t0){
       {const a0=!st.horsLigne&&ACT.detecterAction(raw);
        // itinéraire et appel : toujours reconnus tels quels ; mail, SMS, agenda : seulement si le routeur est d'accord (ou absent)
        const ac=a0&&(!dec||['itineraire','appel'].includes(a0.type)||((AD==='message')&&['mail','sms'].includes(a0.type))||(AD==='agenda'&&a0.type==='agenda'))?a0
-         :AD==='agenda'?{type:'agenda'}:AD==='message'?(/\b(sms|texto)\b/.test(nm(raw))?{type:'sms',numero:''}:{type:'mail',destinataire:''}):null;
+         :AD==='agenda'&&ACT.actionExplicite(raw,'agenda')?{type:'agenda'}:AD==='message'&&ACT.actionExplicite(raw,'message')?(/\b(sms|texto)\b/.test(nm(raw))?{type:'sms',numero:''}:{type:'mail',destinataire:''}):null; /* 3.6.3 (A-1, A-2) : le routeur seul ne suffit plus, la phrase doit le dire (« Traduis… », « Ok merci », « planning » ne déclenchent rien) */
        if(ac){await faireAction(c,ac,raw,tok);return}}
       // Mini-appli : quiz, jeu, simulateur, outil… créé par l'IA, testé, puis utilisable dans la conversation
       {const AP=/^\s*\/(?:appli|app|miniappli)\b\s*/i,choisie=st.apBase?trouverAppli(st.apBase):null;st.apBase=null;
@@ -725,7 +725,7 @@ async function send(t0){
     syncRate();S.s('memoires',nx.memoires);
     JN.log('resultat_corps',{chemin:r.chemin,intent:r.intent,bloque:r.bloque,champs:Object.keys(r),ms:Date.now()-t1,texte:r.texte});
     if(!vivant(tok))return;
-    if(r.souvenirs&&r.souvenirs.length){S.s('memoires',nx.memoires);JN.log('memoire_ajout',{via:'ia',n:r.souvenirs.length})}
+    if(r.souvenirsGardes>0){S.s('memoires',nx.memoires);JN.log('memoire_ajout',{via:'ia',n:r.souvenirsGardes})}else if(r.souvenirs&&r.souvenirs.length)JN.log('souvenir_refuse',{n:r.souvenirs.length})
     if(r.outils&&r.outils.length&&!r.panne){if(await executerOutils(c,r,raw,tok))return}
     if(!srcs&&r.sources&&r.sources.length)srcs=r.sources;
     const loc=/^pharmacie-(local|sacoche)$/.test(r.chemin||''),err=!!r.bloque||/panne|quota|hors-ligne|refuse|invalide|nez-|fermee|vide/.test(r.chemin||'');
