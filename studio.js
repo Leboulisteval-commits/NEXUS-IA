@@ -235,6 +235,7 @@ export function ouvrirStudio(ctx, o = {}) {
   X = ctx; css();
   if (o.type) etat = { ...etat, type: TYPES[o.type] ? o.type : "image", prompt: o.media ? "" : (o.prompt || ""), R: o.R || {}, ia: "auto", ref: null, refUrl: null, refMime: "", vue: null };
   if (o.galerie) { const h = hist()[0]; if (h) { etat.type = h.type; etat.vue = h.id; } }
+  if (o.vue) { const h = hist().find((x) => x.id === o.vue); if (h) { etat.type = h.type; etat.vue = h.id; } } // 3.7 : rouvrir une création précise (depuis « Mes créations »)
   document.getElementById("studio")?.remove();
   const el = document.createElement("div"); el.id = "studio"; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); el.setAttribute("aria-label", "Studio de création");
   el.innerHTML = `<div class="st-top"><button type="button" class="st-ic" data-st="fermer" aria-label="Fermer le studio" title="Fermer">${ic("fermer", 19)}</button>

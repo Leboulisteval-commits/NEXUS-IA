@@ -786,7 +786,7 @@ export function routeRequest(rawText = "", sessionState = null) {
 // ============================================================
 
 export const VERSION_CORPS = "1.0";
-import { RouteurSens } from "./routeur-sens.js";
+import { RouteurSens, decision as decisionSens } from "./routeur-sens.js";
 import { Registre, latSupposee, idCanon, versMarkdown } from "./noyau.js";
 
 // ---------- util ----------
@@ -3439,7 +3439,8 @@ class NexusAnnuaire {
     const dv = Array.isArray(opts.devant) ? opts.devant : []; if (!dv.length) return l;
     const tete = dv.map((id) => l.find((e) => e.id === id)).filter(Boolean); return [...tete, ...l.filter((e) => !tete.includes(e))]; }
   // 3.6.3 : Groq proche de sa limite par minute (8 000 jetons, environ 5 réponses) : 4 appels ou plus à ce modèle dans la minute
-  groqProcheLimite(e) { return this.fournisseurDe(e) === "groq" && this.charge(e, true) >= 4; }
+  // 3.7 : dès 3 appels dans la minute (simulation du 3/12 : encore 2 refus « trop vite »), OpenRouter prend la suite plus tôt
+  groqProcheLimite(e) { return this.fournisseurDe(e) === "groq" && this.charge(e, true) >= 3; }
   _listerPour(fonctionnalite, { forcer = null, rapide = false } = {}) {
     const f = String(fonctionnalite || "").toLowerCase();
     let cands = [...this.entrees.values()].filter((e) => e.actif && !e.horsCatalogue && e.fonctionnalites.includes(f) && !(e.pauseF && e.pauseF[f] > Date.now()) && !this.modeleEnPause(e) && !this.fournisseurEnPause(this.fournisseurDe(e)) && !this.limiteAtteinte(e));
@@ -4020,6 +4021,8 @@ export class NexusMains{
     const perso = String(this.corps?.instructionsPerso || "").trim().slice(0, 1500), as = this.corps?.assistant;
     if(perso) sys.push("Consignes permanentes de l'utilisateur (à respecter, sauf si elles contredisent les règles ci-dessus) : " + perso);
     if(as && as.consignes) sys.push("Rôle pour cette conversation — " + String(as.nom || "assistant").slice(0, 60) + " : " + String(as.consignes).slice(0, 1500));
+    // 3.7 : OUTIL (skill) choisi pour cette demande — ses consignes ne partent que lorsqu'il est utile (jamais pour une petite phrase)
+    const sk = this.corps?.skill; if(sk && sk.consignes && !estPetitePhrase(String(charge?.question || ""))) sys.push(String(sk.consignes).slice(0, 1800));
     if(as && as.savoir) sys.push("Documents de référence de cet assistant (passages choisis pour la question ; « […] » marque un passage omis). Appuie-toi d'abord sur eux, cite le document concerné, et dis clairement quand la réponse n'y figure pas :\n" + String(as.savoir).slice(0, 4500));
     const pj = this.corps?.projet; if(pj && pj.nom) sys.push("Cette conversation fait partie du projet « " + String(pj.nom).slice(0, 60) + " »" + (String(pj.notes || "").trim() ? ". Notes et consignes du projet (à prendre en compte) : " + String(pj.notes).slice(0, 4000) : "."));
     if(this.corps?.indiceApp) sys.push("Données exactes obtenues à l'instant par Nexus (fiables : appuie ta réponse dessus, garde les chiffres et la source tels quels, n'invente rien d'autre) :\n"+String(this.corps.indiceApp).slice(0,1500));
@@ -4294,6 +4297,8 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   /** Décision du routeur par le sens (null si indisponible : l'appli garde ses règles). Jamais plus de 3,5 s. */
   async decider(texte, { precedent = "" } = {}){
     if(!this.routeurSens) return null;
+    // 3.7 : une politesse (« merci », « ok », « salut ») est une conversation, sans consulter l'arbitre (une IA de moins à chaque fois)
+    if (estPetitePhrase(texte)) return decisionSens("conversation", { source: "politesse", confiance: 1, ms: 0 });
     const t = new Promise((r) => setTimeout(() => r(null), 3500));
     try { return await Promise.race([this.routeurSens.decider(texte, { precedent }), t]); } catch { return null; }
   }
@@ -4389,7 +4394,7 @@ export class NexusCorpsV12 extends NexusCorpsV11{
   }
   // ---- Cache des réponses (sur l'appareil) : 300 questions générales, gardées 7 jours ----
   cacheEligible(texte, fichier, contexteWeb){
-    if(fichier || contexteWeb || (this.echanges||[]).length || String(this.instructionsPerso||"").trim() || this.assistant || this.projet) return false; // réponse personnalisée : jamais partagée
+    if(fichier || contexteWeb || (this.echanges||[]).length || String(this.instructionsPerso||"").trim() || (this.assistant && !this.assistantAuto) || this.projet) return false; // réponse personnalisée (un métier choisi automatiquement d'après la question seule ne l'est pas) : jamais partagée
     const n=normTxt(texte||"");
     if(n.length<8 || n.length>300) return false;
     if(/\b(je|j|mon|ma|mes|aujourd hui|demain|hier|maintenant|actuel\w*|en ce moment|dernier\w*|derniere|prix|cours|meteo|resultats?|score|20\d\d|cette (?:semaine|annee)|recent\w*|histoire|poeme|blague|invente|imagine|raconte|ecris|redige|genere|choisis|hasard|aleatoire)\b/.test(n)) return false;
