@@ -38,7 +38,7 @@ NEGATIF = (
 )
 
 
-@app.cls(gpu="L4", image=image_video, volumes={CACHE_VIDEO: cache_video}, scaledown_window=60, timeout=900)
+@app.cls(gpu="L40S", image=image_video, volumes={CACHE_VIDEO: cache_video}, scaledown_window=60, timeout=900)
 class Video:
     @modal.enter()
     def charger(self):
@@ -81,7 +81,7 @@ image_musique = (
 )
 
 
-@app.cls(gpu="L4", image=image_musique, volumes={CKPT: cache_musique}, scaledown_window=60, timeout=900)
+@app.cls(gpu="L40S", image=image_musique, volumes={CKPT: cache_musique}, scaledown_window=60, timeout=900)
 class Musique:
     @modal.enter()
     def charger(self):
