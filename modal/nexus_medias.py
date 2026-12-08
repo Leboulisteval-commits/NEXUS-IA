@@ -1,6 +1,8 @@
 # nexus_medias.py — Vidéo et musique de NEXUS AI, sur Modal.
 # Deux niveaux, choisis par l'appli selon la demande (ou forcés dans le Studio) :
 #   Vidéo  « rapide »  : Wan 2.2 TI2V 5B (Apache 2.0), 1280×704, 5 s par morceau, carte L40S. Texte ou photo de départ.
+#                        Accéléré par FastWan 2.2 5B (FastVideo, Apache 2.0) : 3 étapes au lieu de 50 (distillation « DMD »).
+#                        Si ce modèle ne se charge pas : retour au 5B d'origine en 50 étapes.
 #          « qualite » : Wan 2.2 A14B (Apache 2.0), 1280×720, 5 s par morceau, carte H200. T2V, ou I2V pour une photo.
 #                        Accéléré par Wan 2.2 Lightning (lightx2v, Apache 2.0) : 4 étapes au lieu de 40, sans « CFG »
 #                        (environ 20 fois moins de calcul). Si le module ne se charge pas : retour aux 40 étapes d'origine.
@@ -30,6 +32,8 @@ SECONDES_MORCEAU = 5
 WAN_5B = "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
 WAN_T2V = "Wan-AI/Wan2.2-T2V-A14B-Diffusers"
 WAN_I2V = "Wan-AI/Wan2.2-I2V-A14B-Diffusers"
+FASTWAN = "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers"  # seul son « transformer » sert (le reste vient du 5B)
+FASTWAN_SIGMAS = [1.0, 0.757, 0.522]  # pas de débruitage de FastWan (1000, 757, 522)
 LIGHTNING = "lightx2v/Wan2.2-Lightning"
 LIGHTNING_DOSSIER = {False: "Wan2.2-T2V-A14B-4steps-lora-rank64-Seko-V2.0",  # texte → vidéo (version testée avec diffusers)
                      True: "Wan2.2-I2V-A14B-4steps-lora-rank64-Seko-V1"}  # photo → vidéo
@@ -106,6 +110,17 @@ def _verifier(self):
         raise RuntimeError("le modèle n'a pas pu démarrer : " + self.panne)
 
 
+def _planificateur_dmd():
+    """Échantillonnage de FastWan : à chaque pas, image prédite puis bruit frais au niveau suivant (comme FastVideo)."""
+    from diffusers import FlowMatchEulerDiscreteScheduler
+
+    class Dmd(FlowMatchEulerDiscreteScheduler):
+        def set_timesteps(self, num_inference_steps=None, device=None, **kw):
+            super().set_timesteps(sigmas=FASTWAN_SIGMAS, device=device)
+
+    return Dmd(num_train_timesteps=1000, shift=1.0, stochastic_sampling=True)
+
+
 @app.cls(gpu="L40S", image=image_video, volumes={CACHE_VIDEO: cache_video}, scaledown_window=60, timeout=3600)
 class VideoRapide:
     photo: bool = modal.parameter(default=False)  # False : texte → vidéo ; True : photo → vidéo (même modèle TI2V 5B)
@@ -118,20 +133,33 @@ class VideoRapide:
 
         vae = AutoencoderKLWan.from_pretrained(WAN_5B, subfolder="vae", torch_dtype=torch.float32)
         classe = WanImageToVideoPipeline if self.photo else WanPipeline  # un seul pipeline par carte : la mémoire suffit
-        self.pipe = classe.from_pretrained(WAN_5B, vae=vae, torch_dtype=torch.bfloat16).to("cuda")
+        self.fast = False
+        extra = {}
+        try:
+            from diffusers import WanTransformer3DModel
+
+            extra["transformer"] = WanTransformer3DModel.from_pretrained(FASTWAN, subfolder="transformer",
+                                                                         torch_dtype=torch.bfloat16)
+            self.fast = True
+        except Exception as e:  # noqa: BLE001 — la vidéo reste possible, en 50 étapes
+            print(f"[mesure] FastWan non chargé, 50 étapes : {type(e).__name__}: {e}"[:400], flush=True)
+        self.pipe = classe.from_pretrained(WAN_5B, vae=vae, torch_dtype=torch.bfloat16, **extra).to("cuda")
         self.pipe.vae.enable_tiling()  # 720p × 121 images : décodage par tuiles, sinon la mémoire de la carte déborde
+        if self.fast:
+            self.pipe.scheduler = _planificateur_dmd()
 
     @modal.method()
     def generer(self, prompt: str, format: str = "paysage", image: bytes | None = None) -> bytes:
         _verifier(self)
         largeur, hauteur = _taille(format, 1280, 704)
-        commun = dict(prompt=prompt, negative_prompt=NEGATIF, width=largeur, height=hauteur, num_frames=121,
-                      num_inference_steps=50, guidance_scale=5.0)
+        reglage = (dict(num_inference_steps=len(FASTWAN_SIGMAS), guidance_scale=1.0) if self.fast else
+                   dict(num_inference_steps=50, guidance_scale=5.0))
+        commun = dict(prompt=prompt, negative_prompt=NEGATIF, width=largeur, height=hauteur, num_frames=121, **reglage)
         if self.photo:
             commun["image"] = _image_depart(image, largeur, hauteur)
         t0 = time.perf_counter()
         images = self.pipe(**commun).frames[0]
-        _mesure("création VideoRapide", t0, "(50 étapes)")
+        _mesure("création VideoRapide", t0, f"({reglage['num_inference_steps']} étapes)")
         t0 = time.perf_counter()
         mp4 = _mp4(images, 24)
         _mesure("encodage", t0)
@@ -365,7 +393,9 @@ def api():
 def preparer_video(depot: str):
     from huggingface_hub import snapshot_download
 
-    if depot == LIGHTNING:
+    if depot == FASTWAN:
+        snapshot_download(depot, allow_patterns=["transformer/*"])
+    elif depot == LIGHTNING:
         snapshot_download(depot, allow_patterns=[d + "/*_noise_model.safetensors" for d in LIGHTNING_DOSSIER.values()])
     else:
         snapshot_download(depot)
@@ -382,5 +412,5 @@ def preparer_musique():
 
 @app.local_entrypoint()
 def preparer():
-    appels = [preparer_video.spawn(d) for d in (WAN_5B, WAN_T2V, WAN_I2V, LIGHTNING)] + [preparer_musique.spawn()]
+    appels = [preparer_video.spawn(d) for d in (WAN_5B, FASTWAN, WAN_T2V, WAN_I2V, LIGHTNING)] + [preparer_musique.spawn()]
     print(" · ".join(a.get() for a in appels))
