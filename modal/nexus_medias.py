@@ -1,6 +1,6 @@
 # nexus_medias.py — Vidéo et musique de NEXUS AI, sur Modal.
 # Deux niveaux, choisis par l'appli selon la demande (ou forcés dans le Studio) :
-#   Vidéo  « rapide »  : Wan 2.2 TI2V 5B (Apache 2.0), 1280×704, 5 s par morceau, carte L40S. Texte ou photo de départ.
+#   Vidéo  « rapide »  : Wan 2.2 TI2V 5B (Apache 2.0), 1280×704, 5 s par plan, carte L40S. Texte seulement (photo : qualité).
 #                        Accéléré par FastWan 2.2 5B (FastVideo, Apache 2.0) : 3 étapes au lieu de 50 (distillation « DMD »).
 #                        Si ce modèle ne se charge pas : retour au 5B d'origine en 50 étapes.
 #          « qualite » : Wan 2.2 A14B (Apache 2.0), 1280×720, 5 s par morceau, carte H200. T2V, ou I2V pour une photo.
@@ -8,8 +8,11 @@
 #                        (environ 20 fois moins de calcul). Si le module ne se charge pas : retour aux 40 étapes d'origine.
 # Les temps (chargement, création, encodage) sont écrits dans les journaux de Modal, lignes « [mesure] ».
 #   Musique « rapide »  : ACE-Step 1.5 XL turbo (MIT), 8 étapes.  « qualite » : ACE-Step 1.5 XL sft, 50 étapes. 10 s à 10 min.
-# Vidéo longue : chaque plan est prolongé morceau par morceau (la dernière image d'un morceau sert de départ au suivant),
-# et plusieurs plans (montage) sont créés EN MÊME TEMPS, puis assemblés.
+# Vidéo longue : en qualité, chaque plan est prolongé morceau par morceau (la dernière image d'un morceau sert de départ
+# au suivant) ; plusieurs plans (montage) sont créés EN MÊME TEMPS, puis assemblés.
+# En rapide, jamais de plan prolongé ni de photo de départ : FastWan ne respecte pas une image de départ (saut de lumière
+# et de couleurs dès la 2e image). Un plan rapide de plus de 5 s devient plusieurs plans de 5 s montés, et une vidéo
+# avec photo passe toute en qualité.
 # Les cartes graphiques ne tournent que pendant une création, puis s'arrêtent seules après 60 s sans demande.
 # Accès privé : seul le relais de Nexus (clé « Proxy Token » de Modal) peut appeler l'API.
 #   POST /lancer {type, niveau, format?, plans?:[{prompt, secondes}], image? (base64), caption?, paroles?, langue?, duree?} → {id}
@@ -255,8 +258,15 @@ def plan_video(prompt: str, secondes: float, format: str, niveau: str, image: by
 @app.function(image=image_video, timeout=12 * 3600)
 def video(plans: list[dict], format: str, niveau: str, image: bytes | None = None) -> bytes:
     """Tous les plans en même temps (une carte graphique chacun), puis le montage."""
-    args = [(str(p["prompt"]), float(p.get("secondes") or SECONDES_MORCEAU), format, niveau, image if i == 0 else None)
-            for i, p in enumerate(plans)]
+    if image is not None:
+        niveau = "qualite"  # seule la qualité respecte la photo de départ
+    args = []
+    for i, p in enumerate(plans):
+        prompt, secondes = str(p["prompt"]), float(p.get("secondes") or SECONDES_MORCEAU)
+        if niveau == "rapide":  # plans de 5 s, créés en même temps
+            args += [(prompt, SECONDES_MORCEAU, format, niveau, None)] * max(1, math.ceil(secondes / SECONDES_MORCEAU))
+        else:
+            args.append((prompt, secondes, format, niveau, image if i == 0 else None))
     return _assembler(list(plan_video.starmap(args)), sauter_premiere=False)
 
 
