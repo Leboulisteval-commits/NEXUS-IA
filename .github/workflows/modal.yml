@@ -1,0 +1,29 @@
+# Installe la vidéo et la musique de NEXUS AI sur Modal (branche « modal » seulement : le site n'est pas touché).
+# Secrets du dépôt nécessaires : MODAL_TOKEN_ID et MODAL_TOKEN_SECRET (jeton Modal de l'éditeur).
+name: Installer vidéo et musique (Modal)
+on:
+  push:
+    branches: [modal]
+  workflow_dispatch:
+jobs:
+  installer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Outil Modal
+        run: pip install --quiet modal
+      - name: Vérifier les secrets
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Ajoute MODAL_TOKEN_ID et MODAL_TOKEN_SECRET dans Settings > Secrets and variables > Actions"; exit 1; fi
+      - name: Installer l'application
+        run: modal deploy modal/nexus_medias.py
+      - name: Télécharger les modèles (sans carte graphique)
+        run: modal run modal/nexus_medias.py::preparer
