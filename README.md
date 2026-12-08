@@ -1,3 +1,22 @@
+# NEXUS AI 3.9.0
+
+Relais : `worker.js` **version 19 — à redéployer** (voir `GUIDE_COMPTES.md` dans le zip pour les secrets des comptes).
+
+- **Plus simple par défaut** : un seul interrupteur « Mode expert » (Réglages → Apparence) fait réapparaître les modes, le choix des modèles, Rapide/Qualité et les options du Studio.
+- **Barre d'écriture** : « + | Message… micro | envoi ». Le menu « + » regroupe nouvelle conversation, photo ou fichier, assistant et mode Local.
+- **Créations dans la réponse** : aperçu directement dans le chat ; un appui l'ouvre en grand (télécharger, copier, versions, exécuter) avec « Retour ». Plus de panneau latéral qui s'ouvre tout seul.
+- **Créations protégées** : Nexus n'efface plus jamais rien tout seul ; stockage protégé demandé au navigateur ; message clair quand l'espace est presque plein ; « Mes créations » avec un bouton « Trier ».
+- **Modèles** : liste vérifiée, mise à jour une fois par mois ; un nouveau modèle gratuit d'OpenRouter est ajouté et utilisé tout seul ; un modèle en panne n'est mis de côté que quelques minutes.
+- **Réglages** : « Mon équipe » et « Personnalisation » rangés dans « Avancé ».
+- **Comptes et bêta** (actifs dès que `MAIL_URL` et `MAIL_SECRET` sont posés sur le relais) :
+  - connexion sans mot de passe (code à 6 chiffres par mail, envoyé par un script Google Apps Script) ;
+  - écran « Créer mon compte / Continuer en invité » ; « Mon compte » dans les Réglages (déconnexion, suppression) ;
+  - places limitées avec liste d'attente automatique, rappel après 30 jours sans activité, place libérée 3 jours plus tard ;
+  - deux quotas séparés (invités / comptes), réglables dans /admin, 0 = illimité (valeur de départ) ; Puter et clés perso hors quota ;
+  - compte de l'éditeur (`ADMIN_EMAIL`) illimité, sans place prise.
+
+---
+
 # NEXUS AI 3.0
 
 L'application complète de Nexus (toutes les fonctions de la 2.7), avec le nouveau moteur :

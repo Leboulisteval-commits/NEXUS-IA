@@ -7,6 +7,7 @@ import { restant, compter, infoOffre, peut } from "./droits.js";
 import { redresser } from "./fautes.js";
 import * as IMG from "./stockage.js";
 import { WORKER_URL } from "./config.js";
+import { messageQuota, quotaDepuis } from "./compte.js";
 import { compresser, texteLisible } from "./compression.js";
 import { modeleVideoGoogle, modelesParFonction, comprendreVideoPerso } from "./nexus-corps.mjs";
 import * as MET from "./metiers.js";
@@ -345,6 +346,7 @@ export async function send(t0) {
   if (!c.t) c.t = titreAuto(brut);
   save();
   const tok = demarrerTache(c, "Nexus réfléchit...");
+  const debutDemande = Date.now(); // 3.9.0 : pour reconnaître une limite du jour atteinte pendant CETTE demande
   try {
     nx.chargerConversation(paires({ m: c.m.slice(0, -1) }));
   } catch {}
@@ -1072,11 +1074,14 @@ export async function send(t0) {
     if (!srcs && r.sources && r.sources.length) srcs = r.sources;
     const loc = /^pharmacie-(local|sacoche)$/.test(r.chemin || ""),
       err = !!r.bloque || /panne|quota|hors-ligne|refuse|invalide|nez-|fermee|vide/.test(r.chemin || "");
+    // 3.9.0 : limite du jour de Nexus atteinte pendant cette demande : on le dit simplement (et comment continuer)
+    const qn = err && !loc ? quotaDepuis(debutDemande) : null;
     dire(c, {
       p: loc ? "local" : "nexus",
-      c: r.texte,
+      c: qn ? messageQuota(qn, puterOK) : r.texte,
       err: err ? 1 : 0,
       ...(err && !puterOK && !loc ? { pbtn: 1 } : {}),
+      ...(qn && qn.compte && !qn.complet ? { cpt: 1 } : {}),
       ...(!loc && !err && (LASTVIA || r.cache) ? { via: LASTVIA || "cache" } : {}),
       ...(r.reflexion ? { reflexion: 1 } : {}),
       ...(r.cache ? { cache: 1 } : {}),

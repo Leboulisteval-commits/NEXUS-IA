@@ -3,6 +3,7 @@
 // dessus.
 import { VERSION } from "./config.js";
 import * as JN from "./journal.js";
+import { signalerPlein } from "./espace.js";
 
 export const $ = (s) => document.querySelector(s),
   V = VERSION;
@@ -21,6 +22,7 @@ export const S = {
       localStorage.setItem("nexus_" + k, JSON.stringify(v));
       return true;
     } catch (e) {
+      signalerPlein("local:" + k); // 3.9.0 : rien n'est effacé, l'utilisateur est prévenu
       return false;
     }
   },
@@ -40,6 +42,7 @@ export const st = {
   tests: [],
   sug: null,
   msg: "",
+  tacheRelais: "", // 3.9.0 : numéro de la demande en cours, envoyé au relais (une demande = un seul décompte)
 };
 
 export let pf = null;

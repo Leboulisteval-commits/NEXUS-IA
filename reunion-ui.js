@@ -13,8 +13,7 @@ import { nx, syncRate } from "./moteur-ia.js";
 import { transcrireAuto } from "./transcription.js";
 import { newChat } from "./historique.js";
 import { cur, save } from "./sauvegarde-conversations.js";
-import { say } from "./affichage-messages.js";
-import { ouvrirPanneau } from "./panneau-creations.js";
+import { render, say } from "./affichage-messages.js";
 import { needTools } from "./chargeur-outils.js";
 
 const ESSAIS = [5000, 15000, 30000, 60000]; // nouvel essai d'un morceau après une erreur (réseau, IA occupée)
@@ -266,8 +265,8 @@ export function ouvrirReunion() {
     if (x) c.m[i].creation = x.id;
     if (tr) c.m[i].transcription = tr.id;
     save();
+    render(); // 3.9.0 : la carte du compte rendu apparaît dans la réponse (plus de panneau ouvert tout seul)
     JN.log("reunion", { compte_rendu: true, mots: c.m[i].reunion.mots });
-    if (x) ouvrirPanneau(x.id, { auto: true });
   }
 
   function fermer(sansQuestion) {

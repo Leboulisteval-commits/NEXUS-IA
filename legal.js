@@ -58,13 +58,16 @@ export const PAGES = {
 <h3>5. Remarques envoyées volontairement</h3>
 <p>Si tu envoies une remarque depuis Réglages → Aide et contact, ton message, la catégorie, l'identifiant technique et l'e-mail éventuellement saisi sont transmis à l'éditeur pour te répondre et améliorer Nexus (consentement, geste volontaire). Conservation : 12 mois au plus.</p>
 
-<h3>6. Tes droits (RGPD)</h3>
+<h3>6. Compte (facultatif)</h3>
+<p>Tu peux utiliser Nexus en invité ou créer un compte gratuit. Pour un compte, seule ton <b>adresse mail</b> est gardée par le relais de l'éditeur (Cloudflare), avec la date de création et la date de dernière utilisation (au plus une fois par jour). Elle sert uniquement à te reconnaître, à t'envoyer le code de connexion et les mails liés à ta place dans la bêta (place prête, rappel avant libération d'une place inutilisée). Les mails partent par le service de messagerie de Google. Pour les quotas du jour, le relais compte le nombre de demandes (messages, images, vidéos, musiques) : par compte, ou, en invité, par une empreinte de ta connexion qui change chaque jour. Ces compteurs sont effacés après 35 jours au plus. <b>Tes conversations restent sur ton appareil.</b> Base légale : l'exécution du service que tu demandes. Conservation : tant que le compte existe. Tu peux le supprimer à tout moment (Réglages → Mon compte → Supprimer mon compte) : ton adresse est alors effacée.</p>
+
+<h3>7. Tes droits (RGPD)</h3>
 <p>Tu disposes des droits d'accès, de rectification, d'effacement, de limitation, d'opposition, de portabilité, et du droit de retirer ton consentement et de définir des directives sur le sort de tes données après ton décès. Les données locales : exporte-les ou efface-les toi-même depuis <b>Réglages → Confidentialité et données</b>. Pour les données conservées côté relais (rapport, remarque), écris à ${CT()} en indiquant l'<b>identifiant technique</b> présent dans ton export « Mes données » (sans lui, nous ne pouvons pas retrouver tes données, car elles ne sont pas rattachées à ton identité). Nous répondons dans un délai d'un mois. Tu peux aussi saisir la CNIL (cnil.fr, 3 place de Fontenoy, TSA 80715, 75334 Paris Cedex 07).</p>
 
-<h3>7. Âge minimum</h3>
+<h3>8. Âge minimum</h3>
 <p>Le service est réservé aux personnes de <b>15 ans et plus</b>. Les mineurs de 15 ans ou plus restent invités à utiliser Nexus avec l'accord de leurs parents lorsque leur maturité le justifie.</p>
 
-<h3>8. Intelligence artificielle</h3>
+<h3>9. Intelligence artificielle</h3>
 <p>Tu dialogues avec une intelligence artificielle, pas avec une personne. Aucune décision produisant des effets juridiques te concernant n'est prise automatiquement.</p>
 <p>Dernière mise à jour : ${MAJ}.</p>`],
 

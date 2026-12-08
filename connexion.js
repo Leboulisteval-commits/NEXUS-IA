@@ -11,7 +11,7 @@ export function upd() {
   $("#stt").textContent = !navigator.onLine
     ? "Hors ligne — fonctions locales seulement"
     : st.horsLigne
-      ? "Mode Local — réponses sans IA"
+      ? "Mode Local (sans IA)"
       : actifs().length
         ? "Prêt"
         : "Prêt · mode limité";

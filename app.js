@@ -3,6 +3,7 @@
 // où se trouve quoi, voir ARCHITECTURE.md.
 
 import { brancherEtat } from "./etat.js";
+import { brancherCompte } from "./compte.js";
 import { brancherAccueil } from "./accueil.js";
 import { brancherTaches } from "./taches.js";
 import { brancherSauvegardeConversations } from "./sauvegarde-conversations.js";
@@ -41,6 +42,7 @@ import { brancherConsentement } from "./consentement.js";
 import { brancherDemarrage } from "./demarrage.js";
 
 brancherEtat();
+brancherCompte();
 brancherAccueil();
 brancherTaches();
 brancherSauvegardeConversations();

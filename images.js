@@ -1,6 +1,7 @@
 // images.js — Génération d'image depuis la conversation : traduction en anglais, Puter, Cloudflare,
 // image gratuite.
 import { WORKER_URL } from "./config.js";
+import { messageQuota, quotaDepuis } from "./compte.js";
 import * as JN from "./journal.js";
 import { genererImagePerso } from "./nexus-corps.mjs";
 import * as IMG from "./stockage.js";
@@ -121,6 +122,7 @@ export async function enAnglais(prompt, o = {}) {
 }
 
 export async function genImage(c, prompt, tok = st.req, o = {}) {
+  const debutImage = Date.now();
   wait(o.base ? "Nouvelle version de l'image… (10 à 30 s)" : "Génération de l'image… (10 à 30 s)");
   const base = String(o.base || "").trim(),
     demande = prompt,
@@ -270,11 +272,15 @@ export async function genImage(c, prompt, tok = st.req, o = {}) {
     try {
       artefactMedia(c, "image", prompt, id, src);
     } catch {}
-  } else
+  } else {
+    // 3.9.0 : limite du jour de Nexus atteinte pendant cette création : on le dit simplement (et comment continuer)
+    const qn = quotaDepuis(debutImage);
     say(c, {
       p: "local",
       err: 1,
       pbtn: !puterOK ? 1 : 0,
-      c: "⚠️ Impossible de générer l'image pour le moment. Réessaie dans quelques instants.",
+      ...(qn && qn.compte && !qn.complet ? { cpt: 1 } : {}),
+      c: qn ? messageQuota(qn, puterOK) : "Impossible de générer l'image pour le moment. Réessaie dans quelques instants.",
     });
+  }
 }

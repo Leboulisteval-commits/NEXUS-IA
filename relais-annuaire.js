@@ -64,11 +64,16 @@ function restaurerPannes() {
 // Mesures de chaque IA (réussite, rapidité) : gardées sur l'appareil pour que Nexus choisisse mieux à chaque lancement.
 let statsT = 0;
 
-// Catalogue vérifié par le relais (v6) : les modèles retirés par leur fournisseur ne sont plus appelés. Rafraîchi toutes les 6 h.
+// Catalogue vérifié par le relais (v6) : les modèles retirés par leur fournisseur ne sont plus appelés.
+// 3.9.0 : UNE seule mise à jour par mois (au premier lancement du mois, quand les quotas gratuits repartent à zéro) :
+// les modèles disparus sont écartés, les nouveaux modèles gratuits (relais v19) sont ajoutés et utilisés tout de suite.
+// Entre deux mises à jour, un modèle en panne n'est mis en pause que le temps nécessaire (annuaire-ia.js), jamais tout le mois.
+export const moisCatalogue = (d = new Date()) => d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0");
+
 export async function catalogue() {
   if (cfV < 6 || !navigator.onLine) return;
   const c = S.g("cat", null);
-  if (c && Date.now() - c.t < 6 * 3600e3) return;
+  if (c && c.mois === moisCatalogue()) return;
   try {
     const r = await limite(
       fetch(WORKER_URL, {
@@ -81,9 +86,12 @@ export async function catalogue() {
     if (!r.ok) return;
     const j = await r.json();
     if (!j || !j.dispo) return;
-    S.s("cat", { t: Date.now(), d: j.dispo });
+    const nouveaux = j.nouveaux && typeof j.nouveaux === "object" ? j.nouveaux : {},
+      avant = JSON.stringify((c && c.nouveaux) || {});
+    S.s("cat", { t: Date.now(), mois: moisCatalogue(), d: j.dispo, nouveaux });
+    if (JSON.stringify(nouveaux) !== avant) configurer(); // nouveaux modèles : ajoutés tout de suite
     const ret = nx.annuaire.appliquerCatalogue(j.dispo);
-    JN.log("catalogue", { retires: ret.length, ids: ret.slice(0, 20) });
+    JN.log("catalogue", { retires: ret.length, ids: ret.slice(0, 20), nouveaux: (nouveaux.openrouter || []).slice(0, 12) });
   } catch (e) {
     JN.log("catalogue_erreur", { msg: String((e && e.message) || e).slice(0, 80) });
   }
@@ -116,6 +124,7 @@ export function configurer() {
       puterChat: puterOK ? puterChat : null,
       perso: peut("byok") ? st.perso : [],
       fetchFn: (...x) => fetch(...x),
+      nouveaux: (S.g("cat", null) || {}).nouveaux || {},
     });
     L("config", { ajoutes: r.ajoutes.length, refuses: r.refuses.map((x) => x.id) });
   } catch (e) {

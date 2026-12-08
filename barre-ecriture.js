@@ -24,9 +24,36 @@ export function majBoutonAssistant() {
   if (!b) return;
   const a = assistantCourant(),
     perso = a && a.id !== "general";
+  const nom = a ? a.nom : "Nexus";
   b.classList.toggle("on", !!perso);
-  b.title = "Assistant : " + (a ? a.nom : "Nexus");
-  b.setAttribute("aria-label", "Assistant : " + (a ? a.nom : "Nexus") + ". Touche pour en changer");
+  b.setAttribute(
+    "aria-label",
+    "Assistant : " + nom + ". Touche pour en changer",
+  );
+  const n = $("#outils-nom");
+  if (n) n.textContent = nom;
+}
+
+// Menu du bouton « + » (3.9.0) : nouvelle conversation, photo ou fichier, assistant, mode Local.
+// Les boutons gardent leurs identifiants d'origine (#nw, #att, #outils, #modeia) et leurs actions.
+export function fermerPlus() {
+  const m = $("#menu-plus");
+  if (m && !m.hidden) {
+    m.hidden = true;
+    $("#plus").setAttribute("aria-expanded", "false");
+  }
+}
+
+function basculerPlus() {
+  const m = $("#menu-plus");
+  if (!m) return;
+  if (!m.hidden) return fermerPlus();
+  fermerOutils();
+  fermerModes();
+  m.hidden = false;
+  $("#plus").setAttribute("aria-expanded", "true");
+  const p = m.querySelector("button");
+  if (p && !matchMedia("(pointer:coarse)").matches) p.focus();
 }
 
 export function fermerOutils() {
@@ -157,7 +184,11 @@ export function choisirAssistant() {
 
 // Commandes « / » : taper « / » au début du message affiche les raccourcis (outils et assistants)
 const COMMANDES = () => [
-  { c: "/approfondi", t: "Mode approfondi (recherche et réflexion)", k: "approfondi" },
+  {
+    c: "/approfondi",
+    t: "Mode approfondi (recherche et réflexion)",
+    k: "approfondi",
+  },
   { c: "/studio", t: "Studio de création", k: "studio" },
   { c: "/comparer", t: "Comparer les IA", k: "comparer" },
   { c: "/image", t: "Créer une image", k: "img" },
@@ -212,7 +243,13 @@ function majSlash() {
     rang = (x) => {
       const c = nm(x.c.slice(1)),
         t = nm(x.t);
-      return c.startsWith(q) ? 0 : (" " + t).includes(" " + q) ? 1 : (c + " " + t).includes(q) ? 2 : 9;
+      return c.startsWith(q)
+        ? 0
+        : (" " + t).includes(" " + q)
+          ? 1
+          : (c + " " + t).includes(q)
+            ? 2
+            : 9;
     },
     l = COMMANDES()
       .map((x) => [rang(x), x])
@@ -258,7 +295,9 @@ function majMention(v) {
         mention: poignee(a),
         n: nm(a.nom),
       }))
-      .filter((x) => !q || x.mention.startsWith(q) || (" " + x.n).includes(" " + q))
+      .filter(
+        (x) => !q || x.mention.startsWith(q) || (" " + x.n).includes(" " + q),
+      )
       .slice(0, 8);
   if (!l.length) {
     box.hidden = true;
@@ -344,7 +383,18 @@ export function brancherBarreEcriture() {
     $("#in").focus();
   };
 
-  $("#outils").innerHTML = ic("personne", 20);
+  $("#plus").onclick = (e) => {
+    e.stopPropagation();
+    basculerPlus();
+  };
+  // un choix dans le menu le referme (phase de capture : avant l'action du bouton)
+  $("#menu-plus").addEventListener(
+    "click",
+    (e) => {
+      if (e.target.closest("button")) fermerPlus();
+    },
+    true,
+  );
 
   $("#outils").onclick = (e) => {
     e.stopPropagation();
@@ -361,10 +411,13 @@ export function brancherBarreEcriture() {
 
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#menu-outils,#outils")) fermerOutils();
+    if (!e.target.closest("#menu-plus,#plus")) fermerPlus();
   });
 
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if ($("#menu-plus") && !$("#menu-plus").hidden) $("#plus").focus();
+      fermerPlus();
       fermerOutils();
       const p = document.querySelector(".appli.plein");
       if (p) pleinEcranAppli(p, false);
@@ -414,12 +467,19 @@ export function brancherBarreEcriture() {
     const box = $("#msgs"),
       bt = $("#descendre");
     if (bt) {
-      const maj = () => bt.classList.toggle("vu", box.scrollHeight - box.scrollTop - box.clientHeight > 240);
+      const maj = () =>
+        bt.classList.toggle(
+          "vu",
+          box.scrollHeight - box.scrollTop - box.clientHeight > 240,
+        );
       box.addEventListener("scroll", maj, { passive: true });
       bt.onclick = () => {
         box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
       };
-      new MutationObserver(maj).observe(box, { childList: true, subtree: true });
+      new MutationObserver(maj).observe(box, {
+        childList: true,
+        subtree: true,
+      });
     }
   }
 
@@ -448,11 +508,16 @@ export function brancherBarreEcriture() {
 
   $("#in").addEventListener("input", (e) => {
     e.target.style.height = "auto";
-    e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px";
+    e.target.style.height = Math.min(e.target.scrollHeight, 156) + "px";
   });
 
   $("#in").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !matchMedia("(pointer:coarse)").matches) {
+    if (
+      e.key === "Enter" &&
+      !e.shiftKey &&
+      !e.isComposing &&
+      !matchMedia("(pointer:coarse)").matches
+    ) {
       e.preventDefault();
       if (!st.busy) send();
     }

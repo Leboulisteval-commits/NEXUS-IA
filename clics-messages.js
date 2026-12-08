@@ -2,7 +2,6 @@
 // et regénération d'image.
 import { ic } from "./icones.js";
 import * as JN from "./journal.js";
-import * as IMG from "./stockage.js";
 import { ajouterAgenda, avisIA, basculerCoche, reask, reessayer } from "./actions-message.js";
 import { openLb, partager, render } from "./affichage-messages.js";
 import { gererAppli } from "./applis.js";
@@ -28,7 +27,7 @@ import { ouvrirPanneau } from "./panneau-creations.js";
 import { cardOk, cardPick, chip } from "./pieces-jointes.js";
 import { rangerDansProjet } from "./projets.js";
 import { puterConnexion } from "./puter.js";
-import { LARGE, cur, cur0, idsImages, paires, rehydrater, save } from "./sauvegarde-conversations.js";
+import { LARGE, cur, cur0, idsImages, paires, rehydrater, save, supprimerFichiers } from "./sauvegarde-conversations.js";
 import { ouvrirStudio } from "./studio-integration.js";
 import { demarrerTache, finirTache } from "./taches.js";
 import { infoReponse } from "./transparence.js";
@@ -287,7 +286,7 @@ export function brancherClicsMessages() {
       for (const w of avant) if (!apres.has(w)) l.add(w);
       S.s("sanscorr", [...l].slice(-300));
       JN.log("pas_compris", { mots: [...l].slice(-5) });
-      IMG.supprimer(idsImages({ m: c.m.slice(i) }));
+      supprimerFichiers(idsImages({ m: c.m.slice(i) }));
       const t = u.c;
       c.m.splice(i);
       nx.chargerConversation(paires(c));
@@ -304,7 +303,7 @@ export function brancherClicsMessages() {
         !confirm("Modifier ce message efface les " + apres + " messages qui suivent. Continuer ?")
       )
         return;
-      IMG.supprimer(idsImages({ m: c.m.slice(i) }));
+      supprimerFichiers(idsImages({ m: c.m.slice(i) }));
       c.m.splice(i);
       nx.chargerConversation(paires(c));
       save();
@@ -404,7 +403,7 @@ export function brancherClicsMessages() {
     if (d) {
       if (!confirm("Supprimer cette conversation ? Elle sera effacée de cet appareil.")) return;
       const gone = st.convs.find((c) => c.id == d.dataset.del);
-      if (gone) IMG.supprimer(idsImages(gone));
+      if (gone) supprimerFichiers(idsImages(gone));
       st.convs = st.convs.filter((c) => c.id != d.dataset.del);
       if (st.cur == d.dataset.del) st.cur = null;
       save();

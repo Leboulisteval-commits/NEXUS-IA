@@ -2,6 +2,7 @@
 // qui s'y font, registre des modèles.
 import { infoOffre, usageDuJour, peut } from "./droits.js";
 import { MODELES_PERSO, WORKER_URL } from "./config.js";
+import { blocCompte, compte } from "./compte.js";
 import { LEGAL, ORDRE, PAGES } from "./legal.js";
 import { ic } from "./icones.js";
 import * as JN from "./journal.js";
@@ -196,6 +197,11 @@ export function rset() {
     "</div></details>";
   let h = '<button class="b2" data-v="chat" style="margin-bottom:12px">← Retour au chat</button>';
   let b = "";
+  // 0. Mon compte (3.9.0 : seulement quand le relais a ouvert les comptes)
+  {
+    const bc = blocCompte();
+    if (bc) h += acc("compte", "personne", "Mon compte", compte() ? esc(compte().email) : "Invité", bc);
+  }
   // 1. Apparence
   h += acc("app", "palette", "Apparence", "Thème, mode sombre, taille du texte", apparenceHtml());
   // 2. Personnalisation
@@ -263,17 +269,18 @@ export function rset() {
           .join("")
       : "<div class=\"set-note\">Aucune pour l'instant. Écris par exemple : « Chaque matin, fais-moi un résumé de l'actualité ».</div>") +
     '<div class="set-note">Une routine se lance toute seule une fois par jour, quand tu ouvres Nexus après l\'heure prévue. Tout reste sur cet appareil.</div>';
-  h += acc(
+  // 3.9.0 : Personnalisation et Mon équipe sont rangées en bas, dans « Avancé »
+  const blocPerso = acc(
     "perso",
     "etincelles",
     "Personnalisation",
     "Tes consignes pour Nexus, tes assistants, tes routines",
     b,
   );
-  h += acc(
+  const blocEquipeIA = acc(
     "equipe",
     "equipe",
-    "Mon équipe (avancé)",
+    "Mon équipe",
     "Les métiers et les outils que Nexus choisit tout seul",
     blocEquipe(),
   );
@@ -359,7 +366,7 @@ export function rset() {
       esc(mail) +
       "</a>.</div>";
   h += acc("aide", "aide", "Aide et contact", "Guide, installation, remarque", b);
-  h += '<div class="set-groupe">Avancé</div>';
+  h += '<div class="set-groupe">Avancé</div>' + blocPerso + blocEquipeIA;
   // Avancé : connexions IA
   b =
     '<div class="set-note">Facultatif : Nexus fonctionne sans rien régler ici.</div><div class="set-sub">Plus d\'IA gratuites avec Puter</div><div class="set-note">' +
@@ -774,6 +781,7 @@ export function brancherReglages() {
     if (a === "expertset") {
       S.s("expert", el.dataset.k === "1");
       JN.log("expert", { on: el.dataset.k === "1" });
+      appliquerApparence();
       rset();
       render();
       return;

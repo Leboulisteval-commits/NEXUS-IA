@@ -2,6 +2,7 @@
 // attendre Puter ; mode local.
 import * as JN from "./journal.js";
 import { audDemarrer } from "./audience.js";
+import { relaisConnu } from "./compte.js";
 import { upd } from "./connexion.js";
 import { $, L, S, st } from "./etat.js";
 import {
@@ -42,9 +43,12 @@ async function demarrer() {
   definirCfV(wi.v);
   definirCfCaps(wi.caps || {});
   configurer();
+  relaisConnu();
   audDemarrer();
   catalogue();
   setTimeout(reexaminerPerso, 4000);
+  // 3.9.0 : stockage protégé + bandeau « espace presque plein » (rien n'est jamais effacé tout seul)
+  import("./alerte-espace.js").then((M) => M.brancherAlerteEspace()).catch(() => {});
   // 3.8.0 : vidéos et musiques de Nexus encore en cours quand l'appli a été fermée : leur suivi reprend
   setTimeout(() => import("./creation-medias.js").then((M) => M.reprendreCreationsNexus()).catch(() => {}), 1500);
   /* 3.5.1 : plus de sondage automatique (il vidait les quotas gratuits) : Nexus apprend des vraies demandes */ JN.log(
@@ -59,6 +63,7 @@ async function demarrer() {
         definirCfCaps(o.caps || {});
         configurer();
         catalogue();
+        relaisConnu();
         JN.log("worker_maj", { v: cfV });
       }
     });

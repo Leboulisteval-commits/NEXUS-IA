@@ -2,6 +2,7 @@
 // question/réponse, sauvegarde (localStorage + images dans IndexedDB), réhydratation, conversation
 // courante.
 import * as IMG from "./stockage.js";
+import * as CR from "./creations.js";
 import * as JN from "./journal.js";
 import { render } from "./affichage-messages.js";
 import { S, st } from "./etat.js";
@@ -54,6 +55,22 @@ export function paires(c) {
   return out;
 }
 
+/** Fichiers (images, vidéos, musiques) rangés dans « Mes créations » ou le Studio : jamais effacés avec une conversation. */
+export function idsProteges() {
+  const ids = new Set();
+  try {
+    for (const x of CR.lire()) for (const v of x.versions || []) if (v.ref) ids.add(v.ref);
+  } catch {}
+  for (const h of S.g("studio", []) || []) if (h && h.mediaId) ids.add(h.mediaId);
+  return ids;
+}
+
+/** Efface les fichiers d'une conversation supprimée, sauf ceux gardés dans « Mes créations ». */
+export function supprimerFichiers(ids) {
+  const p = idsProteges();
+  return IMG.supprimer((ids || []).filter((id) => id && !p.has(id)));
+}
+
 export const idsImages = (c) =>
   (c.m || [])
     .flatMap((m) => [
@@ -89,20 +106,11 @@ export const persistable = (c) => ({
   }),
 });
 
+// 3.9.0 : plus aucune conversation effacée toute seule (avant : au-delà de 50, ou quand la place manquait).
+// Plus de place → l'utilisateur est prévenu (espace.js, via S.s) et choisit lui-même quoi supprimer.
 export function save() {
-  if (st.convs.length > 50) {
-    const out = st.convs.filter((c) => !c.pin).slice(0, st.convs.length - 50);
-    IMG.supprimer(out.flatMap(idsImages));
-    st.convs = st.convs.filter((c) => !out.includes(c));
-  }
-  let ok = S.s("convs", st.convs.map(persistable));
-  while (!ok && st.convs.length > 1) {
-    const old = st.convs.shift();
-    IMG.supprimer(idsImages(old));
-    if (st.cur === old.id) st.cur = null;
-    JN.log("stockage_plein", { n: st.convs.length });
-    ok = S.s("convs", st.convs.map(persistable));
-  }
+  const ok = S.s("convs", st.convs.map(persistable));
+  if (!ok) JN.log("stockage_plein", { n: st.convs.length });
   S.s("cur", st.cur);
   if (LARGE.matches) rhist();
 }

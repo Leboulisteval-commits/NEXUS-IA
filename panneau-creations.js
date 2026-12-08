@@ -18,7 +18,7 @@ import { $, S, esc, st, toast } from "./etat.js";
 import { fermerMenus } from "./menus.js";
 import { copy, view } from "./navigation.js";
 import { md } from "./rendu-markdown.js";
-import { cur0, save } from "./sauvegarde-conversations.js";
+import { cur0, idsImages, save } from "./sauvegarde-conversations.js";
 import { ouvrirStudio } from "./studio-integration.js";
 import { ouvrirDocument } from "./vocal-document.js";
 
@@ -73,28 +73,64 @@ export function artefactApres(c, i, demande) {
   save();
   render();
   JN.log("artefact", { type, version: x.versions.length, skill: eq ? eq.si : undefined });
-  ouvrirPanneau(x.id, { auto: true });
+} /* 3.9.0 : la création apparaît dans la réponse (carteCreation) ; un appui l'ouvre en grand, rien ne s'ouvre tout seul */
+
+/* 3.9.0 : carte de la création, directement dans la réponse de l'IA. Un appui l'ouvre en grand (plein écran + « Retour »),
+   avec télécharger, copier, versions et exécuter. Images, vidéos et musiques sont déjà affichées en entier dans la réponse :
+   pour elles, un simple bouton « En grand ». Une mini-appli a déjà sa propre carte (applis.js). */
+export function carteCreation(m, i) {
+  if (!m || !m.creation || m.err || m.appli) return "";
+  const x = elementCreation(m.creation);
+  if (!x) return "";
+  if (["image", "video", "musique"].includes(x.type))
+    return (
+      '<button type="button" class="badge badge-cr" data-a="creation" data-i="' +
+      i +
+      '" aria-label="Ouvrir la création en grand">' +
+      ic("agrandir", 12) +
+      " En grand</button>"
+    );
+  const T = CR.TYPES[x.type] || CR.TYPES.document,
+    nv = (x.versions || []).length;
+  return (
+    '<button type="button" class="cr-carte" data-a="creation" data-i="' +
+    i +
+    '" aria-label="Ouvrir en grand : ' +
+    esc(x.titre) +
+    '"><span class="cr-carte-i" aria-hidden="true">' +
+    ic(T.ic, 20) +
+    '</span><span class="cr-carte-t"><b>' +
+    esc(x.titre) +
+    "</b><small>" +
+    esc(T.nom) +
+    (nv > 1 ? " · version " + nv : "") +
+    " · Toucher pour ouvrir en grand</small></span>" +
+    ic("agrandir", 18, "cr-carte-g") +
+    "</button>"
+  );
 }
 
-export function artefactMedia(c, type, prompt, mediaId, src) {
-  const m = c.m[c.m.length - 1];
+// msg (facultatif, 3.9.0) : le message qui montre le fichier (une vidéo reprise après redémarrage n'est pas forcément la dernière)
+export function artefactMedia(c, type, prompt, mediaId, src, msg = null) {
+  const m = msg || c.m[c.m.length - 1];
+  const k = c.m.indexOf(m);
   const x = CR.ajouter({
     type,
     contenu: String(prompt || ""),
     ref: mediaId || null,
     conv: c.id,
-    msg: c.m.length - 1,
+    msg: k >= 0 ? k : c.m.length - 1,
     metier: "Directeur artistique",
-    skill: type === "image" ? "Création d'image" : null,
-    titre: String(prompt || "Image").slice(0, 70),
+    skill: { image: "Création d'image", video: "Création de vidéo", musique: "Création musicale" }[type] || null,
+    titre: String(prompt || CR.nomType(type)).slice(0, 70),
   });
+  if (!x) return; /* plus de place : l'utilisateur est prévenu, le fichier reste visible dans la conversation */
   if (m && m.r === "ai") {
     m.creation = x.id;
     save();
     render();
   }
   JN.log("artefact", { type, version: 1 });
-  majOngletPanneau();
 } /* déjà affichée en grand dans la conversation : rangée, sans ouvrir le panneau */
 
 export function artefactAppli(c, titre, html, modif) {
@@ -118,7 +154,6 @@ export function artefactAppli(c, titre, html, modif) {
   }
   if (x) {
     JN.log("artefact", { type: "appli", version: x.versions.length });
-    majOngletPanneau();
   }
 } /* la mini-appli tourne déjà dans la conversation : pas de 2e copie ouverte */
 
@@ -179,10 +214,17 @@ export function supprimerCreation(id) {
       if (l2.length !== l.length) { localStorage.setItem("nexus_docs", JSON.stringify(l2)); ok = true; }
     } catch {}
   } else {
+    const refs = ((CR.trouver(s) || {}).versions || []).map((v) => v.ref).filter(Boolean);
     ok = CR.supprimer(s); /* l'image ou la mini-appli reste visible dans la conversation : seule la fiche est retirée */
     let modif = false;
     for (const c of st.convs || []) for (const m of c.m || []) if (m && m.creation === s) { delete m.creation; modif = true; }
     if (modif) { save(); render(); }
+    /* 3.9.0 : le fichier n'est effacé que s'il n'est plus visible dans aucune conversation */
+    if (ok && refs.length) {
+      const vus = new Set((st.convs || []).flatMap(idsImages));
+      const orphelins = refs.filter((r) => !vus.has(r));
+      if (orphelins.length) IMG.supprimer(orphelins);
+    }
   }
   if (ok) JN.log("artefact_suppr", { source: s.startsWith("studio:") ? "studio" : s.startsWith("doc:") ? "document" : "nexus" });
   return ok;
@@ -242,23 +284,6 @@ function panneauEl() {
   return p;
 }
 
-/* Téléphone : le panneau s'arrête au-dessus de la barre d'écriture, pour pouvoir demander une modification sans le fermer */
-function placerPanneau() {
-  const p = $("#artp"),
-    f = $("#artp-fond"),
-    bar = $("#bar");
-  if (!p || p.hidden) return;
-  let b = "";
-  try {
-    if (innerWidth < 900 && bar && bar.offsetParent !== null) {
-      const r = bar.getBoundingClientRect();
-      b = Math.max(8, Math.round(innerHeight - r.top + 6)) + "px";
-    }
-  } catch {}
-  p.style.bottom = b;
-  if (f) f.style.bottom = b;
-}
-
 export async function ouvrirPanneau(id, o = {}) {
   const x = elementCreation(id);
   if (!x) {
@@ -272,9 +297,7 @@ export async function ouvrirPanneau(id, o = {}) {
   p.hidden = false;
   $("#artp-fond").hidden = false;
   document.documentElement.classList.add("artp-on");
-  placerPanneau();
   await dessinerPanneau();
-  majOngletPanneau();
   if (!o.auto)
     setTimeout(() => {
       try {
@@ -296,35 +319,7 @@ export function fermerPanneau(silencieux) {
     const ifr = p.querySelector("iframe");
     if (ifr) ifr.remove();
   } catch {}
-  majOngletPanneau();
   if (!silencieux) JN.log("panneau", { ouvert: false });
-}
-
-/* Bouton « Créations » : visible seulement quand la conversation affichée a des créations et que le panneau est fermé */
-export function majOngletPanneau() {
-  st._ongletConv = st.cur;
-  let b = $("#art-tab");
-  const c = cur0(),
-    l = c && c.m.length ? CR.deLaConversation(c.id) : [];
-  if (!b) {
-    b = document.createElement("button");
-    b.type = "button";
-    b.id = "art-tab";
-    b.className = "art-tab";
-    b.addEventListener("click", () => {
-      const c2 = cur0(),
-        l2 = c2 ? CR.deLaConversation(c2.id) : [];
-      if (l2.length) ouvrirPanneau(l2[0].id);
-    });
-    document.body.appendChild(b);
-  }
-  b.innerHTML =
-    ic("panneau", 18) + "<span>Créations" + (l.length > 1 ? " (" + l.length + ")" : "") + "</span>";
-  b.setAttribute(
-    "aria-label",
-    "Ouvrir la création de cette conversation" + (l.length > 1 ? " (" + l.length + " créations)" : ""),
-  );
-  b.hidden = !l.length || PNX.ouvert || !FR.hidden || !document.querySelector("#v-chat.on");
 }
 
 async function dessinerPanneau() {
@@ -420,16 +415,16 @@ async function dessinerPanneau() {
     act += B("conv", "fleche", "Conversation");
   act += '<button type="button" class="b2 act artp-suppr" data-art="suppr">' + ic("corbeille", 15) + " Supprimer</button>";
   p.innerHTML =
-    '<div class="artp-h"><span class="artp-i" aria-hidden="true">' +
+    '<div class="artp-h"><button type="button" class="artp-retour" data-art="fermer" aria-label="Retour à la conversation">' +
+    ic("annuler", 17) +
+    ' Retour</button><span class="artp-i" aria-hidden="true">' +
     ic(T.ic, 18) +
     '</span><div class="artp-t"><h2>' +
     esc(x.titre) +
     "</h2><small>" +
     esc(qui) +
     (nv > 1 ? " · version " + (vi + 1) + "/" + nv : "") +
-    '</small></div><button type="button" class="ib" data-art="fermer" aria-label="Fermer le panneau" title="Fermer">' +
-    ic("fermer", 19) +
-    "</button></div>" +
+    '</small></div></div>' +
     '<div class="artp-b" tabindex="0" aria-label="Contenu de la création">' +
     vsel +
     '<div class="artp-c">' +
@@ -458,7 +453,6 @@ async function actionPanneau(k, b) {
     if (!confirmerSuppression(x.titre)) return;
     const ok = supprimerCreation(x.id);
     fermerPanneau();
-    majOngletPanneau();
     toast(ok ? "Création supprimée" : "Suppression impossible");
     return;
   }
@@ -619,41 +613,30 @@ async function telechargerGraphique(x) {
 }
 
 /* Registre unique « Mes créations » : recherche, type, date, versions, métier et outil */
-let CRF = { q: "", t: "" };
+let CRF = { q: "", t: "", o: "recent" }; /* 3.9.0 : o = ordre (« recent » | « ancien ») */
 
 export function ouvrirCreations() {
   fermerMenus && fermerMenus();
   FR.hidden = false;
-  const types = [
-    ["", "Tout"],
-    ["document", "Documents"],
-    ["fichier", "Fichiers"],
-    ["tableau", "Tableaux"],
-    ["code", "Code"],
-    ["appli", "Mini-applis"],
-    ["image", "Images"],
-    ["video", "Vidéos"],
-    ["musique", "Musiques"],
-  ];
+  /* 3.9.0 : un petit bouton « Trier » sous la recherche remplace la rangée de types */
   FR.innerHTML =
     '<div class="frb cr-box"><h2>Mes créations</h2><p class="note">Tout ce que Nexus a créé pour toi, au même endroit. Touche une création pour la rouvrir.</p>' +
     '<input id="cr-q" type="search" placeholder="Rechercher (titre, métier, outil)…" aria-label="Rechercher dans mes créations" value="' +
     esc(CRF.q) +
     '">' +
-    '<div class="cr-f" role="group" aria-label="Type de création">' +
-    types
-      .map(
-        ([k, t]) =>
-          '<button type="button" data-crt="' +
-          k +
-          '" aria-pressed="' +
-          (CRF.t === k) +
-          '">' +
-          t +
-          "</button>",
-      )
+    '<details class="cr-tri" id="cr-tri"><summary></summary><div class="cr-f" role="group" aria-label="Trier mes créations">' +
+    '<span class="cr-tt">Afficher</span>' +
+    TRI_TYPES.map(
+      ([k, t]) => '<button type="button" data-crt="' + k + '" aria-pressed="' + (CRF.t === k) + '">' + t + "</button>",
+    ).join("") +
+    '<span class="cr-tt">Ordre</span>' +
+    [
+      ["recent", "Plus récentes"],
+      ["ancien", "Plus anciennes"],
+    ]
+      .map(([k, t]) => '<button type="button" data-cro="' + k + '" aria-pressed="' + (CRF.o === k) + '">' + t + "</button>")
       .join("") +
-    "</div>" +
+    "</div></details>" +
     '<div class="cr-l" id="cr-l"></div><div class="frrow"><button class="b2" data-a="crstudio">' +
     ic("palette", 16) +
     ' Studio de création</button><button class="b2" data-a="crdoc">' +
@@ -666,6 +649,18 @@ export function ouvrirCreations() {
   });
 }
 
+const TRI_TYPES = [
+  ["", "Tout"],
+  ["image", "Images"],
+  ["video", "Vidéos"],
+  ["musique", "Musiques"],
+  ["document", "Textes"],
+  ["code", "Code"],
+  ["fichier", "Fichiers"],
+  ["tableau", "Tableaux"],
+  ["appli", "Mini-applis"],
+];
+
 function listerCreations() {
   const z = $("#cr-l");
   if (!z) return;
@@ -673,12 +668,21 @@ function listerCreations() {
   try {
     l = CR.filtrer(CR.registre(), CRF.q, CRF.t);
   } catch {}
+  if (CRF.o === "ancien") l = l.slice().reverse();
   document
     .querySelectorAll("[data-crt]")
     .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.crt === CRF.t)));
+  document
+    .querySelectorAll("[data-cro]")
+    .forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.cro === CRF.o)));
+  const resume = $("#cr-tri summary");
+  if (resume)
+    resume.textContent =
+      "Trier · " +
+      (TRI_TYPES.find((x) => x[0] === CRF.t) || TRI_TYPES[0])[1] +
+      (CRF.o === "ancien" ? " · plus anciennes" : "");
   z.innerHTML = l.length
     ? l
-        .slice(0, 120)
         .map(
           (x) =>
             '<div class="cr-row"><button type="button" class="cr-i" data-cr="' +
@@ -717,33 +721,21 @@ function listerCreations() {
 
 // Branchements faits au démarrage (écouteurs, réglages initiaux), dans l'ordre d'origine.
 export function brancherPanneauCreations() {
-  try {
-    addEventListener("resize", () => {
-      try {
-        placerPanneau();
-      } catch {}
-    });
-    if (window.visualViewport)
-      visualViewport.addEventListener("resize", () => {
-        try {
-          placerPanneau();
-        } catch {}
-      });
-    document.addEventListener("input", (e) => {
-      if (e.target && e.target.id === "in" && PNX.ouvert)
-        requestAnimationFrame(() => {
-          try {
-            placerPanneau();
-          } catch {}
-        });
-    });
-  } catch {}
-
   document.addEventListener("click", (e) => {
     const t = e.target.closest("[data-crt]");
     if (t) {
       CRF.t = t.dataset.crt;
       listerCreations();
+      const d = $("#cr-tri");
+      if (d) d.open = false;
+      return;
+    }
+    const o = e.target.closest("[data-cro]");
+    if (o) {
+      CRF.o = o.dataset.cro;
+      listerCreations();
+      const d = $("#cr-tri");
+      if (d) d.open = false;
       return;
     }
     const d = e.target.closest("[data-crdel]");
@@ -753,7 +745,6 @@ export function brancherPanneauCreations() {
         const ok = supprimerCreation(id);
         if (PNX.ouvert && PNX.id === id) fermerPanneau(true);
         listerCreations();
-        majOngletPanneau();
         toast(ok ? "Création supprimée" : "Suppression impossible");
       }
       return;

@@ -124,7 +124,9 @@ Ce document explique, en français simple, où se trouve chaque chose dans le co
 | `images.js` | Génération d'image depuis la conversation : traduction en anglais, Puter, Cloudflare, image gratuite. |
 | `style-image.js` | (3.7.2) Fonctions pures : style d'image voulu (photo / dessin / neutre), description anglaise enrichie (une demande « réaliste » devient une vraie photo), courte demande qui modifie l'image précédente. |
 | `studio-integration.js` | Lien entre l'appli et le studio de création (studio.js) : retouche et ouverture du studio. |
-| `panneau-creations.js` | Panneau de droite (métiers, outils, créations) et registre « Mes créations » : ouverture, fermeture, dessin, actions. |
+| `panneau-creations.js` | (3.9.0) Vue en grand d'une création (plein écran + « Retour »), carte d'aperçu dans la réponse (`carteCreation`) et registre « Mes créations » (recherche, « Trier »). |
+| `espace.js` | (3.9.0) Protection des données : stockage protégé, contrôle de l'espace (85 %), signal « espace presque plein ». Rien n'est jamais effacé tout seul. |
+| `alerte-espace.js` | (3.9.0) Bandeau « Espace presque plein » avec accès direct à Mes créations et aux conversations. |
 | `equipe-ia.js` | Mode Expert : composer son équipe de métiers et d'outils que Nexus peut choisir tout seul. |
 | `medias-nexus.js` | (3.8.0) Vidéo et musique créées par Nexus sans clé perso. Niveau Rapide/Qualité deviné d'après la demande (ou forcé dans le Studio), demande traduite et enrichie en anglais par une IA gratuite, vidéo découpée en plans de 5 s créés en même temps puis montés (Rapide : dès 6 s ; Qualité : au-delà de 20 s, sinon un plan prolongé), photo à animer (toujours en Qualité). Modèles : FastWan 2.2 5B (Rapide, 3 étapes) et Wan 2.2 14B avec Lightning (Qualité, 4 étapes). Lancement (`media_lancer`), suivi (`media_etat`), fichier (`media_fichier`) par le relais v18 → application Modal « nexus-medias » (branche `modal` du dépôt). Le numéro de création est gardé dans le message : le suivi reprend au redémarrage (`reprendreCreationsNexus`). |
 | `canevas.js` | (3.8.0) Fonctions pures du canevas : page web à prévisualiser (HTML + CSS + JS), code exécutable, tableau de nombres → graphique (barres ou courbe, dessiné sans bibliothèque). Utilisé par `panneau-creations.js`. |
@@ -139,6 +141,7 @@ Ce document explique, en français simple, où se trouve chaque chose dans le co
 
 | Fichier | Ce qu'il fait |
 |---|---|
+| `compte.js` | (3.9.0) Compte Nexus : code par mail, jeton gardé sur l'appareil et envoyé au relais v19 (avec le numéro de la demande), écran d'ouverture, « Mon compte », message de limite du jour. |
 | `reglages.js` | Page Réglages : dessin de toute la page, test des IA, tous les clics et changements qui s'y font, registre des modèles. |
 | `apparence.js` | Apparence : thème (Nexus / Acier / Neutre) et mode clair / sombre / automatique. |
 | `audience.js` | Mesure d'audience anonyme (compteurs seulement, désactivable). |

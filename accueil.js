@@ -2,7 +2,7 @@
 // pastilles, avatar animé du fond.
 import { ic } from "./icones.js";
 import { assistantCourant } from "./assistants-ui.js";
-import { S, esc } from "./etat.js";
+import { S, esc, expert } from "./etat.js";
 import { installVisible } from "./installation.js";
 import { prenomMem } from "./memoire.js";
 import { puterOK } from "./moteur-ia.js";
@@ -54,7 +54,10 @@ export function welcome() {
     ).join("") +
     "</div>" +
     (() => {
+      /* 3.9.0 : le choix de l'assistant est dans le menu « + » ; sur l'accueil, seulement en mode expert
+         ou quand un assistant autre que Nexus est choisi (pour qu'on voie avec qui on parle) */
       const a = assistantCourant();
+      if (!expert() && (!a || !a.id || a.id === "general")) return "";
       return (
         '<button type="button" class="as-tete" data-a="asmenu">' +
         (a.ic ? ic(a.ic, 15) + " " : esc(a.e || "") + " ") +
@@ -65,6 +68,21 @@ export function welcome() {
     pillsHtml() +
     "</div>"
   );
+}
+
+/* 3.9.0 : l'avatar et l'accueil sont centrés ensemble, verticalement, dans la place libre entre l'en-tête et la barre
+   d'écriture (avant : collés en haut, grand vide en bas). Décalage commun appliqué par la variable CSS --acc-dec. */
+export function centrerAccueil() {
+  const r = document.documentElement,
+    w = document.querySelector("#msgs > .wel"),
+    m = document.getElementById("msgs");
+  r.style.setProperty("--acc-dec", "0px");
+  if (!w || !m) return;
+  const cs = getComputedStyle(m),
+    bas = parseFloat(getComputedStyle(m, "::after").height) || 0,
+    dispo = m.clientHeight - (parseFloat(cs.paddingTop) || 0) - bas,
+    dec = Math.max(0, Math.min(200, Math.round((dispo - w.offsetHeight) / 2)));
+  r.style.setProperty("--acc-dec", dec + "px");
 }
 
 export function syncAv() {
@@ -95,6 +113,7 @@ function animAv() {
 
 // Branchements faits au démarrage (écouteurs, réglages initiaux), dans l'ordre d'origine.
 export function brancherAccueil() {
+  addEventListener("resize", () => requestAnimationFrame(centrerAccueil));
   setInterval(animAv, 5200);
 
   setTimeout(animAv, 1200);

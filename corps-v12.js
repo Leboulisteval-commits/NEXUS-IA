@@ -9,6 +9,7 @@ import {
   CATALOGUE_CF,
   CATALOGUE_GROQ,
   CATALOGUE_OR,
+  NIVEAU_NOUVEAU_OR,
   CATALOGUE_PUTER,
   VITESSES,
   VITESSE_DEFAUT,
@@ -134,6 +135,7 @@ export class NexusCorpsV12 extends NexusCorpsV11 {
     puterChat = null,
     perso = [],
     fetchFn = null,
+    nouveaux = {},
   } = {}) {
     const ff = fetchFn || (typeof fetch === "function" ? (...a) => fetch(...a) : null);
     this._byokWorker = workerUrl && workerCaps && workerCaps.byok ? workerUrl : "";
@@ -372,6 +374,11 @@ export class NexusCorpsV12 extends NexusCorpsV11 {
                   ? "unknown"
                   : "network";
         if (d && d.kind === "empty") e.kind = "empty";
+        // 3.9.0 : limite du jour de Nexus (invités / comptes) ou compte bloqué : ce n'est la faute d'aucune IA
+        if (d && (d.kind === "quota_nexus" || d.kind === "compte_bloque")) {
+          e.kind = d.kind;
+          e.nexus = d;
+        }
         throw e;
       };
       const flux = workerVersion >= 5 && workerCaps.stream !== false; // relais v5 : réponses diffusées mot à mot
@@ -425,9 +432,16 @@ export class NexusCorpsV12 extends NexusCorpsV11 {
       if (workerVersion >= 3 && workerCaps.groq)
         for (const [m, cout, niveau] of CATALOGUE_GROQ)
           reg("groq-" + slug(m), viaWorker("groq", m), niveau, cout, 0.8, ["groq"], m);
-      if (workerVersion >= 3 && workerCaps.openrouter)
+      if (workerVersion >= 3 && workerCaps.openrouter) {
         for (const [m, cout, niveau] of CATALOGUE_OR)
           reg("openrouter-" + slug(m), viaWorker("openrouter", m), niveau, cout, 2.6, ["openrouter"], m);
+        // 3.9.0 (relais v19) : modèles gratuits apparus depuis, ajoutés à la mise à jour mensuelle du catalogue
+        const connus = new Set(CATALOGUE_OR.map((x) => x[0]));
+        if (workerVersion >= 19)
+          for (const m of ((nouveaux && nouveaux.openrouter) || []).slice(0, 12))
+            if (typeof m === "string" && m.endsWith(":free") && !connus.has(m))
+              reg("openrouter-" + slug(m), viaWorker("openrouter", m), NIVEAU_NOUVEAU_OR, 2, 2.6, ["openrouter", "nouveau"], m);
+      }
       for (const [m, cout, niveau] of CATALOGUE_CF) {
         if (workerVersion < 2 && !m.includes("llama-3.3-70b")) continue; // l'ancien Worker ne lit que result.response
         if (m === "@cf/qwen/qwen3.8-27b") continue; // trop cher sur la réserve partagée : gardé seulement avec une clé Cloudflare perso

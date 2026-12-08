@@ -33,9 +33,14 @@ export const vivant = (tok) => TACHES.has(tok) && !TACHES.get(tok).stop;
 
 export let MENTION_ATTENTE = null; // « @prof » lu avant que la tâche ne démarre
 
+// 3.9.0 : numéro unique de chaque demande pour le relais (préfixe propre à ce chargement de page)
+const SESSION = Math.random().toString(36).slice(2, 8);
+
 export function demarrerTache(c, msg) {
   const tok = (st.req = (st.req || 0) + 1);
+  st.tacheRelais = SESSION + "-" + tok;
   TACHES.set(tok, {
+    relais: st.tacheRelais,
     c: c.id,
     msg: msg || "Nexus réfléchit...",
     flux: "",
@@ -53,6 +58,8 @@ export function finirTache(tok) {
   const t = TACHES.get(tok);
   if (!t) return;
   TACHES.delete(tok);
+  // La demande suivante encore en cours (s'il y en a une) reprend son numéro ; sinon plus aucun numéro n'est envoyé.
+  st.tacheRelais = [...TACHES.values()].map((x) => x.relais).pop() || "";
   try {
     rhistSiVisible();
   } catch {}

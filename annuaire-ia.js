@@ -138,6 +138,9 @@ export class NexusAnnuaire {
   }
   // Une IA a échoué : est-ce le MODÈLE (on n'écarte que lui) ou le FOURNISSEUR (on écarte tous ses modèles) ?
   signalerEchec(entree, err, fonction = "") {
+    // 3.9.0 : limite du jour de Nexus atteinte (ou compte bloqué) : aucune IA n'est mise de côté ni ralentie
+    if (err && (err.kind === "quota_nexus" || err.kind === "compte_bloque"))
+      return { niveau: "aucun", fournisseur: this.fournisseurDe(entree), kind: err.kind };
     if (err && estSurcharge(classifierErreur(err), texteErreur(err))) err.surcharge = true;
     {
       const cl = classifierErreur(err),
@@ -224,9 +227,12 @@ export class NexusAnnuaire {
     if (sansCredit && f !== "puter" && !(cls.kind === "quota" && attente > 0)) return fourn(6 * 3600e3);
     // Modèle introuvable, retiré, non autorisé par le relais ou sans hébergeur compatible (OpenRouter : « No endpoints found
     // matching your data policy ») : inutile de le réessayer avant demain. Les autres modèles du fournisseur restent utilisés.
-    // Modèle retiré définitivement (Google : « no longer available to new users ») : écarté 30 jours, les autres modèles restent.
-    if (/no longer available|deprecated|has been (?:shut ?down|discontinued|removed)|is retired/i.test(msg))
-      return modele(30 * 24 * 3600e3);
+    // Modèle retiré définitivement (Google : « no longer available to new users ») : écarté jusqu'à la mise à jour mensuelle
+    // du catalogue (1er du mois suivant), les autres modèles restent. 3.9.0 : plus jamais « 30 jours » à l'aveugle.
+    if (/no longer available|deprecated|has been (?:shut ?down|discontinued|removed)|is retired/i.test(msg)) {
+      const d = new Date(now);
+      return modele(Math.max(3600e3, Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - now + 60e3));
+    }
     // Modèle SURCHARGÉ (Google : « experiencing high demand », 503 / 529) : seul CE modèle attend 20 min. Jamais tout le fournisseur :
     // ses petits modèles marchent souvent très bien et épargnent les autres fournisseurs.
     if (estSurcharge(cls, msg)) return modele(20 * 60e3);

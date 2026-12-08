@@ -6,7 +6,7 @@ import * as JN from "./journal.js";
 import { syncAv } from "./accueil.js";
 import { $, st } from "./etat.js";
 import { newChat, rhist } from "./historique.js";
-import { fermerPanneau, majOngletPanneau } from "./panneau-creations.js";
+import { fermerPanneau } from "./panneau-creations.js";
 import { rset } from "./reglages.js";
 
 export async function copy(t) {
@@ -30,11 +30,6 @@ export async function copy(t) {
 export function view(v) {
   try {
     if (v !== "chat") fermerPanneau(true);
-    setTimeout(() => {
-      try {
-        majOngletPanneau();
-      } catch {}
-    }, 0);
   } catch {}
   const bar = document.getElementById("bar");
   if (bar) bar.style.display = v === "chat" ? "flex" : "none";

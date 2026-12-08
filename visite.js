@@ -9,8 +9,7 @@ const ETAPES_VISITE = [
     "#in",
     "Écris ici, comme tu parlerais à quelqu'un. Nexus comprend la suite de la conversation : « et en plus court ? », « oui, vas-y »…",
   ],
-  ["#outils", "Le bouton assistant : choisis qui te répond (Nexus, Prof, Correcteur…) en un geste."],
-  ["#att", "Le trombone : joins une photo, un PDF, un fichier Excel, un audio ou une vidéo."],
+  ["#plus", "Le bouton + : nouvelle conversation, photo ou fichier, choix de l'assistant et mode Local (sans IA)."],
   ["#mic", "Le micro : dicte ton message au lieu de l'écrire."],
   [
     'header [data-v="hist"]',
@@ -18,6 +17,9 @@ const ETAPES_VISITE = [
   ],
   ["#modesb", "Les modes : Approfondi, Studio de création, Document, Conversation vocale, Comparer les IA."],
 ];
+
+// Étape montrable : élément présent et visible (en mode simple, le bouton des modes est caché)
+const visible = (el) => !!(el && el.offsetParent && getComputedStyle(el).visibility !== "hidden");
 
 // La visite attend qu'aucune fenêtre ne soit ouverte (ex. un assistant partagé à accepter)
 export function lancerVisite() {
@@ -40,7 +42,7 @@ export function visite(k = 0) {
   }
   const [sel, txt] = ETAPES_VISITE[k],
     cible = document.querySelector(sel);
-  if (!cible || !cible.offsetParent) {
+  if (!visible(cible)) {
     visite(k + 1);
     return;
   }
@@ -56,17 +58,20 @@ export function visite(k = 0) {
     };
     document.addEventListener("pointerdown", visite.hors, true);
   }
+  const montrables = ETAPES_VISITE.map(([x]) => visible(document.querySelector(x))),
+    total = montrables.filter(Boolean).length,
+    rang = montrables.slice(0, k + 1).filter(Boolean).length;
   c.innerHTML =
     '<p aria-live="polite">' +
     esc(txt) +
     '</p><div class="visite-b"><span>' +
-    (k + 1) +
+    rang +
     " / " +
-    ETAPES_VISITE.length +
+    total +
     '</span><button type="button" data-vis="fin">Passer</button><button type="button" class="pri" data-vis="' +
     (k + 1) +
     '">' +
-    (k + 1 < ETAPES_VISITE.length ? "Suivant" : "C'est parti !") +
+    (rang < total ? "Suivant" : "C'est parti !") +
     "</button></div>";
   const r = cible.getBoundingClientRect();
   c.style.top = (r.top > innerHeight / 2 ? Math.max(8, r.top - c.offsetHeight - 14) : r.bottom + 14) + "px";

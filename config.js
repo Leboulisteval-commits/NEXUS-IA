@@ -1,6 +1,6 @@
 // Réglages fixes de NEXUS AI (public).
 // Les clés Groq / OpenRouter / Tavily / Cloudflare NE SONT PAS ici : ce sont des secrets du Worker Cloudflare.
-export const VERSION = "3.8.0";
+export const VERSION = "3.9.0";
 export const WORKER_URL = "https://worker-nexus-relais.leboulisteval.workers.dev/";
 // Fournisseurs proposés pour ajouter une IA personnelle (API de type OpenAI).
 // « cat » : fournisseur dont Nexus connaît déjà les modèles → l'IA personnelle remplace alors les crédits partagés de Nexus.

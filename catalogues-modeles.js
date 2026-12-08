@@ -88,14 +88,11 @@ export const CATALOGUE_GROQ = [
   ],
 ];
 
-// OpenRouter (via le Worker) : modèles gratuits « :free » présents au catalogue en nov. 2026.
+// OpenRouter (via le Worker) : modèles gratuits « :free » présents au catalogue, vérifiés le 08/12/2026.
+// Ensuite, la mise à jour MENSUELLE ajoute toute seule les nouveaux modèles gratuits (NIVEAU_NOUVEAU_OR) et écarte les disparus.
 export const CATALOGUE_OR = [
-  ["liquid/lfm-2.5-2.6b:free", 1, { general: 1, explication_simple: 1 }],
-  ["liquid/lfm-3-1.7b:free", 1, { general: 1, explication_simple: 1 }],
-  ["recursive/flint-v1.0:free", 1, { general: 3, explication_simple: 2, code: 3 }],
-  ["xingchen-agi/xing4.0-29b-a4b:free", 2, { general: 3, explication_simple: 3, translation: 3 }],
-  ["dots-studio/dots-3-note-preview:free", 2, { general: 3, explication_simple: 3, long_context: 3 }],
-  ["nvidia/nemotron-3.5-lightning:free", 2, { general: 3, explication_simple: 3, code: 3 }],
+  ["recursive/flint-v1.1:free", 1, { general: 3, explication_simple: 2, code: 3 }],
+  ["meta/muse-ember-1.1:free", 2, { general: 3, explication_simple: 3, translation: 3, long_context: 3 }],
   ["openrouter/free", 3, { general: 3, explication_simple: 3, code: 3, creative: 3, translation: 3 }],
   [
     "google/gemma-4-26b-a4b-it:free",
@@ -103,18 +100,16 @@ export const CATALOGUE_OR = [
     { general: 4, explication_simple: 4, creative: 4, translation: 4, long_context: 3, code: 3 },
   ],
   [
-    "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-    4,
-    { general: 4, explication_simple: 4, code: 4, long_context: 3 },
-  ],
-  [
     "google/gemma-4-31b-it:free",
     3,
     { general: 4, explication_simple: 4, creative: 4, translation: 5, long_context: 3, code: 3 },
   ], // 3.6.3 : le secours OpenRouter choisi (Gemma 4 31B)
-  // 3.7.2 : « nvidia/nemotron-3.5-super-vl:free » retiré : refusé par OpenRouter avec le réglage de confidentialité du compte du relais
-  // (« 0 endpoints… data policy », vérifié la nuit du 8/12 ; il était essayé en premier et faisait perdre un appel à chaque fois).
+  // 3.9.0 : retirés car absents du catalogue OpenRouter le 08/12/2026 : liquid/lfm-2.5-2.6b, liquid/lfm-3-1.7b, recursive/flint-v1.0,
+  // xingchen-agi/xing4.0-29b-a4b, dots-studio/dots-3-note-preview, nvidia/nemotron-3.5-lightning, nvidia/nemotron-3-nano-omni-30b-a3b-reasoning.
 ];
+
+// Niveau de départ d'un modèle gratuit apparu chez OpenRouter (mise à jour mensuelle) : prudent, puis corrigé par les mesures réelles.
+export const NIVEAU_NOUVEAU_OR = { general: 3, explication_simple: 3, creative: 3, translation: 3 };
 
 export const CATALOGUES = {
   cloudflare: CATALOGUE_CF,
@@ -138,7 +133,7 @@ export const VITESSES = {
   "@cf/google/gemma-4-26b-a4b-it": 14900,
   "@cf/qwen/qwen2.5-coder-32b-instruct": 8000,
   "@cf/zai-org/glm-4.7-flash": 37000,
-  "recursive/flint-v1.0:free": 26000,
+  "recursive/flint-v1.1:free": 26000,
   "openrouter/free": 16000,
 };
 

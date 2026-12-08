@@ -8,7 +8,6 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const TYPES = { image: "Image", video: "Vidéo", musique: "Musique" };
 const ICONE = { image: "image", video: "video", musique: "journalAudio" };
 const NOTES = { video: "Création vidéo : opération gourmande en quotas et crédits de ta clé.", musique: "Création musicale : opération gourmande en quotas et crédits de ta clé." };
-const MAX_HIST = 60;
 const SEND = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2 11 13"></path><path d="M22 2 15 22l-4-9-9-4 20-7z"></path></svg>';
 let X = null;               // contexte donné par l'appli
 const travaux = new Map();  // créations en cours (survivent à la fermeture du studio)
@@ -30,7 +29,7 @@ export function lireReglages(v) {
   return R;
 }
 const hist = () => { try { return X.S.g("studio", []) || []; } catch { return []; } };
-const garderHist = (l) => { try { X.S.s("studio", l.slice(0, MAX_HIST)); } catch {} };
+const garderHist = (l) => { try { X.S.s("studio", l); } catch {} }; // 3.9.0 : plus de limite silencieuse ; espace plein → l'utilisateur est prévenu
 const ratio = (f) => ({ "16:9": "16 / 9", "9:16": "9 / 16", "1:1": "1 / 1", "4:3": "4 / 3", "3:4": "3 / 4" }[f] || null);
 const formatDefaut = (t) => (t === "video" ? "16:9" : "1:1");
 
@@ -102,21 +101,22 @@ function panneauHtml() {
   const nb = (nom, v, min, max, pas, ph) => '<input id="st-' + nom + '" type="number" inputmode="decimal" min="' + min + '" max="' + max + '" step="' + pas + '" placeholder="' + esc(ph) + '" value="' + esc(v ?? "") + '">';
   const l = X.candidats(t, true), formats = [["", "Auto"], ["16:9", "Horizontal 16:9"], ["9:16", "Vertical 9:16"], ["1:1", "Carré 1:1"], ["4:3", "4:3"], ["3:4", "3:4"]];
   const ia = '<option value="auto">Automatique</option>' + l.map((x, i) => '<option value="' + i + '"' + (String(etat.ia) === String(i) ? " selected" : "") + ">" + esc(x.p.nom + " · " + x.m) + "</option>").join("");
-  return `<h2>Réglages</h2><label for="st-ia">IA</label><select id="st-ia">${ia}</select>${t === "image" ? '<p class="st-aide">Automatique : la meilleure de tes IA, puis l\'IA gratuite de Nexus en secours.</p>' : ""}
+  const pro = !X || !X.expert || X.expert(); // 3.9.0 : mode simple = choix automatiques, réglages techniques cachés
+  return `<h2>Réglages</h2>${pro ? `<label for="st-ia">IA</label><select id="st-ia">${ia}</select>${t === "image" ? '<p class="st-aide">Automatique : la meilleure de tes IA, puis l\'IA gratuite de Nexus en secours.</p>' : ""}` : ""}
 <div class="st-g">${t !== "image" ? `<div><label for="st-duree">Durée</label>${sel("duree", [["", "Auto"], ...(t === "video" ? [5, 8, 10, 15, 20, 30, 45, 60, 90, 120] : [10, 15, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600]).map((s) => [s, s >= 60 ? Math.floor(s / 60) + " min" + (s % 60 ? " " + (s % 60) + " s" : "") : s + " s"])], R.duree)}</div>` : ""}
-${t !== "image" ? `<div><label for="st-niveau">Niveau (Nexus)</label>${sel("niveau", [["", "Automatique"], ["rapide", "Rapide"], ["qualite", "Qualité"]], R.niveau)}</div>` : ""}
+${t !== "image" && pro ? `<div><label for="st-niveau">Niveau (Nexus)</label>${sel("niveau", [["", "Automatique"], ["rapide", "Rapide"], ["qualite", "Qualité"]], R.niveau)}</div>` : ""}
 ${t !== "musique" ? `<div><label for="st-format">Format</label>${sel("format", formats, R.format)}</div>` : ""}
-${t === "video" ? `<div><label for="st-qualite">Qualité</label>${sel("qualite", [["", "Auto"], [480, "480p"], [720, "720p"], [1080, "1080p"]], R.qualite)}</div>` : ""}</div>
-<details${R.fps || R.fidelite || R.etapes || R.eviter || R.graine != null ? " open" : ""}><summary>Réglages avancés</summary><div class="st-g">
+${t === "video" && pro ? `<div><label for="st-qualite">Qualité</label>${sel("qualite", [["", "Auto"], [480, "480p"], [720, "720p"], [1080, "1080p"]], R.qualite)}</div>` : ""}</div>
+${pro ? `<details${R.fps || R.fidelite || R.etapes || R.eviter || R.graine != null ? " open" : ""}><summary>Réglages avancés</summary><div class="st-g">
 ${t === "video" ? `<div><label for="st-fps">Images par seconde</label>${nb("fps", R.fps, 1, 60, 1, "Auto")}</div>` : ""}
 ${t !== "musique" ? `<div><label for="st-fidelite">Fidélité au texte</label>${nb("fidelite", R.fidelite, 1, 20, 0.5, "Auto")}</div><div><label for="st-etapes">Étapes de calcul</label>${nb("etapes", R.etapes, 1, 100, 1, "Auto")}</div>` : ""}
 <div><label for="st-graine">Graine</label>${nb("graine", R.graine, 0, 4294967295, 1, "Au hasard")}</div></div>
 <label for="st-eviter">À éviter</label><input id="st-eviter" type="text" maxlength="500" placeholder="Ex. : texte, flou, mains déformées" value="${esc(R.eviter || "")}">
-<p class="st-aide">Chaque IA n'accepte pas tous les réglages : ceux qu'elle ne connaît pas sont ignorés. La graine permet de refaire une création à l'identique.</p></details>`;
+<p class="st-aide">Chaque IA n'accepte pas tous les réglages : ceux qu'elle ne connaît pas sont ignorés. La graine permet de refaire une création à l'identique.</p></details>` : '<p class="st-aide">Nexus choisit tout seul l\'IA et les meilleurs réglages. Le mode expert (Paramètres → Apparence) donne accès à tous les réglages.</p>'}`;
 }
 function lirePanneau(el) {
   const v = (id) => { const x = el.querySelector("#st-" + id); return x ? x.value : ""; };
-  if (el.querySelector("#st-ia")) { etat.ia = v("ia") || "auto"; etat.R = lireReglages({ duree: v("duree"), format: v("format"), niveau: v("niveau"), qualite: v("qualite"), fps: v("fps"), fidelite: v("fidelite"), etapes: v("etapes"), eviter: v("eviter"), graine: v("graine") }); }
+  if (el.querySelector(".st-g")) { etat.ia = v("ia") || "auto"; etat.R = lireReglages({ duree: v("duree"), format: v("format"), niveau: v("niveau"), qualite: v("qualite"), fps: v("fps"), fidelite: v("fidelite"), etapes: v("etapes"), eviter: v("eviter"), graine: v("graine") }); }
   const p = el.querySelector("#st-prompt"); if (p) etat.prompt = p.value.trim();
 }
 

@@ -4,8 +4,9 @@
 import { ic } from "./icones.js";
 import * as JN from "./journal.js";
 import { normaliserReponse } from "./compression.js";
-import { syncAv, welcome } from "./accueil.js";
+import { centrerAccueil, syncAv, welcome } from "./accueil.js";
 import { boutonsAction } from "./actions-message.js";
+import { comptesOuverts, compte } from "./compte.js";
 import { appliVivante, brancherApplis, carteAppli, morph } from "./applis.js";
 import { updSb } from "./barre-ecriture.js";
 import { needTools } from "./chargeur-outils.js";
@@ -13,7 +14,7 @@ import { htmlComparaison } from "./comparaison.js";
 import { $, esc, expert, st, toast } from "./etat.js";
 import { carteFichier, fileThumb } from "./fichiers.js";
 import { copy } from "./navigation.js";
-import { iconeMetier, majOngletPanneau } from "./panneau-creations.js";
+import { carteCreation, iconeMetier } from "./panneau-creations.js";
 import { cardHtml } from "./pieces-jointes.js";
 import { md } from "./rendu-markdown.js";
 import { cur0, save } from "./sauvegarde-conversations.js";
@@ -44,14 +45,11 @@ export const fluxRecevoir = (tok) => (t) => {
 };
 
 export function render() {
-  if (st._ongletConv !== st.cur)
-    try {
-      majOngletPanneau();
-    } catch {}
   const c = cur0(),
     e = $("#msgs");
   if (!c || !c.m.length) {
     e.innerHTML = welcome() + cardHtml();
+    requestAnimationFrame(centrerAccueil);
     syncAv();
     return;
   }
@@ -143,7 +141,7 @@ export function render() {
                 ],
               ]),
         ];
-        return `<div class="m ai"${m.appli ? ' data-cle="m-' + esc(m.appli.id) + (appliVivante(m, c) ? ":v" : ":p") + '"' : ""}><div class="bb">${body}</div>${fcarte}${m.appli ? carteAppli(m, i, c) : ""}${boutonsAction(m, i)}${m.mission && !m.err ? `<div class="actions-nx"><button type="button" class="b2 act pri" data-a="doc" data-i="${i}">${ic("document", 16)} Ouvrir le dossier</button><button type="button" class="b2 act" data-a="dl" data-i="${i}">${ic("telecharger", 16)} Télécharger</button></div>` : ""}${m.routine ? `<div class="actions-nx"><button type="button" class="b2 act pri" data-a="routinego" data-i="${i}">${ic("lecture", 15)} Lancer maintenant</button></div>` : ""}${srcs}${m.choix && m.choix.length && i === c.m.length - 1 && !st.busy ? '<div class="choix" role="group" aria-label="Réponses possibles">' + m.choix.map((x) => '<button type="button" class="b2 act" data-choix="' + esc(x) + '">' + esc(x) + "</button>").join("") + "</div>" : ""}${expert() && m.trace && !m.err ? '<div class="trace">' + ic("eclair", 12) + " " + esc(texteTrace(m.trace, true)) + "</div>" : ""}<div class="mt"><span class="who"><img src="avatar.webp" class="av" alt="">NEXUS${m.mention ? '<span class="badge">' + esc(m.mention) + "</span>" : ""}${m.equipe && !m.err ? '<span class="badge badge-eq">' + ic(iconeMetier(m.equipe.mi), 12) + " par " + esc(m.equipe.par || m.equipe.m) + " · " + esc(m.equipe.s) + "</span>" : ""}${m.creation && !m.err ? '<button type="button" class="badge badge-cr" data-a="creation" data-i="' + i + '" title="Ouvrir la création" aria-label="Ouvrir la création dans le panneau">' + ic("panneau", 12) + " Ouvrir</button>" : ""}${m.reflexion ? '<span class="badge">' + ic("cerveau", 12) + " Réflexion approfondie</span>" : ""}${m.cache ? '<span class="badge">' + ic("eclair", 12) + " Réponse instantanée</span>" : ""}${m.recherche ? '<span class="badge">' + ic("loupe", 12) + " Recherche approfondie</span>" : ""}${m.mission ? '<span class="badge">' + ic("liste", 12) + " Mission</span>" : ""}</span>${B("cp", "copier", "Copier")}${B("tts", "ecouter", "Écouter")}${m.img ? B("imgsave", "telecharger", "Enregistrer l'image") + (m.prompt ? B("imgnew", "regenerer", "Nouvelle version") : "") : ""}${m.err ? "" : B("gd", "jaime", "Bonne réponse", ` class="${m.good ? "on" : ""}" aria-pressed="${!!m.good}"`) + B("bd", "jaimepas", "Mauvaise réponse", ` class="${m.bad ? "on bad" : ""}" aria-pressed="${!!m.bad}"`)}${m.via && !m.err && !m.img ? B("re", "regenerer", "Régénérer avec une autre IA") : ""}${m.err && i === c.m.length - 1 && i > 0 && c.m[i - 1].r === "user" && !c.m[i - 1].file ? `<button type="button" class="b2 reessai" data-a="retry" data-i="${i}">${ic("regenerer", 15)} Réessayer</button>` : ""}${m.err ? "" : `<span class="mplus">${B("plus", "plus", "Plus d'actions", ' aria-haspopup="true" aria-expanded="false"')}<span class="mmenu" role="menu" hidden>${menu.map(([a, k, t]) => `<button type="button" role="menuitem" data-a="${a}" data-i="${i}">${ic(k, 16)}<span>${t}</span></button>`).join("")}</span></span>`}${m.pbtn ? '<button class="b2 pcn" data-a="pcn">' + ic("etincelles", 15) + " Débloquer plus d'IA gratuites</button>" : ""}</div></div>`;
+        return `<div class="m ai"${m.appli ? ' data-cle="m-' + esc(m.appli.id) + (appliVivante(m, c) ? ":v" : ":p") + '"' : ""}><div class="bb">${body}</div>${fcarte}${carteCreation(m, i)}${m.appli ? carteAppli(m, i, c) : ""}${boutonsAction(m, i)}${m.mission && !m.err ? `<div class="actions-nx"><button type="button" class="b2 act pri" data-a="doc" data-i="${i}">${ic("document", 16)} Ouvrir le dossier</button><button type="button" class="b2 act" data-a="dl" data-i="${i}">${ic("telecharger", 16)} Télécharger</button></div>` : ""}${m.routine ? `<div class="actions-nx"><button type="button" class="b2 act pri" data-a="routinego" data-i="${i}">${ic("lecture", 15)} Lancer maintenant</button></div>` : ""}${srcs}${m.choix && m.choix.length && i === c.m.length - 1 && !st.busy ? '<div class="choix" role="group" aria-label="Réponses possibles">' + m.choix.map((x) => '<button type="button" class="b2 act" data-choix="' + esc(x) + '">' + esc(x) + "</button>").join("") + "</div>" : ""}${expert() && m.trace && !m.err ? '<div class="trace">' + ic("eclair", 12) + " " + esc(texteTrace(m.trace, true)) + "</div>" : ""}<div class="mt"><span class="who"><img src="avatar.webp" class="av" alt="">NEXUS${m.mention ? '<span class="badge">' + esc(m.mention) + "</span>" : ""}${m.equipe && !m.err ? '<span class="badge badge-eq">' + ic(iconeMetier(m.equipe.mi), 12) + " par " + esc(m.equipe.par || m.equipe.m) + " · " + esc(m.equipe.s) + "</span>" : ""}${m.reflexion ? '<span class="badge">' + ic("cerveau", 12) + " Réflexion approfondie</span>" : ""}${m.cache ? '<span class="badge">' + ic("eclair", 12) + " Réponse instantanée</span>" : ""}${m.recherche ? '<span class="badge">' + ic("loupe", 12) + " Recherche approfondie</span>" : ""}${m.mission ? '<span class="badge">' + ic("liste", 12) + " Mission</span>" : ""}</span>${B("cp", "copier", "Copier")}${B("tts", "ecouter", "Écouter")}${m.img ? B("imgsave", "telecharger", "Enregistrer l'image") + (m.prompt ? B("imgnew", "regenerer", "Nouvelle version") : "") : ""}${m.err ? "" : B("gd", "jaime", "Bonne réponse", ` class="${m.good ? "on" : ""}" aria-pressed="${!!m.good}"`) + B("bd", "jaimepas", "Mauvaise réponse", ` class="${m.bad ? "on bad" : ""}" aria-pressed="${!!m.bad}"`)}${m.via && !m.err && !m.img ? B("re", "regenerer", "Régénérer avec une autre IA") : ""}${m.err && i === c.m.length - 1 && i > 0 && c.m[i - 1].r === "user" && !c.m[i - 1].file ? `<button type="button" class="b2 reessai" data-a="retry" data-i="${i}">${ic("regenerer", 15)} Réessayer</button>` : ""}${m.err ? "" : `<span class="mplus">${B("plus", "plus", "Plus d'actions", ' aria-haspopup="true" aria-expanded="false"')}<span class="mmenu" role="menu" hidden>${menu.map(([a, k, t]) => `<button type="button" role="menuitem" data-a="${a}" data-i="${i}">${ic(k, 16)}<span>${t}</span></button>`).join("")}</span></span>`}${m.cpt && comptesOuverts() && !compte() ? '<button type="button" class="b2 pcn pri" data-cpt="ouvrir">' + ic("personne", 15) + " Créer mon compte</button>" : ""}${m.pbtn ? '<button class="b2 pcn" data-a="pcn">' + ic("etincelles", 15) + " Débloquer plus d'IA gratuites</button>" : ""}</div></div>`;
       })
       .join("") +
       (st.busy

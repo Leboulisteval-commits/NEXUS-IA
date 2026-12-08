@@ -65,7 +65,7 @@ export function brancherRaccourcis() {
     } else if (
       k === "escape" &&
       st.busy &&
-      !document.querySelector("#menu-outils:not([hidden]),#slash:not([hidden])")
+      !document.querySelector("#menu-outils:not([hidden]),#menu-plus:not([hidden]),#slash:not([hidden])")
     ) {
       arreter();
     } else if (e.key === "/" && !mod && !saisie && document.querySelector("#v-chat.on")) {

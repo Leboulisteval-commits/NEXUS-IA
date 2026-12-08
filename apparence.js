@@ -23,6 +23,7 @@ export function appliquerApparence() {
     r.style.setProperty("--ech", [0.9, 1, 1.12, 1.25].includes(t) ? t : 1);
   }
   r.setAttribute("data-dark", dark ? "1" : "0");
+  r.classList.toggle("expert", expert()); // 3.9.0 : simple par défaut, le mode expert fait apparaître les réglages avancés
   const mt = document.querySelector('meta[name="theme-color"]');
   if (mt) {
     const c = getComputedStyle(r).getPropertyValue("--meta").trim();
@@ -71,10 +72,10 @@ export function apparenceHtml() {
           "</button>",
       )
       .join("") +
-    '</div><div class="set-note">« Auto » suit le réglage de ton téléphone. Le bouton en haut à droite change aussi de mode.</div><div class="set-sub">Affichage</div><div class="seg">' +
+    '</div><div class="set-note">« Auto » suit le réglage de ton téléphone. Le bouton en haut à droite change aussi de mode.</div><div class="set-sub">Mode expert</div><div class="seg">' +
     [
-      [false, "Simple"],
-      [true, "Expert"],
+      [false, "Non"],
+      [true, "Oui"],
     ]
       .map(
         ([k, n]) =>
@@ -87,7 +88,7 @@ export function apparenceHtml() {
           "</button>",
       )
       .join("") +
-    '</div><div class="set-note">« Expert » montre sous chaque réponse quelle IA a répondu, en combien de temps, et pourquoi Nexus l\'a choisie.</div><div class="set-sub">Taille du texte</div><div class="seg">' +
+    '</div><div class="set-note">Par défaut, Nexus reste simple et choisit tout seul. Le mode expert fait apparaître les modes (Approfondi, Studio, Document, Vocal, Comparer), les réglages du Studio, le choix de l\'assistant sur l\'accueil et, sous chaque réponse, quelle IA a répondu et pourquoi.</div><div class="set-sub">Taille du texte</div><div class="seg">' +
     [
       [0.9, "Petit"],
       [1, "Normal"],

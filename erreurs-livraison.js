@@ -31,7 +31,19 @@ export function estSurcharge(cls, msg) {
 export function classifierErreur(err) {
   if (
     err?.kind &&
-    ["auth", "quota", "timeout", "network", "transport_missing", "empty", "truncated", "unknown"].includes(
+    // 3.9.0 : « quota_nexus » (limite du jour de Nexus) et « compte_bloque » viennent du relais : gardés tels quels
+    [
+      "auth",
+      "quota",
+      "timeout",
+      "network",
+      "transport_missing",
+      "empty",
+      "truncated",
+      "unknown",
+      "quota_nexus",
+      "compte_bloque",
+    ].includes(
       err.kind,
     )
   )

@@ -3,7 +3,8 @@
 // Migration douce : les créations du studio (nexus_studio) et les documents (nexus_docs) ne sont ni copiés ni modifiés :
 // ils sont lus et montrés dans le même registre, à côté des nouvelles créations.
 
-const CLE = "nexus_creations", MAX = 150, MAX_VERSIONS = 12, MAX_CONTENU = 60000;
+import { signalerPlein } from "./espace.js";
+const CLE = "nexus_creations", MAX_VERSIONS = 12, MAX_CONTENU = 60000;
 const lireJSON = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v == null ? d : v; } catch { return d; } };
 
 export const TYPES = {
@@ -14,14 +15,11 @@ export const TYPES = {
 export const nomType = (t) => (TYPES[t] || TYPES.document).nom;
 
 export function lire() { const l = lireJSON(CLE, []); return Array.isArray(l) ? l.filter((x) => x && x.id && Array.isArray(x.versions) && x.versions.length) : []; }
+// 3.9.0 : plus aucun allègement silencieux. Plus de place → rien n'est effacé, l'utilisateur est prévenu (espace.js)
+// et la nouvelle création n'est pas enregistrée (elle reste visible dans la conversation).
 function ecrire(l) {
-  let liste = l.slice(0, MAX);
-  // Plus assez de place : on allège (anciennes versions d'abord, puis les plus vieilles créations) plutôt que de tout perdre.
-  for (let essai = 0; essai < 6; essai++) {
-    try { localStorage.setItem(CLE, JSON.stringify(liste)); return true; } catch {}
-    if (essai < 3) liste = liste.map((x) => ({ ...x, versions: x.versions.slice(-Math.max(1, 4 - essai)) }));
-    else liste = liste.slice(0, Math.max(1, Math.floor(liste.length * 0.7)));
-  }
+  try { localStorage.setItem(CLE, JSON.stringify(l)); return true; } catch {}
+  signalerPlein("creations");
   return false;
 }
 const nouvelId = () => "cr" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -50,7 +48,7 @@ export function ajouter(o = {}) {
   const v = { t: now, contenu: String(o.contenu || "").slice(0, MAX_CONTENU), ...(o.ref ? { ref: o.ref } : {}) };
   const x = { id: nouvelId(), type: TYPES[o.type] ? o.type : "document", titre: String(o.titre || titreDe(o.contenu)).slice(0, 70), d: now, maj: now,
     conv: o.conv ?? null, msg: o.msg ?? null, metier: o.metier || null, skill: o.skill || null, ...(o.extra ? { extra: o.extra } : {}), versions: [v] };
-  l.unshift(x); ecrire(l); return x;
+  l.unshift(x); return ecrire(l) ? x : null;
 }
 /** Nouvelle version d'une création existante (la discussion l'a modifiée). -> la création, ou null */
 export function nouvelleVersion(id, contenu, meta = {}) {
@@ -60,10 +58,10 @@ export function nouvelleVersion(id, contenu, meta = {}) {
   x.versions.push({ t: Date.now(), contenu: c, ...(meta.ref ? { ref: meta.ref } : {}) }); x.versions = x.versions.slice(-MAX_VERSIONS);
   x.maj = Date.now(); if (meta.titre) x.titre = String(meta.titre).slice(0, 70); if (meta.msg != null) x.msg = meta.msg;
   if (meta.metier) x.metier = meta.metier; if (meta.skill) x.skill = meta.skill;
-  l.splice(l.indexOf(x), 1); l.unshift(x); ecrire(l); return x;
+  l.splice(l.indexOf(x), 1); l.unshift(x); return ecrire(l) ? x : null;
 }
 export const versionCourante = (x, n = null) => (x && x.versions ? x.versions[n == null ? x.versions.length - 1 : Math.max(0, Math.min(n, x.versions.length - 1))] : null);
-export function supprimer(id) { const l = lire(); const k = l.findIndex((x) => x.id === id); if (k < 0) return false; l.splice(k, 1); ecrire(l); return true; }
+export function supprimer(id) { const l = lire(); const k = l.findIndex((x) => x.id === id); if (k < 0) return false; l.splice(k, 1); return ecrire(l); }
 export const trouver = (id) => lire().find((x) => x.id === id) || null;
 /** Dernière création d'une conversation (pour la mettre à jour quand la discussion continue). */
 export const derniereDe = (conv, type = null) => lire().find((x) => x.conv === conv && (!type || x.type === type)) || null;

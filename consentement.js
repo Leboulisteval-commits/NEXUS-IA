@@ -20,7 +20,6 @@ import { rhist } from "./historique.js";
 import { definirPromptInstall, promptInstall } from "./installation.js";
 import { majModes } from "./modes.js";
 import { copy } from "./navigation.js";
-import { majOngletPanneau } from "./panneau-creations.js";
 import { nouveauProjet } from "./projets.js";
 import { mesPrompts, ouvrirPrompts } from "./prompts-ui.js";
 import { pbadge } from "./puter.js";
@@ -63,15 +62,6 @@ export function frEtape() {
 
 // Branchements faits au démarrage (écouteurs, réglages initiaux), dans l'ordre d'origine.
 export function brancherConsentement() {
-  /* 3.7 : le bouton « Créations » se cache pendant une fenêtre (« Mes créations », réglages…) et revient après */
-  try {
-    new MutationObserver(() => {
-      try {
-        if (st._ongletConv != null) majOngletPanneau();
-      } catch {}
-    }).observe(FR, { attributes: true, attributeFilter: ["hidden"] });
-  } catch {}
-
   if (FR)
     FR.addEventListener("change", (e) => {
       if (e.target && e.target.id === "tr-f" && e.target.files && e.target.files[0]) {

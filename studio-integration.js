@@ -17,7 +17,7 @@ import {
   texteReglages,
   versBlob,
 } from "./creation-medias.js";
-import { S, toast } from "./etat.js";
+import { S, expert, toast } from "./etat.js";
 import { FR_RE, enAnglais, estModifImage, imageGratuite } from "./images.js";
 import { view } from "./navigation.js";
 import { notifier } from "./notifications.js";
@@ -109,6 +109,7 @@ export async function ouvrirStudio(o = {}) {
       imageGratuite,
       estModifImage,
       retoucher: retoucherStudio,
+      expert, // 3.9.0 : réglages techniques du Studio seulement en mode expert
       candidats: (type, tous) => candidatsMedia(type === "image" ? "images" : type, false, tous),
       raison: (type) => raisonIndispo(type === "image" ? "images" : type),
       envoyer: (h) => {

@@ -619,6 +619,11 @@ async function poserMedia(c, o, r, type, t0, prompt, R = {}) {
       ? "\n\n_Ton téléphone ne sait pas lire ce format vidéo ici : touche « Télécharger », puis ouvre le fichier avec l'appli VLC (gratuite)._"
       : "");
   JN.log("media_ok", { type, via: r.via + " · " + r.modele, ms: Date.now() - t0 });
+  /* 3.9.0 : la vidéo ou la musique est aussi rangée dans « Mes créations » (gardée même si la conversation est effacée) */
+  if (id && !img)
+    import("./panneau-creations.js")
+      .then((P) => P.artefactMedia(c, type === "video" ? "video" : "musique", prompt, id, null, o))
+      .catch(() => {});
   try {
     notifier("Nexus a terminé", type === "video" ? "Ta vidéo est prête" : "Ta musique est prête");
   } catch {}
