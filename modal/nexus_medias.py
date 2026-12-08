@@ -1,7 +1,7 @@
 # nexus_medias.py — Vidéo et musique de NEXUS AI, sur Modal.
 # Deux niveaux, choisis par l'appli selon la demande (ou forcés dans le Studio) :
 #   Vidéo  « rapide »  : Wan 2.2 TI2V 5B (Apache 2.0), 1280×704, 5 s par morceau, carte L40S. Texte ou photo de départ.
-#          « qualite » : Wan 2.2 A14B (Apache 2.0), 1280×720, 5 s par morceau, carte H100. T2V, ou I2V pour une photo.
+#          « qualite » : Wan 2.2 A14B (Apache 2.0), 1280×720, 5 s par morceau, carte H200. T2V, ou I2V pour une photo.
 #   Musique « rapide »  : ACE-Step 1.5 XL turbo (MIT), 8 étapes.  « qualite » : ACE-Step 1.5 XL sft, 50 étapes. 10 s à 10 min.
 # Vidéo longue : chaque plan est prolongé morceau par morceau (la dernière image d'un morceau sert de départ au suivant),
 # et plusieurs plans (montage) sont créés EN MÊME TEMPS, puis assemblés.
@@ -81,6 +81,7 @@ class VideoRapide:
         vae = AutoencoderKLWan.from_pretrained(WAN_5B, subfolder="vae", torch_dtype=torch.float32)
         self.texte = WanPipeline.from_pretrained(WAN_5B, vae=vae, torch_dtype=torch.bfloat16).to("cuda")
         self.photo = WanImageToVideoPipeline.from_pipe(self.texte)  # même modèle (TI2V), mêmes poids en mémoire
+        self.texte.vae.enable_tiling()  # 720p × 121 images : décodage par tuiles, sinon la mémoire de la carte déborde
 
     @modal.method()
     def generer(self, prompt: str, format: str = "paysage", image: bytes | None = None) -> bytes:
@@ -91,10 +92,13 @@ class VideoRapide:
             images = self.photo(image=_image_depart(image, largeur, hauteur), **commun).frames[0]
         else:
             images = self.texte(**commun).frames[0]
+        import torch
+
+        torch.cuda.empty_cache()
         return _mp4(images, 24)
 
 
-@app.cls(gpu="H100", memory=131072, image=image_video, volumes={CACHE_VIDEO: cache_video}, scaledown_window=60,
+@app.cls(gpu="H200", memory=131072, image=image_video, volumes={CACHE_VIDEO: cache_video}, scaledown_window=60,
          timeout=3600)
 class VideoQualite:
     photo: bool = modal.parameter(default=False)  # False : texte → vidéo (T2V A14B) ; True : photo → vidéo (I2V A14B)
@@ -107,8 +111,10 @@ class VideoQualite:
         depot = WAN_I2V if self.photo else WAN_T2V
         vae = AutoencoderKLWan.from_pretrained(depot, subfolder="vae", torch_dtype=torch.float32)
         classe = WanImageToVideoPipeline if self.photo else WanPipeline
-        self.pipe = classe.from_pretrained(depot, vae=vae, torch_dtype=torch.bfloat16)
-        self.pipe.enable_model_cpu_offload()  # deux experts de 14 milliards : ils passent sur la carte à tour de rôle
+        # Carte H200 (141 Go) : les deux experts de 14 milliards restent sur la carte (avec une H100, ils devaient passer
+        # à tour de rôle par la mémoire de l'ordinateur : 26 min pour 5 s de vidéo)
+        self.pipe = classe.from_pretrained(depot, vae=vae, torch_dtype=torch.bfloat16).to("cuda")
+        self.pipe.vae.enable_tiling()
 
     @modal.method()
     def generer(self, prompt: str, format: str = "paysage", image: bytes | None = None) -> bytes:
