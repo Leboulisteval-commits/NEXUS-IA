@@ -43,6 +43,7 @@ image_video = (
         "diffusers>=0.35,<0.40",
         "transformers>=4.51,<5",
         "accelerate>=1.6",
+        "peft>=0.17",  # nécessaire aux modules Lightning
         "ftfy",
         "sentencepiece",
         "imageio[ffmpeg]",
