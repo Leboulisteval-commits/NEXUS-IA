@@ -25,7 +25,24 @@ function ecrire(l) {
   return false;
 }
 const nouvelId = () => "cr" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-export const titreDe = (texte, defaut = "Sans titre") => { const l = String(texte || "").split("\n").map((x) => x.replace(/^#+\s*|[*_`>|]/g, "").trim()).find((x) => x && !/^-{3,}$/.test(x)); return (l || defaut).slice(0, 70); };
+export const titreDe = (texte, defaut = "Sans titre") => {
+  // 3.7.2 : un vrai titre (le 1er titre Markdown, sinon la 1re ligne utile), jamais « Voici ton budget du mois : » ni une ligne de tableau
+  const brut = String(texte || "").split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 12);
+  const propre = (x) => x.replace(/^#+\s*|[*_`>|]/g, "").replace(/\s{2,}/g, " ").trim();
+  const intro = (x) => /^(?:voici|voila|voilà|bien s[uû]r|d'accord|parfait|super|ok|tr[eè]s bien|avec plaisir|je te propose|ci-dessous)\b/i.test(x) || /:\s*$/.test(x);
+  const vide0 = (x) => /^(?:\[[^\]]*\]\s*)+$/.test(propre(x)) || /^(?:nom|prenom|prénom|nom prénom|nom prenom)$/i.test(propre(x));
+  const h = brut.find((x) => /^#{1,3}\s+\S/.test(x) && !intro(propre(x)) && !vide0(x));
+  const obj = brut.find((x) => /^\**objet\s*:/i.test(x)); /* lettre, mail, courrier : l'objet est le meilleur titre */
+  if (obj) return propre(obj).slice(0, 70);
+  const vide = (x) => /^(?:\[[^\]]*\]\s*)+$/.test(propre(x)) || /^(?:nom|prenom|prénom|nom prénom|nom prenom)$/i.test(propre(x));
+  const kT = brut.findIndex((x) => /^\|/.test(x));
+  const l = h || brut.find((x, k) => (kT < 0 || k < kT) && !/^\|/.test(x) && !/^-{3,}$/.test(x) && !intro(propre(x)) && !vide(x) && propre(x).length >= 3);
+  const t = l ? propre(l) : "";
+  if (t) return t.slice(0, 70);
+  const l2 = brut.find((x) => !/^\|/.test(x) && !/^-{3,}$/.test(x));
+  const f = (l2 ? propre(l2).replace(/\s*:\s*$/, "") : "").replace(/^(?:voici|voilà|voila)\s+(?:(?:ton|ta|tes|votre|vos|le|la|les|l'|un|une|des)\s*)?/i, "");
+  return (f.charAt(0).toUpperCase() + f.slice(1)).slice(0, 70) || defaut;
+};
 
 /** Ajoute une création. o = { type, titre, contenu, conv, msg, metier, skill, ref, extra } -> la création */
 export function ajouter(o = {}) {
@@ -56,6 +73,20 @@ export const deLaConversation = (conv) => lire().filter((x) => x.conv === conv);
 export function estModification(texte) {
   const n = String(texte || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").trim();
   return /^(?:et )?(?:ajoute|ajouter|rajoute|enleve|retire|supprime|modifie|change|corrige|raccourcis|rallonge|developpe|reformule|remplace|mets|met|ameliore|refais|adapte|rends|reecris|traduis le|traduis la|simplifie|precise|complete|garde|transforme le|transforme la)\b|^(?:plus|moins) (?:court|long|formel|simple|detaille|chaleureux|professionnel)|\b(?:dans (?:le|la|mon|ma) (?:cv|lettre|document|tableau|planning|fiche|mail|courrier|devis|facture))\b/.test(n);
+}
+
+/** 3.7.2 : la réponse est-elle vraiment un document (et pas une question pour en savoir plus avant de l'écrire) ? */
+export function estUneVraieCreation(texte) {
+  const t = String(texte || "").trim();
+  if (!t) return false;
+  const lignes = t.split("\n").map((x) => x.trim()).filter(Boolean);
+  const qs = lignes.filter((x) => /\?\s*\**\s*$/.test(x)).length, titres = lignes.filter((x) => /^#{1,4}\s/.test(x)).length;
+  const n = t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const demandeInfos = /\b(?:quelles? (?:sont|est)|peux-tu|pourrais-tu|pouvez-vous|pourriez-vous|j'ai besoin|il me faut|merci de (?:me )?(?:preciser|donner|indiquer)|dis-moi|donne-moi|indique-moi|precise-moi|avant de (?:commencer|rediger|creer|faire))\b[^\n]{0,160}\b(?:informations?|details?|precisions?|elements?|renseignements?|questions?|ton nom|tes coordonnees|ton experience|ton parcours|le poste|savoir)\b/.test(n.slice(0, 600));
+  if (lignes.length && qs / lignes.length >= 0.3) return false;
+  if (demandeInfos && (t.match(/\?/g) || []).length >= 1 && titres < 2 && t.length < 2500) return false;
+  if (qs >= 3 && titres === 0 && t.length < 1500) return false;
+  return true;
 }
 
 /**

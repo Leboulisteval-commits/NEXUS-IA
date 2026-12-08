@@ -34,6 +34,10 @@ Relais : `worker.js` version 16.
 Assistant IA en français. App web 100 % statique (HTML / JS, ES Modules), hébergeable sur GitHub Pages
 (`https://leboulisteval-commits.github.io/NEXUS-IA/`) + un Worker Cloudflare (relais).
 
+> **Plan du code (3.7.1)** : voir [`ARCHITECTURE.md`](ARCHITECTURE.md). Le code est rangé en nombreux petits fichiers `.js` / `.mjs` à la racine : **tous** les fichiers `.js` et `.mjs` de la racine (hors `worker.js`) doivent être mis sur GitHub Pages avec `index.html`.
+
+> **3.7.2** (corrections du journal) : bouton **Supprimer** (avec confirmation) dans le panneau et dans « Mes créations » ; plus de panneau ni de version pour une simple question de précision ; outils (CV, tableau, planning…) choisis même sans verbe (« cv de boulanger ») ; tableaux pro ; images « réalistes » vraiment photographiques, retouche de l'image précédente sans perdre le sujet (conversation et studio), recréation honnête quand la retouche directe n'est pas possible en gratuit ; « Donne-le-moi en PDF » jamais classé « image » ; mini-applis corrigées jusqu'à 3 fois avant affichage ; consigne d'honnêteté ; clause CGU sur les personnes réelles et personnages protégés. Nouveau fichier : `style-image.js`. Tests : `tests/correctifs372.test.mjs` (50), `tests/correctifs372.cjs` (12).
+
 ## Fichiers à mettre à la racine du dépôt GitHub
 `index.html`, `app.js`, `config.js`, `journal.js`, `stockage.js`, `medias.js`, `assistants.js`, `icones.js`, `actions.js`, `miniapps.js`, `transfert.js`, `fautes.js`, `execution.js`, `document.js`, `prompts.js`, `routeur-sens.js`, `routage-exemples.js`, `vocal.js`, `compression.js`, `legal.js`, `guide.js`, `nexus-corps.mjs`, `nexus-tools.js`,
 `manifest.json`, `sw.js`, `LICENSE`, `logo.webp`, `avatar.webp`, `logo.png`, `avatar.png`, `icon-180.png`, `icon-192.png`, `icon-512.png`.

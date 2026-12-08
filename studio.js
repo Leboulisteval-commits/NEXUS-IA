@@ -20,6 +20,7 @@ export function lireReglages(v) {
   const R = {}, n = (x) => (x === "" || x == null || isNaN(+x) ? null : +x);
   if (n(v.duree) != null) R.duree = n(v.duree);
   if (v.format) R.format = v.format;
+  if (v.niveau === "rapide" || v.niveau === "qualite") R.niveau = v.niveau; // 3.8.0 : créations de Nexus (vidéo, musique)
   if (n(v.qualite) != null) R.qualite = n(v.qualite);
   if (n(v.fps) != null) R.fps = n(v.fps);
   if (n(v.fidelite) != null) R.fidelite = n(v.fidelite);
@@ -102,7 +103,8 @@ function panneauHtml() {
   const l = X.candidats(t, true), formats = [["", "Auto"], ["16:9", "Horizontal 16:9"], ["9:16", "Vertical 9:16"], ["1:1", "Carré 1:1"], ["4:3", "4:3"], ["3:4", "3:4"]];
   const ia = '<option value="auto">Automatique</option>' + l.map((x, i) => '<option value="' + i + '"' + (String(etat.ia) === String(i) ? " selected" : "") + ">" + esc(x.p.nom + " · " + x.m) + "</option>").join("");
   return `<h2>Réglages</h2><label for="st-ia">IA</label><select id="st-ia">${ia}</select>${t === "image" ? '<p class="st-aide">Automatique : la meilleure de tes IA, puis l\'IA gratuite de Nexus en secours.</p>' : ""}
-<div class="st-g">${t !== "image" ? `<div><label for="st-duree">Durée</label>${sel("duree", [["", "Auto"], ...(t === "video" ? [4, 5, 6, 8, 10, 12, 15, 20] : [10, 15, 30, 45, 60, 90, 120, 180]).map((s) => [s, s >= 60 ? Math.floor(s / 60) + " min" + (s % 60 ? " " + (s % 60) + " s" : "") : s + " s"])], R.duree)}</div>` : ""}
+<div class="st-g">${t !== "image" ? `<div><label for="st-duree">Durée</label>${sel("duree", [["", "Auto"], ...(t === "video" ? [5, 8, 10, 15, 20, 30, 45, 60, 90, 120] : [10, 15, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600]).map((s) => [s, s >= 60 ? Math.floor(s / 60) + " min" + (s % 60 ? " " + (s % 60) + " s" : "") : s + " s"])], R.duree)}</div>` : ""}
+${t !== "image" ? `<div><label for="st-niveau">Niveau (Nexus)</label>${sel("niveau", [["", "Automatique"], ["rapide", "Rapide"], ["qualite", "Qualité"]], R.niveau)}</div>` : ""}
 ${t !== "musique" ? `<div><label for="st-format">Format</label>${sel("format", formats, R.format)}</div>` : ""}
 ${t === "video" ? `<div><label for="st-qualite">Qualité</label>${sel("qualite", [["", "Auto"], [480, "480p"], [720, "720p"], [1080, "1080p"]], R.qualite)}</div>` : ""}</div>
 <details${R.fps || R.fidelite || R.etapes || R.eviter || R.graine != null ? " open" : ""}><summary>Réglages avancés</summary><div class="st-g">
@@ -114,7 +116,7 @@ ${t !== "musique" ? `<div><label for="st-fidelite">Fidélité au texte</label>${
 }
 function lirePanneau(el) {
   const v = (id) => { const x = el.querySelector("#st-" + id); return x ? x.value : ""; };
-  if (el.querySelector("#st-ia")) { etat.ia = v("ia") || "auto"; etat.R = lireReglages({ duree: v("duree"), format: v("format"), qualite: v("qualite"), fps: v("fps"), fidelite: v("fidelite"), etapes: v("etapes"), eviter: v("eviter"), graine: v("graine") }); }
+  if (el.querySelector("#st-ia")) { etat.ia = v("ia") || "auto"; etat.R = lireReglages({ duree: v("duree"), format: v("format"), niveau: v("niveau"), qualite: v("qualite"), fps: v("fps"), fidelite: v("fidelite"), etapes: v("etapes"), eviter: v("eviter"), graine: v("graine") }); }
   const p = el.querySelector("#st-prompt"); if (p) etat.prompt = p.value.trim();
 }
 
@@ -197,10 +199,16 @@ async function creer(el) {
   lirePanneau(el);
   if (!etat.prompt) { X.toast("Décris d'abord ce que tu veux créer"); el.querySelector("#st-prompt")?.focus(); return; }
   const type = etat.type, R = { ...etat.R }, prompt = etat.prompt, ref = type !== "musique" ? etat.ref : null;
+  // 3.7.2 : description complète de l'image de départ (« Retoucher ») ou de l'image affichée quand la demande est une courte
+  // modification (« plus réaliste », « ajoute un chapeau ») : elle est fusionnée avec la demande, le sujet n'est jamais perdu.
+  const descDe = (h0) => (h0 ? ((h0.base ? h0.base + " ; " : "") + (h0.prompt || "")).slice(-700) : "");
+  const hRef = ref && etat.refDe ? hist().find((y) => y.id === etat.refDe) : null,
+    hVue = !ref && type === "image" && etat.vue ? hist().find((y) => y.id === etat.vue && y.type === "image" && !y.err) : null,
+    base = type === "image" ? (hRef ? descDe(hRef) : hVue && X.estModifImage && X.estModifImage(prompt) ? descDe(hVue) : "") : "";
   let cands = X.candidats(type, true);
   if (etat.ia !== "auto") { const c = cands[+etat.ia]; cands = c ? [c] : []; }
   if (!cands.length && type !== "image") { X.toast("Aucune IA disponible pour ça"); return; }
-  const id = "st" + Date.now().toString(36), h = { id, type, prompt, R, reg: X.texteReglages(R), t: Date.now(), avecRef: !!ref };
+  const id = "st" + Date.now().toString(36), h = { id, type, prompt, R, reg: X.texteReglages(R), t: Date.now(), avecRef: !!ref, ...(base ? { base } : {}) };
   // 3.6.2 : la barre d'écriture se vide après l'envoi (la description reste dans la création : « Refaire », « Détails »)
   etat.prompt = ""; { const p = el.querySelector("#st-prompt"); if (p) { p.value = ""; ajuster(p); } }
   garderHist([h, ...hist()]); travaux.set(id, { etat: "Création en cours…" }); etat.vue = id; etat.panneau = false; rendreTout(el);
@@ -209,11 +217,11 @@ async function creer(el) {
   const minuteur = setInterval(() => maj(null), 1000);
   try {
     let blob = null, via = "";
-    if (type === "image" && ref) { const r = await X.retoucher({ prompt, image: ref }); blob = r.blob; via = r.via; }
+    if (type === "image" && ref) { const r = await X.retoucher({ prompt, image: ref, base }); blob = r.blob; via = r.via; }
     else {
-      try { const r = await X.creerMedia({ type, prompt, cands, R, image: type === "video" ? ref : null, surProgres: maj }); blob = r.blob; via = r.via + " · " + r.modele; }
+      try { const r = await X.creerMedia({ type, prompt: base ? base + " ; " + prompt : prompt, cands, R, image: type === "video" ? ref : null, surProgres: maj }); blob = r.blob; via = r.via + " · " + r.modele; }
       catch (e) { if (type !== "image" || etat.ia !== "auto") throw e; }
-      if (!blob && type === "image") { const g = await X.imageGratuite(prompt, R); blob = g.blob; via = g.via; }
+      if (!blob && type === "image") { const g = await X.imageGratuite(prompt, R, { base }); blob = g.blob; via = g.via; }
     }
     if (!blob) throw new Error("aucune IA disponible");
     const mediaId = await X.IMG.garder(blob), mime = blob.type || (type === "video" ? "video/mp4" : type === "musique" ? "audio/mpeg" : "image/png");
@@ -228,7 +236,7 @@ async function creer(el) {
     clearInterval(minuteur); travaux.delete(id); const s = document.getElementById("studio"); if (s) { rendreScene(s); rendreFilm(s); }
   }
 }
-function poserRef(el, blob, mime) { etat.ref = blob; etat.refMime = mime || blob.type || "image/png"; etat.refUrl = URL.createObjectURL(blob); etat.vue = null; rendreTout(el); }
+function poserRef(el, blob, mime) { etat.refDe = null; etat.ref = blob; etat.refMime = mime || blob.type || "image/png"; etat.refUrl = URL.createObjectURL(blob); etat.vue = null; rendreTout(el); }
 
 /** Ouvre le studio. o = { type, prompt, R, media:{src,mime}, galerie } */
 export function ouvrirStudio(ctx, o = {}) {
@@ -263,7 +271,7 @@ export function ouvrirStudio(ctx, o = {}) {
     if (k === "suppr") { garderHist(hist().filter((x) => x.id !== h.id)); if (h.mediaId) X.IMG.supprimer([h.mediaId]); SRC.delete(h.id); etat.vue = hist()[0] ? hist()[0].id : null; rendreTout(el); return; }
     const src = await srcDe(h); if (!src) return;
     if (k === "envoyer") { X.envoyer({ ...h, src }); el.remove(); X.toast("Création envoyée dans la conversation"); return; }
-    if (k === "animer" || k === "retoucher") { const bl = await (await fetch(src)).blob(); etat.type = k === "animer" ? "video" : "image"; etat.prompt = ""; poserRef(el, bl, h.mime || bl.type); el.querySelector("#st-prompt").focus(); return; }
+    if (k === "animer" || k === "retoucher") { const bl = await (await fetch(src)).blob(); etat.type = k === "animer" ? "video" : "image"; etat.prompt = ""; poserRef(el, bl, h.mime || bl.type); etat.refDe = h.id; el.querySelector("#st-prompt").focus(); return; }
   });
   el.addEventListener("change", (e) => { if (e.target.id !== "st-file") return; const f = e.target.files && e.target.files[0]; e.target.value = ""; if (!f) return; lirePanneau(el); poserRef(el, f, f.type); });
   el.addEventListener("input", (e) => { if (e.target.id === "st-prompt") { ajuster(e.target); etat.prompt = e.target.value; } else if (/^st-(format)$/.test(e.target.id)) { lirePanneau(el); rendreScene(el); } });

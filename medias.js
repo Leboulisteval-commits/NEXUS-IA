@@ -14,7 +14,7 @@ export async function enBase64(blob) {
 }
 
 // WAV 16 kHz mono 16 bits : le format le plus sûr et le plus léger pour la transcription.
-function enWav(echantillons, taux) {
+export function enWav(echantillons, taux) {
   const n = echantillons.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
   const ecrire = (o, t) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };
   ecrire(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); ecrire(8, "WAVE"); ecrire(12, "fmt ");

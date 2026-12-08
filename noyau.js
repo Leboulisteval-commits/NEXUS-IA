@@ -159,11 +159,11 @@ export function niveauxPour(id, base = null) {
 const N = (n, o = {}) => ({ general: n, explication_simple: n, code: n, creative: n, translation: n, long_context: n, ...o });
 export const COMMUNS = {
   groq: [["openai/gpt-oss-120b", N(5, { long_context: 4, creative: 4, translation: 4 }), 1200], ["openai/gpt-oss-20b", N(4, { long_context: 3, creative: 3, translation: 3 }), 900]],
-  cloudflare: [["@cf/openai/gpt-oss-120b", N(5, { long_context: 4, creative: 4 }), 6700], ["@cf/qwen/qwen3.8-27b", N(5, { code: 4, translation: 4, long_context: 4, creative: 4 }), 5000],
+  cloudflare: [["@cf/openai/gpt-oss-120b", N(5, { long_context: 4, creative: 4 }), 6700],
     ["@cf/mistralai/mistral-small-3.1-24b-instruct", N(4, { code: 3 }), 5500], ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", N(4), 10500], ["@cf/google/gemma-4-26b-a4b-it", N(4, { code: 3, long_context: 3 }), 14900],
     ["@cf/openai/gpt-oss-20b", N(4, { long_context: 3 }), 5000], ["@cf/meta/llama-3.1-8b-instruct-fast", N(2, { explication_simple: 3, translation: 3 }), 2500]],
   openrouter: [["google/gemma-4-31b-it:free", N(4, { translation: 5, long_context: 3, code: 3 }), 15000], ["google/gemma-4-26b-a4b-it:free", N(4, { long_context: 3, code: 3 }), 15000],
-    ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", N(4, { long_context: 3 }), 15000], ["nvidia/nemotron-3.5-super-vl:free", N(4), 15000]],
+    ["nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", N(4, { long_context: 3 }), 15000]],
 };
 
 export class Registre {

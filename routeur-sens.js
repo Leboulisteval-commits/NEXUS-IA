@@ -30,6 +30,8 @@ export function estSuite(q) {
   const n = normaliser(q), mots = n.split(" ").filter(Boolean);
   return mots.length <= 2 || /^(et|oui|non|ok|okay|d accord|vas y|plus|moins|encore|pareil|idem|aussi|mais|alors|pourquoi|comment ca|refais|recommence|continue|en (?:anglais|francais|espagnol|allemand|plus|moins))\b/.test(n) || /\b(le|la|les|lui|ca|cela|celui|celle|ceux|ce texte|cette|ces|son|sa|ses)\s*$/.test(n);
 }
+const FICHIER_RE = /\b(?:en|au format|format|version|fichier|sous forme de)\s+(?:pdf|word|world|docx|doc|excel|exel|xlsx|xls|csv|powerpoint|power point|pptx|odt|ods|txt|rtf|markdown|md|json|xml|html)\b|\b(?:exporte|telecharge|convertis|transforme)\b[^.?!]{0,30}\b(?:pdf|word|excel|docx|xlsx|csv|pptx)\b/;
+const VISUEL_RE = /\b(?:image|images|photo|photos|dessin|dessine|illustration|logo|affiche|portrait|paysage|visuel|tableau peint|peinture|aquarelle|croquis|realiste|manga|cartoon|style|fond d ecran|wallpaper|picture)\b/;
 export const normaliser = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9%€$]+/g, " ").trim();
 export const cosinus = (a, b) => { let s = 0, x = 0, y = 0; for (let i = 0; i < a.length; i++) { s += a[i] * b[i]; x += a[i] * a[i]; y += b[i] * b[i]; } return x && y ? s / Math.sqrt(x * y) : 0; };
 // Vecteurs compacts : 1 octet par dimension (assez précis pour comparer des sens, 4 fois plus léger à garder)
@@ -96,6 +98,8 @@ export class RouteurSens {
     const suite = !!precedent && estSuite(q);
     const cle = normaliser(q) + (suite ? " | " + normaliser(precedent).slice(0, 80) : "");
     if (this.memo.has(cle)) return { ...this.memo.get(cle), source: "memo", ms: 0 };
+    // 3.7.2 : « Donne-le-moi en PDF », « mets-le en Word » : un fichier à produire, jamais une image (journal : classé « image »)
+    if (FICHIER_RE.test(normaliser(q)) && !VISUEL_RE.test(normaliser(q))) return decision("redaction", { source: "regle", confiance: 1, ms: 0 });
     let proposition = null, cats = Object.keys(CATEGORIES);
     try {
       const banque = await this.preparer();
@@ -111,7 +115,9 @@ export class RouteurSens {
     if (this.arbitre) {
       try {
         const msgs = [{ role: "system", content: consigneArbitre(cats) }, { role: "user", content: (suite ? "Message précédent de l'utilisateur : « " + precedent.slice(0, 300) + " »\nNouveau message : " : "") + q.slice(0, 1500) }];
-        const c = lireCategorie(await this.arbitre(msgs), cats);
+        let c = lireCategorie(await this.arbitre(msgs), cats);
+        // 3.7.2 : l'arbitre dit « image » alors que rien ne parle d'un visuel (ni la phrase, ni la précédente) : on ne le suit pas
+        if (c === "image" && !VISUEL_RE.test(normaliser(q)) && !(suite && VISUEL_RE.test(normaliser(precedent)))) c = (proposition && proposition.cats.map((x) => x.c).find((x) => x !== "image")) || "conversation";
         if (c) return this._garder(cle, decision(c, { source: proposition ? "sens+arbitre" : "arbitre", confiance: proposition ? (proposition.cats.find((x) => x.c === c)?.part || 0) : null, ms: Date.now() - t0 }));
       } catch {}
     }
