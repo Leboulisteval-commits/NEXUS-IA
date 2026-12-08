@@ -20,3 +20,6 @@ jobs:
         run: modal container list
       - name: Journaux récents
         run: timeout 90 modal app logs nexus-medias || true
+      - name: Arrêt d'urgence (seulement si le message d'envoi contient « ARRET »)
+        if: contains(github.event.head_commit.message, 'ARRET')
+        run: modal app stop nexus-medias
