@@ -2,6 +2,9 @@
 # Deux niveaux, choisis par l'appli selon la demande (ou forcés dans le Studio) :
 #   Vidéo  « rapide »  : Wan 2.2 TI2V 5B (Apache 2.0), 1280×704, 5 s par morceau, carte L40S. Texte ou photo de départ.
 #          « qualite » : Wan 2.2 A14B (Apache 2.0), 1280×720, 5 s par morceau, carte H200. T2V, ou I2V pour une photo.
+#                        Accéléré par Wan 2.2 Lightning (lightx2v, Apache 2.0) : 4 étapes au lieu de 40, sans « CFG »
+#                        (environ 20 fois moins de calcul). Si le module ne se charge pas : retour aux 40 étapes d'origine.
+# Les temps (chargement, création, encodage) sont écrits dans les journaux de Modal, lignes « [mesure] ».
 #   Musique « rapide »  : ACE-Step 1.5 XL turbo (MIT), 8 étapes.  « qualite » : ACE-Step 1.5 XL sft, 50 étapes. 10 s à 10 min.
 # Vidéo longue : chaque plan est prolongé morceau par morceau (la dernière image d'un morceau sert de départ au suivant),
 # et plusieurs plans (montage) sont créés EN MÊME TEMPS, puis assemblés.
@@ -15,6 +18,7 @@ import functools
 import math
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import modal
@@ -26,6 +30,9 @@ SECONDES_MORCEAU = 5
 WAN_5B = "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
 WAN_T2V = "Wan-AI/Wan2.2-T2V-A14B-Diffusers"
 WAN_I2V = "Wan-AI/Wan2.2-I2V-A14B-Diffusers"
+LIGHTNING = "lightx2v/Wan2.2-Lightning"
+LIGHTNING_DOSSIER = {False: "Wan2.2-T2V-A14B-4steps-lora-rank64-Seko-V2.0",  # texte → vidéo (version testée avec diffusers)
+                     True: "Wan2.2-I2V-A14B-4steps-lora-rank64-Seko-V1"}  # photo → vidéo
 CACHE_VIDEO = "/cache"
 cache_video = modal.Volume.from_name("nexus-video-cache", create_if_missing=True)
 image_video = (
@@ -72,15 +79,21 @@ def _mp4(images, fps: int) -> bytes:
         return chemin.read_bytes()
 
 
+def _mesure(quoi: str, t0: float, detail: str = ""):
+    print(f"[mesure] {quoi} : {time.perf_counter() - t0:.0f} s {detail}".rstrip(), flush=True)
+
+
 def _demarrage_sur(charger):
     """Une erreur au démarrage (mémoire, téléchargement…) est gardée et renvoyée à la création, au lieu de faire
     redémarrer la carte graphique en boucle (chaque redémarrage est facturé)."""
 
     @functools.wraps(charger)
     def f(self):
+        t0 = time.perf_counter()
         try:
             self.panne = None
             charger(self)
+            _mesure("chargement " + type(self).__name__, t0)
         except Exception as e:  # noqa: BLE001
             self.panne = f"{type(e).__name__}: {e}"[:300]
 
@@ -115,7 +128,13 @@ class VideoRapide:
                       num_inference_steps=50, guidance_scale=5.0)
         if self.photo:
             commun["image"] = _image_depart(image, largeur, hauteur)
-        return _mp4(self.pipe(**commun).frames[0], 24)
+        t0 = time.perf_counter()
+        images = self.pipe(**commun).frames[0]
+        _mesure("création VideoRapide", t0, "(50 étapes)")
+        t0 = time.perf_counter()
+        mp4 = _mp4(images, 24)
+        _mesure("encodage", t0)
+        return mp4
 
 
 @app.cls(gpu="H200", memory=131072, image=image_video, volumes={CACHE_VIDEO: cache_video}, scaledown_window=60,
@@ -136,16 +155,34 @@ class VideoQualite:
         # à tour de rôle par la mémoire de l'ordinateur : 26 min pour 5 s de vidéo)
         self.pipe = classe.from_pretrained(depot, vae=vae, torch_dtype=torch.bfloat16).to("cuda")
         self.pipe.vae.enable_tiling()
+        # Lightning : un module par expert (bruit fort → transformer, bruit faible → transformer_2)
+        self.eclair = False
+        try:
+            dossier = LIGHTNING_DOSSIER[self.photo]
+            self.pipe.load_lora_weights(LIGHTNING, weight_name=dossier + "/high_noise_model.safetensors",
+                                        adapter_name="eclair")
+            self.pipe.load_lora_weights(LIGHTNING, weight_name=dossier + "/low_noise_model.safetensors",
+                                        adapter_name="eclair_2", load_into_transformer_2=True)
+            self.eclair = True
+        except Exception as e:  # noqa: BLE001 — la vidéo reste possible, en 40 étapes
+            print(f"[mesure] Lightning non chargé, 40 étapes : {type(e).__name__}: {e}"[:400], flush=True)
 
     @modal.method()
     def generer(self, prompt: str, format: str = "paysage", image: bytes | None = None) -> bytes:
         _verifier(self)
         largeur, hauteur = _taille(format, 1280, 720)
-        commun = dict(prompt=prompt, negative_prompt=NEGATIF, width=largeur, height=hauteur, num_frames=81,
-                      num_inference_steps=40, guidance_scale=4.0, guidance_scale_2=3.0)
+        reglage = (dict(num_inference_steps=4, guidance_scale=1.0, guidance_scale_2=1.0) if self.eclair else
+                   dict(num_inference_steps=40, guidance_scale=4.0, guidance_scale_2=3.0))
+        commun = dict(prompt=prompt, negative_prompt=NEGATIF, width=largeur, height=hauteur, num_frames=81, **reglage)
         if self.photo:
             commun["image"] = _image_depart(image, largeur, hauteur)
-        return _mp4(self.pipe(**commun).frames[0], 16)
+        t0 = time.perf_counter()
+        images = self.pipe(**commun).frames[0]
+        _mesure("création VideoQualite", t0, f"({reglage['num_inference_steps']} étapes)")
+        t0 = time.perf_counter()
+        mp4 = _mp4(images, 16)
+        _mesure("encodage", t0)
+        return mp4
 
 
 def _derniere_image(mp4: bytes) -> bytes:
@@ -327,7 +364,10 @@ def api():
 def preparer_video(depot: str):
     from huggingface_hub import snapshot_download
 
-    snapshot_download(depot)
+    if depot == LIGHTNING:
+        snapshot_download(depot, allow_patterns=[d + "/*_noise_model.safetensors" for d in LIGHTNING_DOSSIER.values()])
+    else:
+        snapshot_download(depot)
     cache_video.commit()
     return depot.split("/")[-1] + " prêt"
 
@@ -341,5 +381,5 @@ def preparer_musique():
 
 @app.local_entrypoint()
 def preparer():
-    appels = [preparer_video.spawn(d) for d in (WAN_5B, WAN_T2V, WAN_I2V)] + [preparer_musique.spawn()]
+    appels = [preparer_video.spawn(d) for d in (WAN_5B, WAN_T2V, WAN_I2V, LIGHTNING)] + [preparer_musique.spawn()]
     print(" · ".join(a.get() for a in appels))
