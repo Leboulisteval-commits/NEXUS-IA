@@ -11,6 +11,7 @@
 #   GET  /etat?id=…    → {etat: "en_cours"} | {etat: "fini", taille} | {etat: "erreur", erreur}
 #   GET  /fichier?id=… → le fichier (video/mp4 ou audio/mpeg)
 # Installation (faite par GitHub) : modal deploy, puis modal run …::preparer qui télécharge les modèles sans carte graphique.
+import functools
 import math
 import subprocess
 import tempfile
@@ -71,31 +72,50 @@ def _mp4(images, fps: int) -> bytes:
         return chemin.read_bytes()
 
 
+def _demarrage_sur(charger):
+    """Une erreur au démarrage (mémoire, téléchargement…) est gardée et renvoyée à la création, au lieu de faire
+    redémarrer la carte graphique en boucle (chaque redémarrage est facturé)."""
+
+    @functools.wraps(charger)
+    def f(self):
+        try:
+            self.panne = None
+            charger(self)
+        except Exception as e:  # noqa: BLE001
+            self.panne = f"{type(e).__name__}: {e}"[:300]
+
+    return f
+
+
+def _verifier(self):
+    if getattr(self, "panne", None):
+        raise RuntimeError("le modèle n'a pas pu démarrer : " + self.panne)
+
+
 @app.cls(gpu="L40S", image=image_video, volumes={CACHE_VIDEO: cache_video}, scaledown_window=60, timeout=3600)
 class VideoRapide:
+    photo: bool = modal.parameter(default=False)  # False : texte → vidéo ; True : photo → vidéo (même modèle TI2V 5B)
+
     @modal.enter()
+    @_demarrage_sur
     def charger(self):
         import torch
         from diffusers import AutoencoderKLWan, WanImageToVideoPipeline, WanPipeline
 
         vae = AutoencoderKLWan.from_pretrained(WAN_5B, subfolder="vae", torch_dtype=torch.float32)
-        self.texte = WanPipeline.from_pretrained(WAN_5B, vae=vae, torch_dtype=torch.bfloat16).to("cuda")
-        self.photo = WanImageToVideoPipeline.from_pipe(self.texte)  # même modèle (TI2V), mêmes poids en mémoire
-        self.texte.vae.enable_tiling()  # 720p × 121 images : décodage par tuiles, sinon la mémoire de la carte déborde
+        classe = WanImageToVideoPipeline if self.photo else WanPipeline  # un seul pipeline par carte : la mémoire suffit
+        self.pipe = classe.from_pretrained(WAN_5B, vae=vae, torch_dtype=torch.bfloat16).to("cuda")
+        self.pipe.vae.enable_tiling()  # 720p × 121 images : décodage par tuiles, sinon la mémoire de la carte déborde
 
     @modal.method()
     def generer(self, prompt: str, format: str = "paysage", image: bytes | None = None) -> bytes:
+        _verifier(self)
         largeur, hauteur = _taille(format, 1280, 704)
         commun = dict(prompt=prompt, negative_prompt=NEGATIF, width=largeur, height=hauteur, num_frames=121,
                       num_inference_steps=50, guidance_scale=5.0)
-        if image:
-            images = self.photo(image=_image_depart(image, largeur, hauteur), **commun).frames[0]
-        else:
-            images = self.texte(**commun).frames[0]
-        import torch
-
-        torch.cuda.empty_cache()
-        return _mp4(images, 24)
+        if self.photo:
+            commun["image"] = _image_depart(image, largeur, hauteur)
+        return _mp4(self.pipe(**commun).frames[0], 24)
 
 
 @app.cls(gpu="H200", memory=131072, image=image_video, volumes={CACHE_VIDEO: cache_video}, scaledown_window=60,
@@ -104,6 +124,7 @@ class VideoQualite:
     photo: bool = modal.parameter(default=False)  # False : texte → vidéo (T2V A14B) ; True : photo → vidéo (I2V A14B)
 
     @modal.enter()
+    @_demarrage_sur
     def charger(self):
         import torch
         from diffusers import AutoencoderKLWan, WanImageToVideoPipeline, WanPipeline
@@ -118,6 +139,7 @@ class VideoQualite:
 
     @modal.method()
     def generer(self, prompt: str, format: str = "paysage", image: bytes | None = None) -> bytes:
+        _verifier(self)
         largeur, hauteur = _taille(format, 1280, 720)
         commun = dict(prompt=prompt, negative_prompt=NEGATIF, width=largeur, height=hauteur, num_frames=81,
                       num_inference_steps=40, guidance_scale=4.0, guidance_scale_2=3.0)
@@ -158,7 +180,7 @@ def plan_video(prompt: str, secondes: float, format: str, niveau: str, image: by
     """Un plan : un ou plusieurs morceaux de 5 s, chacun partant de la dernière image du précédent."""
     clips, depart = [], image
     for _ in range(max(1, math.ceil(secondes / SECONDES_MORCEAU))):
-        gpu = VideoQualite(photo=bool(depart)) if niveau == "qualite" else VideoRapide()
+        gpu = (VideoQualite if niveau == "qualite" else VideoRapide)(photo=bool(depart))
         clips.append(gpu.generer.remote(prompt, format, depart))
         depart = _derniere_image(clips[-1])
     return _assembler(clips, sauter_premiere=True)
@@ -201,6 +223,7 @@ class Musique:
     niveau: str = modal.parameter(default="rapide")
 
     @modal.enter()
+    @_demarrage_sur
     def charger(self):
         from acestep.handler import AceStepHandler
         from acestep.llm_inference import LLMHandler
@@ -218,6 +241,8 @@ class Musique:
     @modal.method()
     def generer(self, caption: str, paroles: str = "", duree: float = 60.0, langue: str = "unknown") -> bytes:
         from acestep.inference import GenerationConfig, GenerationParams, generate_music
+
+        _verifier(self)
 
         params = GenerationParams(caption=caption[:512], lyrics=(paroles or "[Instrumental]")[:4096],
                                   instrumental=not paroles, vocal_language=langue or "unknown", duration=duree,
