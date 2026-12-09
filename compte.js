@@ -56,6 +56,8 @@ function installerEnTetes() {
     const c = compte();
     if (c) h.set("X-Nexus-Compte", c.jeton);
     if (st.tacheRelais) h.set("X-Nexus-Tache", st.tacheRelais);
+    // 3.9.2 (relais v21) : le mode Approfondi interroge plusieurs IA : il compte pour plusieurs messages, sauf avec Puter
+    if (cfV >= 21 && st.reflexion && !puterOK) h.set("X-Nexus-Approfondi", "1");
     const r = await f0(u, { ...(o || {}), headers: h });
     if (r.status === 429) {
       try {
@@ -275,7 +277,7 @@ async function controlerCompte() {
     jour = new Date().toISOString().slice(0, 10);
   if (!c || !comptesOuverts() || S.g(ETAT_JOUR, "") === jour || !navigator.onLine) return;
   S.s(ETAT_JOUR, jour);
-  const d = await appel({ action: "compte_etat", jeton: c.jeton });
+  const d = await appel({ action: "compte_etat", jeton: c.jeton, puter: !!puterOK });
   if (d.error) return;
   if (!d.connecte) {
     S.s(CLE, null);

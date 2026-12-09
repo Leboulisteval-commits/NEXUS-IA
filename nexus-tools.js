@@ -817,12 +817,14 @@ export async function searchWeb(question, { timeout = 6000, workerUrl = '', work
   if (wiki) items.push({ t: 'Wikipédia — ' + wiki.title, u: wiki.url, site: 'fr.wikipedia.org', date: '', texte: wiki.text });
   if (ddg) items.push({ t: ddg.source || 'DuckDuckGo', u: ddg.url || '', site: ddg.url ? hote(ddg.url) : 'duckduckgo.com', date: '', texte: ddg.text });
   const jour = new Date().toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  // 3.9.2 (relais v21) : réserve de recherche web du jour atteinte → Wikipédia et DuckDuckGo seulement ; l'IA le dit simplement
+  const reserveWeb = !!(w && w.reserve_epuisee);
   const sources = items.filter((x) => x.u).map((x) => ({ t: x.t, u: x.u }));
   const lignes = items.map((x, i) => '[' + (i + 1) + '] ' + x.t + ' (' + x.site + (x.date ? ', publié le ' + dateFr(x.date) : '') + ') : ' + x.texte);
   return {
     wiki, ddg, web, sources, erreurs, found: items.length, frais: fr,
     summary: '📖 Wikipédia ' + (wiki ? '✓' : '✗') + ' · 🌐 Web ' + (web.length ? '✓ (' + web.length + ')' : '✗') + ' · 🦆 DuckDuckGo ' + (ddg ? '✓' : '✗'),
-    context: items.length ? "Résultats de la recherche Internet faite par Nexus aujourd'hui (" + jour + "), numérotés :\n" + lignes.join('\n') + "\n\nConsigne : appuie ta réponse sur ces sources et cite-les par leur numéro entre crochets, comme [1] ou [2][3], juste après l'information. " + (fr ? "La question porte sur la situation ACTUELLE : des sources anciennes peuvent décrire une situation dépassée ; donne la priorité à l'information la plus récente (datée, ou présentée comme actuelle par une source récente), et précise sa date si tu la connais. " : "") + "Si les sources se contredisent, dis-le et explique laquelle est la plus fiable ; si elles ne répondent pas à la question, dis-le clairement. N'invente rien qui ne soit pas dans les sources." : ''
+    context: (items.length ? "Résultats de la recherche Internet faite par Nexus aujourd'hui (" + jour + "), numérotés :\n" + lignes.join('\n') + "\n\nConsigne : appuie ta réponse sur ces sources et cite-les par leur numéro entre crochets, comme [1] ou [2][3], juste après l'information. " + (fr ? "La question porte sur la situation ACTUELLE : des sources anciennes peuvent décrire une situation dépassée ; donne la priorité à l'information la plus récente (datée, ou présentée comme actuelle par une source récente), et précise sa date si tu la connais. " : "") + "Si les sources se contredisent, dis-le et explique laquelle est la plus fiable ; si elles ne répondent pas à la question, dis-le clairement. N'invente rien qui ne soit pas dans les sources." : '') + (reserveWeb ? "\n\nNote : la recherche web complète de Nexus est en pause pour aujourd'hui (réserve du jour atteinte) ; seules les sources gratuites ci-dessus ont été consultées. Dis-le en une courte phrase si l'information risque d'être incomplète ou datée." : '')
   };
 }
 
