@@ -35,6 +35,7 @@ import {
   sonDispo,
 } from "./creation-medias.js";
 import { pret } from "./demarrage-ia.js";
+import { redessinerCurseur } from "./mise-en-page.js";
 import { dicteeEnreg, enreg, micOn, stopMic } from "./dictee.js";
 import { $, L, S, definirPf, horsLigne, norm, pf, st, toast } from "./etat.js";
 import { FAMILLES_IA, listeIAs, nomIAForcee, resoudreIA } from "./forcer-ia.js";
@@ -257,6 +258,8 @@ export async function send(t0) {
   st.card = null;
   $("#in").value = "";
   $("#in").style.height = "auto";
+  // 3.9.2 : après l'envoi, la barre rétrécit et le message s'ajoute : l'iPhone peut laisser le curseur dessiné dans la bulle
+  for (const d of [60, 400]) setTimeout(() => redessinerCurseur($("#in")), d);
   S.s("brouillon", "");
   let att = pf;
   const c = cur();

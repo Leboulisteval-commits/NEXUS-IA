@@ -27,6 +27,7 @@ import { NexusCorpsV11 } from "./corps-base.js";
 import { deciderChemin, demandeComplexe } from "./decision-locale.js";
 import { classifierErreur, messagePanne } from "./erreurs-livraison.js";
 import { niveauxPour, raisonErreurFournisseur } from "./examen-modeles.js";
+import { decrireModele, niveauModele } from "./niveaux-modeles.js";
 import { lireFlux } from "./flux-streaming.js";
 import { NexusMains } from "./mains.js";
 import { detecterCorrection, estDoublonHistorique, mettreAJourMemoire } from "./memoire-souvenirs.js";
@@ -87,6 +88,9 @@ const couper = (t, n) => {
   return t.length > n ? t.slice(0, n - 1).trim() + "…" : t;
 };
 
+// 3.9.2 : prix approximatif (en $ par million de jetons, entrée + sortie) d'après le coût relatif d'un catalogue (1 à 14)
+const prixDeCout = (c) => [0, 1.5, 3, 5, 6, 6, 8, 10, 14, 18, 20, 24, 26, 28, 30][Math.max(0, Math.min(14, Math.round(+c || 0)))];
+
 export class NexusCorpsV12 extends NexusCorpsV11 {
   constructor() {
     super();
@@ -133,6 +137,7 @@ export class NexusCorpsV12 extends NexusCorpsV11 {
     workerVersion = 1,
     workerCaps = {},
     puterChat = null,
+    puterListe = null,
     perso = [],
     fetchFn = null,
     nouveaux = {},
@@ -334,6 +339,10 @@ export class NexusCorpsV12 extends NexusCorpsV11 {
             );
             const en = this.annuaire.entrees.get(base + "-" + slug(c.id));
             if (en && en.meta && c.lat > 0) en.meta.latPrior = c.lat;
+            if (en && en.meta) {
+              en.meta.prix = typeof c.prix === "number" ? c.prix : c.gratuit ? 0 : null;
+              if (c.nonExamine) en.meta.estime = true;
+            }
           }
         } else {
           const t = this.creerTransportPerso({
@@ -429,9 +438,16 @@ export class NexusCorpsV12 extends NexusCorpsV11 {
         t.stream = flux;
         return t;
       };
-      if (workerVersion >= 3 && workerCaps.groq)
+      if (workerVersion >= 3 && workerCaps.groq) {
         for (const [m, cout, niveau] of CATALOGUE_GROQ)
           reg("groq-" + slug(m), viaWorker("groq", m), niveau, cout, 0.8, ["groq"], m);
+        // 3.9.2 (relais v21) : nouveaux modèles Groq acceptés par l'éditeur dans /admin
+        const connusG = new Set(CATALOGUE_GROQ.map((x) => x[0]));
+        if (workerVersion >= 21)
+          for (const m of ((nouveaux && nouveaux.groq) || []).slice(0, 12))
+            if (typeof m === "string" && !connusG.has(m))
+              reg("groq-" + slug(m), viaWorker("groq", m), nv(Math.max(2, Math.min(5, niveauModele(m)))), 1, 0.8, ["groq", "nouveau"], m);
+      }
       if (workerVersion >= 3 && workerCaps.openrouter) {
         for (const [m, cout, niveau] of CATALOGUE_OR)
           reg("openrouter-" + slug(m), viaWorker("openrouter", m), niveau, cout, 2.6, ["openrouter"], m);
@@ -448,20 +464,60 @@ export class NexusCorpsV12 extends NexusCorpsV11 {
         const t = this.annuaire.creerTransportCloudflare({ binding, model: m });
         reg("cf-" + slug(m.replace("@cf/", "")), t, niveau, cout, 1, ["cloudflare"], m);
       }
+      // 3.9.2 (relais v21) : nouveaux modèles Cloudflare acceptés par l'éditeur dans /admin
+      const connusC = new Set(CATALOGUE_CF.map((x) => x[0]));
+      if (workerVersion >= 21)
+        for (const m of ((nouveaux && nouveaux.cloudflare) || []).slice(0, 12))
+          if (typeof m === "string" && m.startsWith("@cf/") && !connusC.has(m))
+            reg("cf-" + slug(m.replace("@cf/", "")), this.annuaire.creerTransportCloudflare({ binding, model: m }), nv(Math.max(2, Math.min(5, niveauModele(m)))), 3, 1, ["cloudflare", "nouveau"], m);
     }
     // --- Puter : gratuits (0 crédit) puis payants au solde du compte ---
+    // 3.9.2 : TOUS les modèles de conversation de Puter (liste lue gratuitement, avec les prix). Les modèles déjà connus gardent
+    // leur niveau ; les autres partent d'un niveau estimé d'après leur nom, corrigé ensuite par les vraies réponses.
     if (typeof puterChat === "function") {
-      for (const [m, cout, niveau, gratuit] of CATALOGUE_PUTER) {
+      const nrm = (x) =>
+        String(x)
+          .toLowerCase()
+          .replace(/^.*\//, "")
+          .replace(/[._]/g, "-");
+      const connusP = new Map(CATALOGUE_PUTER.map((x) => [nrm(x[0]), x]));
+      const coutDePrix = (p) => (p === null ? 5 : p <= 0.5 ? 1 : p <= 2 ? 2 : p <= 5 ? 3 : p <= 10 ? 5 : p <= 20 ? 8 : 12);
+      const enregistrerP = (m, prix, niveau, cout, connu) => {
+        const id = "puter-" + slug(m);
+        if (this.annuaire.entrees.has(id)) return;
+        const gratuit = prix === 0;
         reg(
-          "puter-" + slug(m),
+          id,
           this.annuaire.creerTransportPuter({ puterChat, model: m }),
           niveau,
           cout,
           gratuit ? 0.1 : 0.8,
           ["puter", gratuit ? "puter-gratuit" : "puter-solde"],
           m,
+          connu,
         );
-      }
+        const en = this.annuaire.entrees.get(id);
+        if (en && en.meta) {
+          en.meta.prix = prix;
+          if (!connu) en.meta.estime = true;
+        }
+      };
+      const liste = Array.isArray(puterListe) && puterListe.length ? puterListe : null;
+      if (liste)
+        for (const m of liste) {
+          if (!m || typeof m.id !== "string" || !decrireModele({ id: m.id }).utilisable) continue;
+          const k = [m.id, ...(Array.isArray(m.a) ? m.a : [])].map(nrm).find((x) => connusP.has(x));
+          const c = k ? connusP.get(k) : null;
+          const prix = typeof m.p === "number" && m.p >= 0 ? m.p : c ? prixDeCout(c[1]) : null;
+          enregistrerP(
+            m.id,
+            prix,
+            c ? c[2] : nv(Math.max(2, Math.min(5, niveauModele(m.id)))),
+            c ? c[1] : coutDePrix(prix),
+            !!c,
+          );
+        }
+      else for (const [m, cout, niveau] of CATALOGUE_PUTER) enregistrerP(m, prixDeCout(cout), niveau, cout, true);
     }
     // --- Vision (lecture d’images) : 1) Puter (compte de l’utilisateur), 2) Cloudflare Moondream, 3) Cloudflare Qwen 3.8. Jamais d’invention. ---
     const lireVision = (messages) => {

@@ -2,7 +2,7 @@
 // appels, crédit restant, connexion voulue.
 import * as JN from "./journal.js";
 import { centrerAccueil, puterVisible } from "./accueil.js";
-import { $, S, toast } from "./etat.js";
+import { $, S, st, toast } from "./etat.js";
 import { puterOK } from "./moteur-ia.js";
 
 // ---------- Puter : aucune fenêtre d'erreur, aucune attente ----------
@@ -79,6 +79,19 @@ export async function puterChat(...args) {
       return null;
     };
   try {
+    // 3.9.2 : réflexion des modèles seulement en mode « Approfondi » (choisi par l'utilisateur) ; sinon effort minimal.
+    // Un modèle qui refuse l'option est rappelé une fois sans elle.
+    const o = args[1];
+    if (!st.reflexion && o && typeof o === "object" && o.model && o.reasoning_effort === undefined) {
+      try {
+        const pr0 = window.puter.ai.chat(args[0], { ...o, reasoning_effort: "low" });
+        pr0.catch && pr0.catch(() => {});
+        return await limite(pr0, 15000);
+      } catch (e0) {
+        if (!/reason|effort|thinking|bad.?request|400|unsupported|invalid/i.test(String((e0 && (e0.message || e0.error?.message || e0.error)) || e0) + JSON.stringify(e0 || {})))
+          throw e0;
+      }
+    }
     const pr = window.puter.ai.chat(...args);
     pr.catch && pr.catch(() => {});
     return await limite(pr, 15000);
@@ -113,6 +126,53 @@ export async function puterCredit() {
     return typeof r === "number" ? r > 0 : null;
   } catch (e) {
     JN.log("puter_credit", { ok: null, msg: String((e && e.message) || e).slice(0, 80) });
+    return null;
+  }
+}
+
+// 3.9.2 : TOUS les modèles de conversation de Puter (liste gratuite, avec les prix), lus à la connexion puis une fois
+// par mois. -> [{ id, a: [alias], p: prix en $ par million de jetons (entrée + sortie) }] ou null
+export async function puterModeles() {
+  try {
+    if (!puterOK || !window.puter || !window.puter.ai || !window.puter.ai.listModels) return null;
+    const l = await limite(Promise.resolve(window.puter.ai.listModels()), 10000);
+    if (!Array.isArray(l) || !l.length) return null;
+    const out = [],
+      vus = new Set();
+    for (const m of l) {
+      const id = String((m && m.id) || "");
+      if (!id || vus.has(id) || /:(flex|priority)$/i.test(id)) continue;
+      const sortie = m.modalities && Array.isArray(m.modalities.output) ? m.modalities.output : null;
+      if (sortie && !sortie.includes("text")) continue;
+      const c = m.costs || {},
+        par = +c.tokens || 1e6,
+        pin = +c[m.input_cost_key || "input_tokens"],
+        pout = +c[m.output_cost_key || "output_tokens"],
+        cents = /cent/i.test(String(m.costs_currency || "usd-cents"));
+      const p =
+        Number.isFinite(pin) && Number.isFinite(pout)
+          ? Math.round(((pin + pout) / (cents ? 100 : 1)) * (1e6 / par) * 1000) / 1000
+          : null;
+      vus.add(id);
+      out.push({ id, a: (Array.isArray(m.aliases) ? m.aliases : []).slice(0, 4).map(String), p });
+      if (out.length >= 600) break;
+    }
+    return out.length ? out : null;
+  } catch (e) {
+    JN.log("puter_modeles", { ok: false, msg: String((e && e.message) || e).slice(0, 80) });
+    return null;
+  }
+}
+
+// 3.9.2 : réserve Puter du mois (1 000 = réserve gratuite) -> { reste, total } en crédits, ou null
+export async function puterReserve() {
+  try {
+    if (!puterOK || !window.puter || !window.puter.auth || !window.puter.auth.getMonthlyUsage) return null;
+    const u = await limite(Promise.resolve(window.puter.auth.getMonthlyUsage()), 4000),
+      a = u && u.allowanceInfo;
+    if (!a || typeof a.remaining !== "number" || !(a.monthUsageAllowance > 0)) return null;
+    return { reste: Math.max(0, a.remaining), total: a.monthUsageAllowance };
+  } catch {
     return null;
   }
 }

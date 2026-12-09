@@ -12,12 +12,8 @@ import {
   catalogueSupplementaire,
   modeleVideoGoogle,
   CATALOGUES,
-  preselectionner,
-  examinerModeles,
-  equipeDepuisExamen,
   listerModelesPerso,
-  raisonEchecExamen,
-  equipeComplete,
+  equipeSansExamen,
 } from "./nexus-corps.mjs";
 import * as LIVE from "./live.js";
 import { decoderAssistant } from "./assistants.js";
@@ -41,7 +37,7 @@ import { majModes } from "./modes.js";
 import { cfCaps, cfV, entrees, nx, puterOK } from "./moteur-ia.js";
 import { copy, view } from "./navigation.js";
 import { routines } from "./notifications.js";
-import { puterConnexion } from "./puter.js";
+import { puterConnexion, puterReserve } from "./puter.js";
 import { deviceId, envoyerAvis, envoyerRapport } from "./rapport.js";
 import { configurer } from "./relais-annuaire.js";
 import { transfertEnvoyer, transfertRecevoir } from "./transfert-ui.js";
@@ -373,13 +369,13 @@ export function rset() {
     (puterOK
       ? pu && pu.kind === "quota"
         ? "Connecté. Ton crédit gratuit Puter semble épuisé pour le moment : Nexus utilise d'autres IA en attendant."
-        : "Connecté. Nexus utilise en priorité les crédits de ton compte Puter, ce qui économise les crédits partagés."
+        : "Connecté. Nexus utilise en priorité les crédits de ton compte Puter, ce qui économise les crédits partagés.<span id=\"puter-reserve\"></span>"
       : "Puter est un service gratuit (sans carte bancaire) : en t'y connectant, Nexus a accès à davantage d'IA et répond plus souvent avec les plus performantes.") +
     '</div><button class="b2" data-a="pl">' +
     (puterOK ? "Se déconnecter de Puter" : "Se connecter à Puter (gratuit)") +
     "</button>";
   b +=
-    '<div class="set-sub">Ta propre IA (clé API)</div><div class="set-note">Pour les connaisseurs : si tu as une clé API , Nexus l\'utilisera <b>en premier</b>, ce qui économise les crédits communs. Choisis ton fournisseur et colle ta clé : Nexus vérifie la clé, lit la liste de ses modèles, les examine, les garde tous et les classe lui-même par fonction, qualité, vitesse et fiabilité. Tu n\'as pas à choisir de modèle (laisse <b>*</b>) ; tu peux quand même en imposer un en écrivant son nom. Ta clé est gardée sur cet appareil ; si un fournisseur refuse les appels venant d\'un navigateur, l\'appel passe par le relais Nexus, sans que ta clé y soit enregistrée.</div><div id="paBox">';
+    '<div class="set-sub">Ta propre IA (clé API)</div><div class="set-note">Pour les connaisseurs : si tu as une clé API , Nexus l\'utilisera <b>en premier</b>, ce qui économise les crédits communs. Choisis ton fournisseur et colle ta clé : Nexus vérifie la clé, lit la liste de ses modèles (sans rien consommer), les garde tous et les classe lui-même par fonction, qualité, vitesse et fiabilité. Tu n\'as pas à choisir de modèle (laisse <b>*</b>) ; tu peux quand même en imposer un en écrivant son nom. Ta clé est gardée sur cet appareil ; si un fournisseur refuse les appels venant d\'un navigateur, l\'appel passe par le relais Nexus, sans que ta clé y soit enregistrée.</div><div id="paBox">';
   st.perso.forEach((p, k) => {
     b +=
       '<div class="set-line"><label class="sw"><input type="checkbox" data-pa-on="' +
@@ -522,6 +518,16 @@ export function rset() {
     (mail ? '<br><a href="mailto:' + esc(mail) + '">' + esc(mail) + "</a>" : "") +
     "</div>";
   $("#v-set").innerHTML = h;
+  // 3.9.2 : réserve Puter du mois (lue chez Puter, sans rien consommer)
+  if (puterOK && $("#puter-reserve"))
+    puterReserve()
+      .then((r) => {
+        const z = $("#puter-reserve");
+        if (!z || !r || !(r.total > 0)) return;
+        const pc = Math.max(0, Math.min(100, Math.round((r.reste / r.total) * 100)));
+        z.textContent = " Réserve Puter de ce mois : " + pc + " % restants" + (pc < 10 ? " (Nexus utilise les autres IA quand elle est vide)." : ".");
+      })
+      .catch(() => {});
   setTimeout(majListeVoix, 300);
   JN.count().then((n) => {
     const e = $("#jcount");
@@ -856,42 +862,18 @@ export function brancherReglages() {
             }
           }
           if (!ids.length && defauts) ids = defauts.slice();
-          // EXAMEN : chaque modèle présélectionné répond à 3 questions vérifiables, chronométrées. Seuls ceux qui réussissent sont gardés.
-          const cands = preselectionner(ids.map((id) => detail.get(id) || id));
-          bt.textContent = "Examen des modèles de " + nom + "…";
-          const res = await examinerModeles({
-            url,
-            apiKey: key,
-            ids: cands,
-            fetchFn: (...x) => fetch(...x),
-            workerUrl: wu,
-            surProgres: (n, t) => {
-              bt.textContent = "Examen des modèles de " + nom + " : " + n + "/" + t;
-            },
-          });
-          const choix = equipeDepuisExamen(res);
-          JN.log("perso_examen", {
-            nom,
-            n: ids.length,
-            candidats: res.map((r) => ({
-              id: r.id,
-              note: r.note,
-              ms: r.ms,
-              err: r.erreur ? String(r.erreur).slice(0, 80) : undefined,
-            })),
-          });
-          const autresCap = modelesParFonction(ids.map((id) => detail.get(id) || id)),
+          // 3.9.2 : plus d'examen (il consommait la clé) : TOUS les modèles de conversation sont gardés, niveau estimé puis corrigé par l'usage
+          const liste = ids.map((id) => detail.get(id) || id);
+          const choix = equipeSansExamen(liste);
+          const autresCap = modelesParFonction(liste),
             nCap = ["images", "retouche", "video", "musique", "voix", "transcription"].reduce(
               (n, k) => n + autresCap[k].length,
               0,
             );
-          if (!choix.length && nCap) {
-            extra = { choix: [], ids: ids.slice(0, 400), nbModeles: ids.length, examen: Date.now(), v32: 1 };
-            JN.log("perso_modeles", { nom, n: ids.length, choix: [], capacites: nCap });
-          } else if (!choix.length) {
+          if (!choix.length && !nCap) {
             bt.disabled = false;
             bt.textContent = "Ajouter cette IA";
-            const msg = raisonEchecExamen(res, nom);
+            const msg = "Aucun modèle de conversation trouvé chez " + nom + ". Vérifie l'adresse, ou écris un modèle précis.";
             const z = $("#pa-aide");
             if (z) {
               z.textContent = "⚠️ " + msg;
@@ -899,21 +881,8 @@ export function brancherReglages() {
             }
             return toast(msg);
           }
-          // v3 : on garde TOUS les modèles de conversation utilisables (classés ensuite par niveau, vitesse, fiabilité), et la liste complète pour le registre
-          if (choix.length) {
-            const tous = equipeComplete(
-              res,
-              ids.map((id) => detail.get(id) || id),
-            );
-            extra = {
-              choix: tous,
-              ids: ids.slice(0, 400),
-              nbModeles: ids.length,
-              examen: Date.now(),
-              v32: 1,
-            };
-            JN.log("perso_modeles", { nom, n: ids.length, choix: choix.map((x) => x.id) });
-          }
+          extra = { choix, ids: ids.slice(0, 400), nbModeles: ids.length, examen: Date.now(), v32: 1 };
+          JN.log("perso_modeles", { nom, n: ids.length, choix: choix.length, capacites: nCap });
         } catch (e) {
           bt.disabled = false;
           bt.textContent = "Ajouter cette IA";

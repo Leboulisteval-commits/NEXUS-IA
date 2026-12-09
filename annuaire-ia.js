@@ -463,8 +463,6 @@ export class NexusAnnuaire {
     };
     const lente = (e) => (this.estLente(e) ? 1 : 0);
     const ok = (e) => (lvl(e) >= niv ? 0 : 1);
-    // Clés de l'utilisateur en premier SI elles sont bonnes (niveau atteint) et pas lentes
-    const perso = (e) => (e.tags.includes("perso") && !this.estLente(e) && lvl(e) >= niv ? 0 : 1);
     const pref = (e) => (e.id === this.prefere ? 0 : 1);
     // LONGUE RÉPONSE (mini-appli, document) : parmi les IA qui ont le niveau, celle qui ÉCRIT le plus vite (débit mesuré, sinon estimé)
     // Un modèle qui vient d'écrire une longue réponse (moins d'une minute) a souvent épuisé son quota par minute (erreur 429) : il passe après.
@@ -586,16 +584,42 @@ export class NexusAnnuaire {
               : 2
             : 0;
     };
+    // 3.9.2 : NOTE GLOBALE (décidée avec l'éditeur) : ni la meilleure, ni la moins chère, ni la plus rapide, mais le meilleur
+    // compromis parmi les IA qui ont le niveau exigé (seuil obligatoire, jamais en dessous) :
+    //  - qualité au-dessus du seuil : un petit bonus qui diminue (une très grosse IA pour une question simple ne gagne presque rien) ;
+    //  - coût réel pour l'utilisateur (Puter, clé perso : prix au million de jetons) ; pour les réserves communes de Nexus, leur
+    //    tension du moment (Groq proche de sa limite, Cloudflare…) et, si l'utilisateur a ses propres IA (Puter, clé) qui ont
+    //    le niveau, une pénalité : ses IA passent devant pour épargner les réserves partagées par tous ;
+    //  - délai mesuré (au-delà de 3 s), fiabilité réelle, charge de la dernière minute ;
+    //  - niveau seulement estimé (modèle jamais mesuré) : petite prudence, corrigée ensuite par les vraies réponses.
+    const PARTAGES = ["groq", "cloudflare", "openrouter"];
+    const partage = (e) => PARTAGES.includes(this.fournisseurDe(e));
+    const aSesIA = cands.some((e) => !partage(e) && lvl(e) >= niv && !this.estLente(e));
+    const prixReel = (e) => {
+      const p = e.meta?.prix;
+      if (typeof p === "number" && p >= 0) return p;
+      // prix inconnu (clé perso) : souvent une offre gratuite ou peu chère ; estimé d'après le niveau
+      return [0, 0.1, 0.1, 0.2, 0.5, 1.5, 3][Math.max(0, Math.min(6, Math.round(lvl(e))))];
+    };
+    const BONUS = [0, 0.6, 0.9, 1];
+    const notes = new Map();
+    const note = (e) => {
+      if (notes.has(e)) return notes.get(e);
+      let n = -BONUS[Math.max(0, Math.min(3, lvl(e) - niv))];
+      // réserves communes : l'ordre décidé (Groq, puis OpenRouter, puis Cloudflare) reste plus fort que l'écart de qualité
+      n += partage(e) ? rang(e) * 1.2 + (aSesIA ? 2.5 : 0) : 2.5 * Math.log10(1 + prixReel(e));
+      const s = lat(e) / 1000;
+      n += s <= 3 ? 0 : Math.min(3, (s - 3) * 0.15);
+      n += 1.5 * (1 - this.fiabilite(e)) + occupe(e) * 0.5 + (e.meta?.estime ? 0.4 : 0);
+      notes.set(e, n);
+      return n;
+    };
     return cands.sort(
       (a, b) =>
         lente(a) - lente(b) ||
         ok(a) - ok(b) ||
         pref(a) - pref(b) ||
-        rang(a) - rang(b) ||
-        lvl(b) - lvl(a) ||
-        vitesse(a) - vitesse(b) ||
-        occupe(a) - occupe(b) ||
-        perso(a) - perso(b) ||
+        note(a) - note(b) ||
         cout(a) - cout(b) ||
         a.id.localeCompare(b.id),
     );

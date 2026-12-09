@@ -4,18 +4,14 @@ import { WORKER_URL, MODELES_PERSO } from "./config.js";
 import * as JN from "./journal.js";
 import {
   definirRelaisAdaptateurs,
-  examinerModeles,
-  preselectionner,
-  equipeDepuisExamen,
-  equipeComplete,
   listerModelesPerso,
-  raisonEchecExamen,
+  equipeSansExamen,
 } from "./nexus-corps.mjs";
 import { peut } from "./droits.js";
 import { upd } from "./connexion.js";
 import { L, S, V, st, toast } from "./etat.js";
 import { cfCaps, cfV, enrober, nx, puterOK } from "./moteur-ia.js";
-import { limite, pbadge, puterChat } from "./puter.js";
+import { limite, pbadge, puterChat, puterModeles } from "./puter.js";
 
 // État du relais : la dernière valeur connue sert tout de suite (démarrage instantané), puis elle est rafraîchie en arrière-plan.
 export async function workerFrais() {
@@ -106,6 +102,19 @@ function partagerRegistre() {
   nx.partagerRegistre(WORKER_URL).catch(() => {});
 }
 
+// 3.9.2 : liste des modèles Puter relue à la connexion puis une fois par mois (gratuit : aucune réponse d'IA demandée)
+let puterLu = false;
+async function actualiserPuter() {
+  const c = S.g("putermod", null);
+  if (puterLu || !navigator.onLine || (c && c.mois === moisCatalogue() && Array.isArray(c.l))) return;
+  puterLu = true;
+  const l = await puterModeles();
+  if (!l) return;
+  S.s("putermod", { mois: moisCatalogue(), l });
+  JN.log("puter_modeles", { ok: true, n: l.length });
+  configurer();
+}
+
 export function configurer() {
   try {
     definirRelaisAdaptateurs(cfCaps && cfCaps.persohttp ? WORKER_URL : "");
@@ -122,6 +131,7 @@ export function configurer() {
       workerVersion: cfV,
       workerCaps: cfCaps,
       puterChat: puterOK ? puterChat : null,
+      puterListe: puterOK ? (S.g("putermod", null) || {}).l || null : null,
       perso: peut("byok") ? st.perso : [],
       fetchFn: (...x) => fetch(...x),
       nouveaux: (S.g("cat", null) || {}).nouveaux || {},
@@ -136,16 +146,17 @@ export function configurer() {
   enrober();
   upd();
   pbadge();
+  if (puterOK) actualiserPuter();
 }
 
-// Fournisseurs perso ajoutés avant l'examen (ou examinés il y a plus de 7 jours) : nouvel examen discret en arrière-plan.
-// Un fournisseur qui ne répond plus du tout (crédit épuisé, clé refusée) est mis en pause, avec la raison dans les réglages.
+// Fournisseurs perso : liste des modèles relue une fois par mois en arrière-plan (sans rien consommer).
+// Une clé refusée met le fournisseur en pause, avec la raison dans les réglages.
 export async function reexaminerPerso() {
   if (!navigator.onLine) return;
   let change = false;
   for (const p of st.perso) {
     if (!p || p.model !== "*" || p.cat || p.actif === false) continue;
-    if (p.examen && Date.now() - p.examen < 7 * 864e5 && Array.isArray(p.ids) && p.v32) continue; // v3.2 : un réexamen pour garder aussi les modèles utiles aux petites tâches // v3 : un fournisseur ajouté avant la v3 est réexaminé une fois (tous ses modèles gardés)
+    if (p.examen && Date.now() - p.examen < 30 * 864e5 && Array.isArray(p.ids) && p.v32 && p.v392) continue; // v3.2 : un réexamen pour garder aussi les modèles utiles aux petites tâches // v3 : un fournisseur ajouté avant la v3 est réexaminé une fois (tous ses modèles gardés)
     try {
       const detail = new Map(),
         wu = cfCaps.byok ? WORKER_URL : "";
@@ -172,58 +183,22 @@ export async function reexaminerPerso() {
         (m) => m.url && String(m.url).replace(/\/+$/, "") === String(p.url).replace(/\/+$/, ""),
       );
       if (!ids.length && tp && tp.defauts) ids = tp.defauts.slice();
-      // 3.5.1 : fournisseur déjà examiné → on ne réexamine QUE ses nouveaux modèles (la liste des modèles ne coûte rien, l'examen si)
-      if (p.v32 && Array.isArray(p.choix) && p.choix.length && Array.isArray(p.ids)) {
-        const anciens = new Set(p.ids),
-          nouveaux = ids.filter((id) => !anciens.has(id));
-        p.ids = ids.slice(0, 400);
-        p.nbModeles = ids.length;
-        p.examen = Date.now();
-        change = true;
-        if (nouveaux.length) {
-          const rn = await examinerModeles({
-            url: p.url,
-            apiKey: p.apiKey,
-            ids: preselectionner(nouveaux.map((id) => detail.get(id) || id)),
-            fetchFn: (...x) => fetch(...x),
-            workerUrl: wu,
-          });
-          const plus = equipeDepuisExamen(rn).length
-            ? equipeComplete(
-                rn,
-                nouveaux.map((id) => detail.get(id) || id),
-              )
-            : [];
-          for (const x of plus) if (!p.choix.some((y) => y.id === x.id)) p.choix.push(x);
-        }
-        JN.log("perso_reexamen", { nom: p.nom, nouveaux: nouveaux.length, retenus: p.choix.length });
-        continue;
-      }
-      const res = await examinerModeles({
-        url: p.url,
-        apiKey: p.apiKey,
-        ids: preselectionner(ids.map((id) => detail.get(id) || id)),
-        fetchFn: (...x) => fetch(...x),
-        workerUrl: wu,
-      });
-      const choix = equipeDepuisExamen(res).length
-        ? equipeComplete(
-            res,
-            ids.map((id) => detail.get(id) || id),
-          )
-        : [];
+      // 3.9.2 : plus d'examen (il consommait la clé) : la liste (gratuite) est relue une fois par mois ; nouveaux modèles
+      // ajoutés, modèles disparus retirés, ce qui a déjà été mesuré est gardé
+      const choix = equipeSansExamen(
+        ids.map((id) => detail.get(id) || id),
+        p.choix,
+      );
       p.examen = Date.now();
       change = true;
-      JN.log("perso_reexamen", { nom: p.nom, retenus: choix.length });
+      JN.log("perso_reexamen", { nom: p.nom, n: ids.length, retenus: choix.length });
       if (choix.length) {
         p.choix = choix;
         p.ids = ids.slice(0, 400);
         p.nbModeles = ids.length;
         p.v32 = 1;
+        p.v392 = 1;
         delete p.probleme;
-      } else {
-        p.actif = false;
-        p.probleme = raisonEchecExamen(res, p.nom);
       }
     } catch (e) {
       JN.log("perso_reexamen_erreur", { nom: p.nom, msg: String((e && e.message) || e).slice(0, 120) });

@@ -141,6 +141,7 @@ export {
   raisonEchecExamen,
   equipeDepuisExamen,
   equipeComplete,
+  equipeSansExamen,
   raisonErreurFournisseur,
   listerModelesPerso,
   niveauxPour,

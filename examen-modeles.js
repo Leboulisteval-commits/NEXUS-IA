@@ -190,6 +190,39 @@ export function equipeComplete(resultats, modeles) {
   return eq;
 }
 
+/**
+ * 3.9.2 : TOUS les modèles de conversation d'une clé, sans examen (l'examen consommait la clé). Niveau de départ estimé
+ * d'après le nom et la fiche du fournisseur, corrigé ensuite par les vraies réponses. Payants compris : c'est la clé de
+ * l'utilisateur, et le routeur tient compte du prix (le moins cher qui a le niveau passe devant).
+ * anciens : équipe précédente (on garde ce qui a déjà été mesuré pour un modèle toujours présent).
+ */
+export function equipeSansExamen(modeles, anciens = []) {
+  const avant = new Map((anciens || []).filter((x) => x && x.id).map((x) => [x.id, x]));
+  const eq = [],
+    vus = new Set();
+  for (const m of modeles || []) {
+    const d = decrireModele(m);
+    if (!d.utilisable || vus.has(d.id) || PAS_CHAT.test(d.id)) continue;
+    vus.add(d.id);
+    const a = avant.get(d.id);
+    if (a && !a.nonExamine) {
+      eq.push({ ...a, prix: d.prix ?? a.prix ?? null, gratuit: d.gratuit || undefined });
+      continue;
+    }
+    eq.push({
+      id: d.id,
+      niveau: Math.max(2, Math.min(5, niveauModele(d.id))),
+      role: CODE.test(d.id) ? "code" : RAISON.test(d.id) ? "raisonnement" : "général",
+      lat: latSupposee(d.id),
+      prix: d.prix,
+      gratuit: d.gratuit || undefined,
+      nonExamine: true,
+    });
+    if (eq.length >= 400) break;
+  }
+  return eq;
+}
+
 /** Raison lisible d'une erreur de fournisseur (formats OpenAI, NVIDIA, Google…). */
 export function raisonErreurFournisseur(d, status) {
   const x = Array.isArray(d) ? d[0] : d;

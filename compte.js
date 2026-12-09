@@ -8,8 +8,9 @@
 import { WORKER_URL } from "./config.js";
 import * as JN from "./journal.js";
 import { S, esc, st, toast } from "./etat.js";
-import { cfCaps, cfV } from "./moteur-ia.js";
+import { cfCaps, cfV, puterOK } from "./moteur-ia.js";
 import { finLocalQuota } from "./barre-ecriture.js";
+import { puterConnexion } from "./puter.js";
 
 const CLE = "compte"; // { email, jeton, admin, etat }
 const ETAT_JOUR = "compte_verif"; // dernier contrôle du compte auprès du relais (une fois par jour au plus)
@@ -30,7 +31,9 @@ export const quotaDepuis = (t) => (dernierQuota && dernierQuota.t >= t ? dernier
 /** Texte montré dans le chat quand la limite du jour est atteinte (le relais choisit la phrase selon le cas). */
 export function messageQuota(d, puterOK = false) {
   const base = String((d && d.error) || "Tu as atteint la limite du jour. Reviens demain.");
-  return puterOK ? base : base + " Tu peux aussi continuer tout de suite avec « Débloquer plus d'IA gratuites ».";
+  return puterOK
+    ? base
+    : base + " Pour continuer tout de suite avec l'IA, connecte Puter : c'est gratuit (bouton « Débloquer plus d'IA gratuites » ci-dessous).";
 }
 
 const versRelais = (u) => {
@@ -140,6 +143,14 @@ function etape(nom, err = "") {
         '<button type="button" class="b2" data-cpt="renvoyer">Renvoyer le code</button></div></form>' +
         '<p class="note"><button type="button" class="lien" data-cpt="mail">Changer d\'adresse</button></p>',
     );
+  if (nom === "puter")
+    return montrer(
+      "<h2>Compte ouvert, bienvenue !</h2>" +
+        "<p>Un dernier conseil, facultatif : connecte aussi <b>Puter</b>. C'est gratuit, et Nexus peut alors utiliser beaucoup plus d'IA pour toi, sans limite du jour.</p>" +
+        '<div class="frrow"><button type="button" class="b2 pri" data-cpt="puter">Connecter Puter</button>' +
+        '<button type="button" class="b2" data-cpt="fermer">Plus tard</button></div>' +
+        "<p class=\"note\">Une petite fenêtre Puter s'ouvre : tu peux y créer un compte gratuit en un clic. Tu pourras aussi le faire plus tard avec « Débloquer plus d'IA gratuites ».</p>",
+    );
   if (nom === "complet")
     return montrer(
       "<h2>Liste d'attente</h2>" +
@@ -190,9 +201,11 @@ async function verifierCode(btn) {
   S.s(ETAT_JOUR, new Date().toISOString().slice(0, 10));
   JN.log("compte_ouvert", { admin: !!d.admin });
   finLocalQuota(true); // 3.9.1 : compte ouvert → quota plus large, le mode Local automatique s'éteint
+  rafraichirReglages();
+  // 3.9.2 : proposer Puter (jamais obligatoire) pour garder les réserves communes de Nexus
+  if (!puterOK && window.puter) return etape("puter");
   fermer();
   toast("Compte ouvert. Bienvenue !");
-  rafraichirReglages();
 }
 
 function rafraichirReglages() {
@@ -290,6 +303,11 @@ export function brancherCompte() {
     if (k === "mail") etape("mail");
     else if (k === "ouvrir") ouvrirCompte();
     else if (k === "renvoyer") demanderCode(b);
+    else if (k === "puter") {
+      fermer();
+      JN.log("puter_propose", { apres: "compte" });
+      puterConnexion(); // appel direct dans le clic : sinon l'iPhone bloque la fenêtre Puter
+    }
     else if (k === "deconnecter") seDeconnecter();
     else if (k === "supprimer") supprimerCompte();
     else if (k === "invite" || k === "fermer") {

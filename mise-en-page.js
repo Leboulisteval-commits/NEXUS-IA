@@ -43,9 +43,34 @@ function clavier() {
   racine.style.setProperty("--vvt", (ouvert ? Math.max(0, Math.round(vv.offsetTop)) : 0) + "px");
   racine.style.setProperty("--vvh", (ouvert ? Math.round(vv.height) : innerHeight) + "px");
   mesures();
+  // 3.9.2 : l'iPhone dessine parfois le curseur à son ancienne place quand la barre bouge (il apparaît dans une bulle) :
+  // on remet la même sélection après le déplacement, ce qui le redessine au bon endroit. Rien ne change dans le texte.
+  const pos = ouvert ? kb : 0;
+  if (pos !== dernierKb && ae && ae.tagName === "TEXTAREA") requestAnimationFrame(() => redessinerCurseur(ae));
+  dernierKb = pos;
 }
 
-var hautPlein = 0;
+// Remet le curseur à sa place (même position, texte inchangé). Une sélection identique étant ignorée par WebKit,
+// on passe par une autre position dans la même image : rien ne se voit.
+export function redessinerCurseur(el) {
+  if (!el || document.activeElement !== el || typeof el.setSelectionRange !== "function") return;
+  try {
+    const d = el.selectionStart,
+      f = el.selectionEnd;
+    if (!el.value) {
+      el.value = " ";
+      el.setSelectionRange(1, 1);
+      el.value = "";
+      return;
+    }
+    const x = d === f && d > 0 ? d - 1 : Math.min(el.value.length, f + 1);
+    el.setSelectionRange(x, x);
+    el.setSelectionRange(d, f);
+  } catch {}
+}
+
+var hautPlein = 0,
+  dernierKb = 0;
 
 // après un choix de fichier ou un retour dans l'appli, l'iPhone n'annonce pas toujours le clavier : on remesure plusieurs fois
 export function reclavier() {
