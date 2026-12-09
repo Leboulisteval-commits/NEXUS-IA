@@ -1,26 +1,29 @@
-# nexus_medias.py — Vidéo et musique de NEXUS AI, sur Modal.
-# Deux niveaux, choisis par l'appli selon la demande (ou forcés dans le Studio) :
-#   Vidéo  « rapide »  : Wan 2.2 TI2V 5B (Apache 2.0), 1280×704, 5 s par plan, carte L40S. Texte seulement (photo : qualité).
-#                        Accéléré par FastWan 2.2 5B (FastVideo, Apache 2.0) : 3 étapes au lieu de 50 (distillation « DMD »).
-#                        Si ce modèle ne se charge pas : retour au 5B d'origine en 50 étapes.
-#          « qualite » : Wan 2.2 A14B (Apache 2.0), 1280×720, 5 s par morceau, carte H200. T2V, ou I2V pour une photo.
-#                        Accéléré par Wan 2.2 Lightning (lightx2v, Apache 2.0) : 4 étapes au lieu de 40, sans « CFG »
-#                        (environ 20 fois moins de calcul). Si le module ne se charge pas : retour aux 40 étapes d'origine.
-# Les temps (chargement, création, encodage) sont écrits dans les journaux de Modal, lignes « [mesure] ».
-#   Musique « rapide »  : ACE-Step 1.5 XL turbo (MIT), 8 étapes.  « qualite » : ACE-Step 1.5 XL sft, 50 étapes. 10 s à 10 min.
-# Vidéo longue : en qualité, chaque plan est prolongé morceau par morceau (la dernière image d'un morceau sert de départ
-# au suivant) ; plusieurs plans (montage) sont créés EN MÊME TEMPS, puis assemblés.
-# En rapide, jamais de plan prolongé ni de photo de départ : FastWan ne respecte pas une image de départ (saut de lumière
-# et de couleurs dès la 2e image). Un plan rapide de plus de 5 s devient plusieurs plans de 5 s montés, et une vidéo
-# avec photo passe toute en qualité.
+# nexus_medias.py — Vidéo (avec son) et musique de NEXUS AI, sur Modal.
+#   Vidéo   : LTX-2.5 de Lightricks (version rapide « distilled », LTX-2 Community License), carte H100.
+#             Image et son créés ensemble. 1280×704 (ou 704×1280 en portrait), 24 images/s, plans de 10 s au plus.
+#             Une vidéo plus longue (jusqu'à 60 s) est faite de plans enchaînés : chacun part de la dernière image du
+#             précédent, puis le tout est monté avec le son (petit fondu de son à chaque raccord).
+#             Photo → vidéo : la photo devient la première image.  Option « sans son » : piste son retirée au montage.
+#   Son     : ajouter une bande son à une vidéo existante (20 s au plus) : l'image est gardée telle quelle, seul le
+#             son est créé par LTX-2.5 (« retake » avec l'image gelée), puis recollé sur la vidéo d'origine.
+#   Montage : plusieurs vidéos de l'utilisateur assemblées en un seul film (fondu image et son), sans carte graphique.
+#   Musique : ACE-Step 1.5 XL (MIT). « rapide » : turbo, 8 étapes ; « qualite » : sft, 50 étapes. 10 s à 10 min.
+# Le volume du son est mis à niveau automatiquement (norme EBU R128) sur toutes les vidéos rendues.
 # Les cartes graphiques ne tournent que pendant une création, puis s'arrêtent seules après 60 s sans demande.
+# Les temps (chargement, création, montage) sont écrits dans les journaux de Modal, lignes « [mesure] ».
 # Accès privé : seul le relais de Nexus (clé « Proxy Token » de Modal) peut appeler l'API.
-#   POST /lancer {type, niveau, format?, plans?:[{prompt, secondes}], image? (base64), caption?, paroles?, langue?, duree?} → {id}
+#   POST /depot?id=…&n=…  (corps : un morceau brut de vidéo, 12 Mo au plus) → {id}  (id vide au 1er morceau)
+#   POST /lancer {type: "video", plans:[{prompt, secondes}], format?, image? (base64), son?}
+#               {type: "son", depot, prompt}       {type: "monter", depots: [id, …]}
+#               {type: "musique", niveau, caption, paroles?, langue?, duree?}                     → {id}
 #   GET  /etat?id=…    → {etat: "en_cours"} | {etat: "fini", taille} | {etat: "erreur", erreur}
 #   GET  /fichier?id=… → le fichier (video/mp4 ou audio/mpeg)
 # Installation (faite par GitHub) : modal deploy, puis modal run …::preparer qui télécharge les modèles sans carte graphique.
 import functools
+import json
 import math
+import os
+import re
 import subprocess
 import tempfile
 import time
@@ -28,63 +31,16 @@ from pathlib import Path
 
 import modal
 
-app = modal.App("nexus-medias")
-SECONDES_MORCEAU = 5
+app = modal.App(os.environ.get("NEXUS_APP", "nexus-medias"))  # NEXUS_APP : appli d'essai séparée, la vraie n'est pas touchée
 
-# ---------- Vidéo : Wan 2.2 ----------
-WAN_5B = "Wan-AI/Wan2.2-TI2V-5B-Diffusers"
-WAN_T2V = "Wan-AI/Wan2.2-T2V-A14B-Diffusers"
-WAN_I2V = "Wan-AI/Wan2.2-I2V-A14B-Diffusers"
-FASTWAN = "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers"  # seul son « transformer » sert (le reste vient du 5B)
-FASTWAN_SIGMAS = [1.0, 0.757, 0.522]  # pas de débruitage de FastWan (1000, 757, 522)
-LIGHTNING = "lightx2v/Wan2.2-Lightning"
-LIGHTNING_DOSSIER = {False: "Wan2.2-T2V-A14B-4steps-lora-rank64-Seko-V2.0",  # texte → vidéo (version testée avec diffusers)
-                     True: "Wan2.2-I2V-A14B-4steps-lora-rank64-Seko-V1"}  # photo → vidéo
-CACHE_VIDEO = "/cache"
-cache_video = modal.Volume.from_name("nexus-video-cache", create_if_missing=True)
-image_video = (
-    modal.Image.debian_slim(python_version="3.12")
-    .apt_install("ffmpeg")
-    .uv_pip_install(
-        "torch>=2.6,<2.10",
-        "diffusers>=0.35,<0.40",
-        "transformers>=4.51,<5",
-        "accelerate>=1.6",
-        "peft>=0.17",  # nécessaire aux modules Lightning
-        "ftfy",
-        "sentencepiece",
-        "imageio[ffmpeg]",
-        "pillow",
-        "hf_transfer==0.1.9",
-    )
-    .env({"HF_HOME": CACHE_VIDEO + "/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1"})
-)
-
-NEGATIF = (
-    "blurry, low quality, distorted, deformed, ugly, bad anatomy, extra limbs, watermark, text, subtitles, "
-    "static, still image, worst quality, jpeg artifacts, overexposed, washed out colors"
-)
-
-
-def _taille(format: str, large: int, haut: int):
-    return (haut, large) if format == "portrait" else (large, haut)
-
-
-def _image_depart(png: bytes, largeur: int, hauteur: int):
-    import io
-
-    from PIL import Image, ImageOps
-
-    return ImageOps.fit(Image.open(io.BytesIO(png)).convert("RGB"), (largeur, hauteur), Image.Resampling.LANCZOS)
-
-
-def _mp4(images, fps: int) -> bytes:
-    from diffusers.utils import export_to_video
-
-    with tempfile.TemporaryDirectory() as d:
-        chemin = Path(d) / "v.mp4"
-        export_to_video(images, str(chemin), fps=fps)
-        return chemin.read_bytes()
+# Limites (réglables ici)
+SECONDES_PLAN = 10  # un plan LTX : 10 s au plus (241 images)
+SECONDES_VIDEO_MAX = 60  # une vidéo demandée : 60 s au plus
+SON_SECONDES_MAX, SON_MO_MAX = 20, 20  # « ajouter le son »
+MONTAGE_SECONDES_MAX, MONTAGE_MO_MAX, MONTAGE_VIDEOS_MAX = 300, 150, 30  # « monter mes vidéos »
+MORCEAU_MO_MAX, DEPOT_MO_MAX = 12, 160  # dépôt d'une vidéo par morceaux (le relais n'accepte que 16 Mo par envoi)
+FONDU = 0.5  # fondu entre deux vidéos montées (s)
+FPS = 24
 
 
 def _mesure(quoi: str, t0: float, detail: str = ""):
@@ -113,161 +69,337 @@ def _verifier(self):
         raise RuntimeError("le modèle n'a pas pu démarrer : " + self.panne)
 
 
-def _planificateur_dmd():
-    """Échantillonnage de FastWan : à chaque pas, image prédite puis bruit frais au niveau suivant (comme FastVideo)."""
-    from diffusers import FlowMatchEulerDiscreteScheduler
-
-    class Dmd(FlowMatchEulerDiscreteScheduler):
-        def set_timesteps(self, num_inference_steps=None, device=None, **kw):
-            super().set_timesteps(sigmas=FASTWAN_SIGMAS, device=device)
-
-    return Dmd(num_train_timesteps=1000, shift=1.0, stochastic_sampling=True)
+# ---------- Outils vidéo (ffmpeg) ----------
+def _ffmpeg(*args, cwd=None):
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", *args], cwd=cwd, capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError("montage impossible : " + (r.stderr or "ffmpeg")[-300:])
 
 
-@app.cls(gpu="L40S", image=image_video, volumes={CACHE_VIDEO: cache_video}, scaledown_window=60, timeout=3600)
-class VideoRapide:
-    photo: bool = modal.parameter(default=False)  # False : texte → vidéo ; True : photo → vidéo (même modèle TI2V 5B)
-
-    @modal.enter()
-    @_demarrage_sur
-    def charger(self):
-        import torch
-        from diffusers import AutoencoderKLWan, WanImageToVideoPipeline, WanPipeline
-
-        vae = AutoencoderKLWan.from_pretrained(WAN_5B, subfolder="vae", torch_dtype=torch.float32)
-        classe = WanImageToVideoPipeline if self.photo else WanPipeline  # un seul pipeline par carte : la mémoire suffit
-        self.fast = False
-        extra = {}
-        try:
-            from diffusers import WanTransformer3DModel
-
-            extra["transformer"] = WanTransformer3DModel.from_pretrained(FASTWAN, subfolder="transformer",
-                                                                         torch_dtype=torch.bfloat16)
-            self.fast = True
-        except Exception as e:  # noqa: BLE001 — la vidéo reste possible, en 50 étapes
-            print(f"[mesure] FastWan non chargé, 50 étapes : {type(e).__name__}: {e}"[:400], flush=True)
-        self.pipe = classe.from_pretrained(WAN_5B, vae=vae, torch_dtype=torch.bfloat16, **extra).to("cuda")
-        self.pipe.vae.enable_tiling()  # 720p × 121 images : décodage par tuiles, sinon la mémoire de la carte déborde
-        if self.fast:
-            self.pipe.scheduler = _planificateur_dmd()
-
-    @modal.method()
-    def generer(self, prompt: str, format: str = "paysage", image: bytes | None = None) -> bytes:
-        _verifier(self)
-        largeur, hauteur = _taille(format, 1280, 704)
-        reglage = (dict(num_inference_steps=len(FASTWAN_SIGMAS), guidance_scale=1.0) if self.fast else
-                   dict(num_inference_steps=50, guidance_scale=5.0))
-        commun = dict(prompt=prompt, negative_prompt=NEGATIF, width=largeur, height=hauteur, num_frames=121, **reglage)
-        if self.photo:
-            commun["image"] = _image_depart(image, largeur, hauteur)
-        t0 = time.perf_counter()
-        images = self.pipe(**commun).frames[0]
-        _mesure("création VideoRapide", t0, f"({reglage['num_inference_steps']} étapes)")
-        t0 = time.perf_counter()
-        mp4 = _mp4(images, 24)
-        _mesure("encodage", t0)
-        return mp4
+def _infos(chemin) -> dict:
+    """Durée, taille de l'image et présence d'un son, lues par ffprobe."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", str(chemin)],
+                       capture_output=True, text=True)
+    try:
+        d = json.loads(r.stdout or "{}")
+    except ValueError:
+        d = {}
+    video = next((s for s in d.get("streams", []) if s.get("codec_type") == "video"), None)
+    if not video:
+        raise ValueError("ce fichier n'est pas une vidéo lisible")
+    duree = float(d.get("format", {}).get("duration") or video.get("duration") or 0)
+    rot = 0
+    for side in video.get("side_data_list", []) or []:
+        rot = int(abs(float(side.get("rotation", 0) or 0))) % 180 or rot
+    l, h = int(video.get("width") or 0), int(video.get("height") or 0)
+    if rot == 90:  # vidéo de téléphone tournée : largeur et hauteur affichées sont inversées
+        l, h = h, l
+    return {"duree": duree, "largeur": l, "hauteur": h, "codec": video.get("codec_name", ""),
+            "son": any(s.get("codec_type") == "audio" for s in d.get("streams", []))}
 
 
-@app.cls(gpu="H200", memory=131072, image=image_video, volumes={CACHE_VIDEO: cache_video}, scaledown_window=60,
-         timeout=3600)
-class VideoQualite:
-    photo: bool = modal.parameter(default=False)  # False : texte → vidéo (T2V A14B) ; True : photo → vidéo (I2V A14B)
-
-    @modal.enter()
-    @_demarrage_sur
-    def charger(self):
-        import torch
-        from diffusers import AutoencoderKLWan, WanImageToVideoPipeline, WanPipeline
-
-        depot = WAN_I2V if self.photo else WAN_T2V
-        vae = AutoencoderKLWan.from_pretrained(depot, subfolder="vae", torch_dtype=torch.float32)
-        classe = WanImageToVideoPipeline if self.photo else WanPipeline
-        # Carte H200 (141 Go) : les deux experts de 14 milliards restent sur la carte (avec une H100, ils devaient passer
-        # à tour de rôle par la mémoire de l'ordinateur : 26 min pour 5 s de vidéo)
-        self.pipe = classe.from_pretrained(depot, vae=vae, torch_dtype=torch.bfloat16).to("cuda")
-        self.pipe.vae.enable_tiling()
-        # Lightning : un module par expert (bruit fort → transformer, bruit faible → transformer_2)
-        self.eclair = False
-        try:
-            dossier = LIGHTNING_DOSSIER[self.photo]
-            self.pipe.load_lora_weights(LIGHTNING, weight_name=dossier + "/high_noise_model.safetensors",
-                                        adapter_name="eclair")
-            self.pipe.load_lora_weights(LIGHTNING, weight_name=dossier + "/low_noise_model.safetensors",
-                                        adapter_name="eclair_2", load_into_transformer_2=True)
-            self.eclair = True
-        except Exception as e:  # noqa: BLE001 — la vidéo reste possible, en 40 étapes
-            print(f"[mesure] Lightning non chargé, 40 étapes : {type(e).__name__}: {e}"[:400], flush=True)
-
-    @modal.method()
-    def generer(self, prompt: str, format: str = "paysage", image: bytes | None = None) -> bytes:
-        _verifier(self)
-        largeur, hauteur = _taille(format, 1280, 720)
-        reglage = (dict(num_inference_steps=4, guidance_scale=1.0, guidance_scale_2=1.0) if self.eclair else
-                   dict(num_inference_steps=40, guidance_scale=4.0, guidance_scale_2=3.0))
-        commun = dict(prompt=prompt, negative_prompt=NEGATIF, width=largeur, height=hauteur, num_frames=81, **reglage)
-        if self.photo:
-            commun["image"] = _image_depart(image, largeur, hauteur)
-        t0 = time.perf_counter()
-        images = self.pipe(**commun).frames[0]
-        _mesure("création VideoQualite", t0, f"({reglage['num_inference_steps']} étapes)")
-        t0 = time.perf_counter()
-        mp4 = _mp4(images, 16)
-        _mesure("encodage", t0)
-        return mp4
+NIVEAU_SON = "loudnorm=I=-16:TP=-1.5:LRA=11"  # volume mis à niveau (les bruitages de LTX-2.5 sortent souvent trop faibles)
 
 
-def _derniere_image(mp4: bytes) -> bytes:
-    with tempfile.TemporaryDirectory() as d:
-        (Path(d) / "v.mp4").write_bytes(mp4)
-        subprocess.run(["ffmpeg", "-v", "error", "-sseof", "-0.1", "-i", "v.mp4", "-frames:v", "1", "-update", "1",
-                        "fin.png"], cwd=d, check=True)
-        return (Path(d) / "fin.png").read_bytes()
+def _sans_paroles(prompt: str) -> str:
+    """Plan qui prolonge le précédent : les paroles entre guillemets ne sont pas redites."""
+    p = re.sub(r"[^.!?\"«“]*[\"«“][^\"»”]*[\"»”]\s*[.!?]?", " ", prompt)
+    return re.sub(r"\s+", " ", p).strip() + " The scene continues naturally: same characters, same place, same light " \
+        "and the same sound ambience."
 
 
-def _assembler(clips: list[bytes], sauter_premiere: bool) -> bytes:
-    """Colle les clips bout à bout (réencodés : lecture sur tous les téléphones). sauter_premiere : la 1re image d'un
-    morceau prolongé est la dernière du précédent, on la retire pour éviter un arrêt sur image."""
-    if len(clips) == 1:
-        return clips[0]
+def _decoupe(secondes: float) -> list[float]:
+    """Durée d'un plan demandé → plans de 10 s au plus (ex. 25 s → 10, 10, 5)."""
+    secondes = max(2.0, float(secondes))
+    n = math.ceil(secondes / SECONDES_PLAN - 1e-6)
+    base = [SECONDES_PLAN] * (n - 1)
+    return base + [max(2.0, secondes - sum(base))]
+
+
+def _images(secondes: float) -> int:
+    """LTX veut 8k+1 images ; 24 images/s."""
+    return 8 * max(2, round(secondes * FPS / 8)) + 1
+
+
+def _assembler_plans(clips: list[bytes], avec_son: bool) -> bytes:
+    """Plans enchaînés → une vidéo : la 1re image d'un plan prolongé (copie de la dernière du précédent) est retirée,
+    le son de chaque plan est raccordé par un très court fondu (pas de clic), puis volume mis à niveau."""
     with tempfile.TemporaryDirectory() as d:
         entrees, filtres = [], []
         for i, c in enumerate(clips):
             (Path(d) / f"{i}.mp4").write_bytes(c)
             entrees += ["-i", f"{i}.mp4"]
-            filtres.append(f"[{i}:v]" + ("trim=start_frame=1,setpts=PTS-STARTPTS," if sauter_premiere and i else "")
-                           + f"format=yuv420p[v{i}]")
-        graphe = ";".join(filtres) + ";" + "".join(f"[v{i}]" for i in range(len(clips))) + \
-            f"concat=n={len(clips)}:v=1:a=0[out]"
-        subprocess.run(["ffmpeg", "-v", "error", *entrees, "-filter_complex", graphe, "-map", "[out]", "-c:v", "libx264",
-                        "-crf", "18", "-preset", "medium", "-movflags", "+faststart", "fin.mp4"], cwd=d, check=True)
+            coupe = f"trim=start_frame=1,setpts=PTS-STARTPTS," if i else ""
+            filtres.append(f"[{i}:v]{coupe}format=yuv420p[v{i}]")
+            if avec_son:
+                debut = f"atrim=start={1 / FPS:.4f},asetpts=PTS-STARTPTS," if i else ""
+                # Chaque plan est mis au même niveau avant le raccord : sans ça, les plans prolongés (sans paroles)
+                # sortaient 15 à 20 dB plus bas que le premier (essai réel du 09/12).
+                niveau = "loudnorm=I=-18:TP=-2:LRA=11," if len(clips) > 1 else ""
+                filtres.append(f"[{i}:a]{debut}{niveau}aresample=48000,afade=t=in:d=0.03,areverse,afade=t=in:d=0.03,areverse[a{i}]")
+        n = len(clips)
+        if avec_son:
+            graphe = ";".join(filtres) + ";" + "".join(f"[v{i}][a{i}]" for i in range(n)) + \
+                f"concat=n={n}:v=1:a=1[v][a0];[a0]{NIVEAU_SON},aresample=48000[a]"
+            sorties = ["-map", "[v]", "-map", "[a]", "-c:a", "aac", "-b:a", "192k"]
+        else:
+            graphe = ";".join(filtres) + ";" + "".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[v]"
+            sorties = ["-map", "[v]", "-an"]
+        _ffmpeg(*entrees, "-filter_complex", graphe, *sorties, "-c:v", "libx264", "-crf", "18", "-preset", "medium",
+                "-movflags", "+faststart", "fin.mp4", cwd=d)
         return (Path(d) / "fin.mp4").read_bytes()
 
 
-@app.function(image=image_video, timeout=6 * 3600)
-def plan_video(prompt: str, secondes: float, format: str, niveau: str, image: bytes | None = None) -> bytes:
-    """Un plan : un ou plusieurs morceaux de 5 s, chacun partant de la dernière image du précédent."""
-    clips, depart = [], image
-    for _ in range(max(1, math.ceil(secondes / SECONDES_MORCEAU))):
-        gpu = (VideoQualite if niveau == "qualite" else VideoRapide)(photo=bool(depart))
-        clips.append(gpu.generer.remote(prompt, format, depart))
-        depart = _derniere_image(clips[-1])
-    return _assembler(clips, sauter_premiere=True)
+def _derniere_image(mp4: bytes) -> bytes:
+    with tempfile.TemporaryDirectory() as d:
+        (Path(d) / "v.mp4").write_bytes(mp4)
+        _ffmpeg("-sseof", "-0.1", "-i", "v.mp4", "-frames:v", "1", "-update", "1", "fin.png", cwd=d)
+        return (Path(d) / "fin.png").read_bytes()
 
 
-@app.function(image=image_video, timeout=12 * 3600)
-def video(plans: list[dict], format: str, niveau: str, image: bytes | None = None) -> bytes:
-    """Tous les plans en même temps (une carte graphique chacun), puis le montage."""
-    if image is not None:
-        niveau = "qualite"  # seule la qualité respecte la photo de départ
-    args = []
-    for i, p in enumerate(plans):
-        prompt, secondes = str(p["prompt"]), float(p.get("secondes") or SECONDES_MORCEAU)
-        if niveau == "rapide":  # plans de 5 s, créés en même temps
-            args += [(prompt, SECONDES_MORCEAU, format, niveau, None)] * max(1, math.ceil(secondes / SECONDES_MORCEAU))
-        else:
-            args.append((prompt, secondes, format, niveau, image if i == 0 else None))
-    return _assembler(list(plan_video.starmap(args)), sauter_premiere=False)
+# ---------- Vidéo : LTX-2.5 ----------
+LTX = "/ltx"
+LTX_VERSION = "c3a7efb18256cba2d76cc32f5b47811d7c9ad642"  # version du code de Lightricks testée le 08/12/2026
+POIDS = "/poids"
+cache_ltx = modal.Volume.from_name("nexus-ltx-cache", create_if_missing=True)
+LTX_DEPOT = "Lightricks/LTX-2.5"
+FICHIERS = {"transformer": "diffusion_models/ltx-2.5-22b-distilled-transformer-bf16.safetensors",
+            "texte": "text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors",
+            "vae_video": "vae/ltx-2.5-video-vae-conv-bf16.safetensors",
+            "vae_son": "vae/ltx-2.5-audio-vae-bf16.safetensors",
+            "agrandir": "latent_upscale_models/ltx-2.5-latent-spatial-upscaler-x2-bf16-1.0.safetensors"}
+image_ltx = (
+    modal.Image.debian_slim(python_version="3.12")
+    .apt_install("git", "ffmpeg")
+    .pip_install("torch==2.8.0", "torchvision==0.23.0", "torchaudio==2.8.0")
+    .run_commands(f"git clone https://github.com/Lightricks/LTX-2 {LTX} && cd {LTX} && git checkout {LTX_VERSION}",
+                  f"pip install -e {LTX}/packages/ltx-core -e {LTX}/packages/ltx-pipelines")
+    .pip_install("hf_transfer==0.1.9", "huggingface_hub[hf_transfer]", "pillow")
+    .env({"HF_HOME": POIDS + "/hf", "HF_HUB_ENABLE_HF_TRANSFER": "1",
+          "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
+)
+ARGS_LTX = ["--transformer-path", f"{POIDS}/{FICHIERS['transformer']}", "--text-encoder-path", f"{POIDS}/{FICHIERS['texte']}",
+            "--video-vae-path", f"{POIDS}/{FICHIERS['vae_video']}", "--audio-vae-path", f"{POIDS}/{FICHIERS['vae_son']}",
+            "--spatial-upsampler-path", f"{POIDS}/{FICHIERS['agrandir']}"]
+
+
+@app.cls(gpu="H100", memory=131072, image=image_ltx, volumes={POIDS: cache_ltx}, scaledown_window=60, timeout=1800)
+class Video:
+    @modal.enter()
+    @_demarrage_sur
+    def charger(self):
+        import sys
+
+        os.chdir(LTX)
+        from ltx_pipelines import distilled as D
+
+        # Mêmes réglages que la commande officielle « python -m ltx_pipelines.distilled » (essai du 08/12/2026)
+        sys.argv = ["ltx", *ARGS_LTX, "--prompt", "-", "--output-path", "/tmp/-.mp4"]
+        params = D.resolve_cli_params(distilled=True)
+        parser = D.add_chunk_layout_args(D.add_keyframe_decode_arg(D.add_generated_keyframes_arg(
+            D.default_2_stage_distilled_arg_parser(params=params, supports_auto_duration=True))))
+        self.args = parser.parse_args(sys.argv[1:])
+        self.D = D
+        self.pipeline = D.DistilledPipeline(
+            model_paths=self.args.model_paths, spatial_upsampler_path=self.args.spatial_upsampler_path, loras=(),
+            quantization=self.args.quantization, compilation_config=self.args.compile,
+            offload_mode=self.args.offload_mode, diffvae_optimization=self.args.diffvae_optimization)
+        self.retake = None  # « ajouter le son » : chargé à la première demande seulement
+
+    @modal.method()
+    def plan(self, prompt: str, secondes: float, format: str = "paysage", image: bytes | None = None,
+             graine: int = 0) -> bytes:
+        """Un plan de 10 s au plus, image et son ensemble. image : première image imposée (photo ou fin du plan d'avant)."""
+        import torch
+        from ltx_pipelines.utils.types import ImageConditioningInput
+
+        _verifier(self)
+        D, a = self.D, self.args
+        largeur, hauteur = (704, 1280) if format == "portrait" else (1280, 704)
+        images = []
+        if image:
+            import io
+
+            from PIL import Image, ImageOps
+
+            depart = ImageOps.fit(Image.open(io.BytesIO(image)).convert("RGB"), (largeur, hauteur),
+                                  Image.Resampling.LANCZOS)
+            depart.save("/tmp/depart.png")
+            images = [ImageConditioningInput.at("/tmp/depart.png", 0, 1.0)]
+        t0 = time.perf_counter()
+        with torch.inference_mode():  # obligatoire hors de la commande officielle, sinon la mémoire déborde
+            chunks, _, _ = self.pipeline.stream_chunks(
+                prompt=prompt, seed=graine, height=hauteur, width=largeur, num_frames=_images(secondes),
+                frame_rate=FPS, images=images, vae_dtype=torch.bfloat16, enhance_prompt=False,
+                enhance_static_cache=False, tiling_config=D.AUTO_TILING,
+                generated_keyframes=a.num_generated_keyframes, decode_with_keyframes=a.decode_with_keyframes,
+                chunk_config=D.chunk_config_from_args(a))
+            D.encode_media_segments(chunks, fps=FPS, output_path="/tmp/plan.mp4", video_chunks_number=None)
+        _mesure("plan LTX-2.5", t0, f"({secondes:.0f} s, {'photo' if image else 'texte'})")
+        return Path("/tmp/plan.mp4").read_bytes()
+
+    @modal.method()
+    def son(self, mp4: bytes, prompt: str, secondes: float, graine: int = 0) -> bytes:
+        """Crée seulement le son d'une vidéo (image gelée). Rend une vidéo dont seule la piste son sert."""
+        import torch
+        from ltx_core.model.video_vae import AUTO_TILING, get_video_chunks_number
+        from ltx_pipelines.retake import RetakePipeline
+        from ltx_pipelines.utils.media_io import encode_video
+
+        _verifier(self)
+        if self.retake is None:
+            t0 = time.perf_counter()
+            self.retake = RetakePipeline(model_paths=self.args.model_paths, loras=(), distilled=True)
+            _mesure("chargement ajout de son", t0)
+        Path("/tmp/muette.mp4").write_bytes(mp4)
+        t0 = time.perf_counter()
+        with torch.inference_mode():
+            r = self.retake(video_path="/tmp/muette.mp4", prompt=prompt, start_time=0.0, end_time=secondes, seed=graine,
+                            regenerate_video=False, regenerate_audio=True, vae_dtype=torch.bfloat16,
+                            tiling_config=AUTO_TILING)
+            encode_video(video=r.video, fps=FPS, audio=r.audio, output_path="/tmp/son.mp4",
+                         video_chunks_number=get_video_chunks_number(r.num_frames, r.tiling_config))
+        _mesure("ajout de son LTX-2.5", t0, f"({secondes:.0f} s)")
+        return Path("/tmp/son.mp4").read_bytes()
+
+
+def _graine() -> int:
+    return int.from_bytes(os.urandom(4), "big") % 2**31
+
+
+@app.function(image=image_ltx, timeout=2 * 3600)
+def video(plans: list[dict], format: str, image: bytes | None = None, son: bool = True) -> bytes:
+    """Les plans demandés, découpés en plans de 10 s au plus, faits l'un après l'autre : chacun part de la dernière
+    image du précédent (la photo de l'utilisateur pour le premier), puis montés."""
+    t0 = time.perf_counter()
+    gpu, clips, depart, total = Video(), [], image, 0.0
+    for p in plans:
+        texte = str(p["prompt"]).strip()
+        for k, s in enumerate(_decoupe(float(p.get("secondes") or SECONDES_PLAN))):
+            s = min(s, SECONDES_VIDEO_MAX - total)
+            if s < 1.5:
+                break
+            clips.append(gpu.plan.remote(texte if k == 0 else _sans_paroles(texte), s, format, depart, _graine()))
+            total += s
+            depart = _derniere_image(clips[-1])
+    if not clips:
+        raise ValueError("description manquante")
+    mp4 = _assembler_plans(clips, son)
+    _mesure("vidéo complète", t0, f"({len(clips)} plan(s), {total:.0f} s)")
+    return mp4
+
+
+# ---------- Dépôts : vidéos envoyées par morceaux (« ajouter le son », « monter ») ----------
+DEPOTS = "/depots"
+vol_depots = modal.Volume.from_name("nexus-depots", create_if_missing=True)
+
+
+def _lire_depot(depot: str) -> bytes:
+    if not re.fullmatch(r"dp-[0-9a-f]{24}", depot or ""):
+        raise ValueError("dépôt inconnu")
+    dossier = Path(DEPOTS) / depot
+    morceaux = sorted(dossier.glob("*.part")) if dossier.is_dir() else []
+    if not morceaux:
+        raise ValueError("vidéo introuvable : renvoie-la")
+    return b"".join(m.read_bytes() for m in morceaux)
+
+
+def _effacer_depots(depots: list[str]):
+    import shutil
+
+    for dp in depots:
+        if re.fullmatch(r"dp-[0-9a-f]{24}", dp or ""):
+            shutil.rmtree(Path(DEPOTS) / dp, ignore_errors=True)
+    vol_depots.commit()
+
+
+@app.function(image=image_ltx, volumes={DEPOTS: vol_depots}, timeout=1800)
+def ajouter_son(depot: str, prompt: str) -> bytes:
+    """Vidéo de l'utilisateur (20 s, 20 Mo au plus) + son créé par LTX-2.5 ; l'image d'origine est gardée."""
+    t0 = time.perf_counter()
+    vol_depots.reload()
+    data = _lire_depot(depot)
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            if len(data) > SON_MO_MAX * 1_000_000:
+                raise ValueError(f"vidéo trop lourde ({SON_MO_MAX} Mo au plus)")
+            (Path(d) / "source").write_bytes(data)
+            info = _infos(Path(d) / "source")
+            if info["duree"] > SON_SECONDES_MAX + 0.5:
+                raise ValueError(f"vidéo trop longue ({SON_SECONDES_MAX} s au plus)")
+            if info["duree"] < 1:
+                raise ValueError("vidéo trop courte")
+            # Copie de travail pour LTX : même cadrage, côté long 960, tailles multiples de 64, 24 images/s, 8k+1 images
+            l, h = info["largeur"], info["hauteur"]
+            k = 960 / max(l, h)
+            ll, hh = max(256, round(l * k / 64) * 64), max(256, round(h * k / 64) * 64)
+            n = min(8 * math.floor(info["duree"] * FPS / 8) + 1, 8 * (SON_SECONDES_MAX * FPS // 8) + 1)
+            _ffmpeg("-i", "source", "-vf", f"fps={FPS},scale={ll}:{hh},setsar=1,tpad=stop_mode=clone:stop_duration=1",
+                    "-frames:v", str(n), "-an", "-c:v", "libx264", "-crf", "12", "travail.mp4", cwd=d)
+            secondes = (n - 1) / FPS
+            avec_son = Video().son.remote((Path(d) / "travail.mp4").read_bytes(), prompt, secondes, _graine())
+            (Path(d) / "son.mp4").write_bytes(avec_son)
+            # Le son créé est recollé sur la vidéo d'origine (image intacte, durée gardée), volume mis à niveau
+            commun = ["-i", "source", "-i", "son.mp4", "-map", "0:v:0", "-map", "1:a:0", "-af", NIVEAU_SON + ",aresample=48000,apad",
+                      "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart"]
+            try:
+                _ffmpeg(*commun, "-c:v", "copy", "fin.mp4", cwd=d)
+            except RuntimeError:  # image d'un format que le mp4 ne garde pas tel quel (webm…) : réencodée
+                _ffmpeg(*commun, "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", "fin.mp4", cwd=d)
+            _mesure("ajout de son complet", t0, f"({info['duree']:.0f} s)")
+            return (Path(d) / "fin.mp4").read_bytes()
+        finally:
+            _effacer_depots([depot])
+
+
+@app.function(image=image_ltx, volumes={DEPOTS: vol_depots}, cpu=8, memory=16384, timeout=3600)
+def monter(depots: list[str]) -> bytes:
+    """« Monter mes vidéos » : les vidéos dans l'ordre, au même format, fondu image et son entre chacune."""
+    t0 = time.perf_counter()
+    vol_depots.reload()
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            infos, poids = [], 0
+            for i, dp in enumerate(depots):
+                data = _lire_depot(dp)
+                poids += len(data)
+                (Path(d) / f"s{i}").write_bytes(data)
+                infos.append(_infos(Path(d) / f"s{i}"))
+            if len(infos) < 2:
+                raise ValueError("choisis au moins 2 vidéos")
+            if poids > MONTAGE_MO_MAX * 1_000_000:
+                raise ValueError(f"vidéos trop lourdes ({MONTAGE_MO_MAX} Mo au plus en tout)")
+            if sum(x["duree"] for x in infos) > MONTAGE_SECONDES_MAX + 1:
+                raise ValueError(f"film trop long ({MONTAGE_SECONDES_MAX // 60} min au plus)")
+            # Format du film : celui de la 1re vidéo (portrait ou paysage), 720p, 24 images/s
+            l, h = (720, 1280) if infos[0]["hauteur"] > infos[0]["largeur"] else (1280, 720)
+            durees = []
+            for i, x in enumerate(infos):  # chaque vidéo mise au même format (bandes noires si besoin), avec un son
+                silence = [] if x["son"] else ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+                entree = ["-i", f"s{i}", *silence]
+                cartes = ["-map", "0:v:0"] + (["-map", "0:a:0"] if x["son"] else ["-map", "1:a", "-shortest"])
+                _ffmpeg(*entree, *cartes, "-vf", f"scale={l}:{h}:force_original_aspect_ratio=decrease,"
+                        f"pad={l}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS},format=yuv420p",
+                        "-af", "aresample=48000,aformat=channel_layouts=stereo", "-c:v", "libx264", "-crf", "18",
+                        "-preset", "veryfast", "-c:a", "aac", "-b:a", "192k", f"n{i}.mp4", cwd=d)
+                durees.append(_infos(Path(d) / f"n{i}.mp4")["duree"])
+            fondu = min(FONDU, *(x / 3 for x in durees))
+            entrees, graphe, v, a, decal = [], [], "[0:v]", "[0:a]", 0.0
+            for i in range(len(durees)):
+                entrees += ["-i", f"n{i}.mp4"]
+            for i in range(1, len(durees)):
+                decal += durees[i - 1] - fondu
+                graphe.append(f"{v}[{i}:v]xfade=transition=fade:duration={fondu:.3f}:offset={decal:.3f}[v{i}]")
+                graphe.append(f"{a}[{i}:a]acrossfade=d={fondu:.3f}[a{i}]")
+                v, a = f"[v{i}]", f"[a{i}]"
+            graphe.append(f"{a}{NIVEAU_SON},aresample=48000[son]")
+            _ffmpeg(*entrees, "-filter_complex", ";".join(graphe), "-map", v, "-map", "[son]", "-c:v", "libx264",
+                    "-crf", "21", "-preset", "medium", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
+                    "film.mp4", cwd=d)
+            _mesure("montage", t0, f"({len(durees)} vidéos, {sum(durees):.0f} s)")
+            return (Path(d) / "film.mp4").read_bytes()
+    finally:
+        _effacer_depots(depots)
 
 
 # ---------- Musique : ACE-Step 1.5 XL ----------
@@ -336,13 +468,30 @@ class Musique:
 image_api = modal.Image.debian_slim(python_version="3.12").uv_pip_install("fastapi[standard]")
 
 
-@app.function(image=image_api)
-@modal.concurrent(max_inputs=50)
-@modal.asgi_app(requires_proxy_auth=True)
-def api():
-    import base64
+def _plans_demandes(d: dict) -> list[dict]:
+    """Plans valides de la demande, coupés à 60 s au total."""
+    plans = [p for p in (d.get("plans") or []) if isinstance(p, dict) and str(p.get("prompt") or "").strip()]
+    if not plans and str(d.get("prompt") or "").strip():
+        plans = [{"prompt": d["prompt"], "secondes": d.get("duree") or SECONDES_PLAN}]
+    garde, total = [], 0.0
+    for p in plans[:12]:
+        try:
+            s = float(p.get("secondes") or SECONDES_PLAN)
+        except (TypeError, ValueError):
+            s = SECONDES_PLAN
+        s = min(max(s, 2.0), SECONDES_VIDEO_MAX - total)
+        if s < 2:
+            break
+        garde.append({"prompt": str(p["prompt"])[:2000], "secondes": s})
+        total += s
+    return garde
 
-    from fastapi import FastAPI, HTTPException, Response
+
+def creer_api():
+    import base64
+    import secrets
+
+    from fastapi import FastAPI, HTTPException, Request, Response
 
     web = FastAPI()
 
@@ -353,17 +502,56 @@ def api():
         except TimeoutError:
             return None
 
+    def depot_valide(x) -> str:
+        if not isinstance(x, str) or not re.fullmatch(r"dp-[0-9a-f]{24}", x):
+            raise HTTPException(400, "vidéo manquante")
+        return x
+
+    @web.post("/depot")
+    async def depot(request: Request, id: str = "", n: int = 0):
+        """Un morceau de vidéo (12 Mo au plus) ; le 1er morceau crée le dépôt et rend son numéro."""
+        data = await request.body()
+        if not data or len(data) > MORCEAU_MO_MAX * 1_000_000:
+            raise HTTPException(413, "morceau vide ou trop lourd")
+        if not 0 <= n < math.ceil(DEPOT_MO_MAX / MORCEAU_MO_MAX):
+            raise HTTPException(413, "vidéo trop lourde")
+        if not id:
+            if n:
+                raise HTTPException(400, "dépôt manquant")
+            id = "dp-" + secrets.token_hex(12)
+            _ranger_depots()
+        else:
+            depot_valide(id)
+            if n and not (Path(DEPOTS) / id / f"{n - 1:03d}.part").exists():
+                vol_depots.reload()
+                if not (Path(DEPOTS) / id / f"{n - 1:03d}.part").exists():
+                    raise HTTPException(409, "morceau précédent manquant")
+        dossier = Path(DEPOTS) / id
+        dossier.mkdir(parents=True, exist_ok=True)
+        (dossier / f"{n:03d}.part").write_bytes(data)
+        vol_depots.commit()
+        return {"id": id, "n": n}
+
     @web.post("/lancer")
     def lancer(d: dict):
         sorte, niveau = d.get("type"), "qualite" if d.get("niveau") == "qualite" else "rapide"
         if sorte == "video":
-            plans = [p for p in (d.get("plans") or []) if str(p.get("prompt") or "").strip()]
-            if not plans and str(d.get("prompt") or "").strip():
-                plans = [{"prompt": d["prompt"], "secondes": d.get("duree") or SECONDES_MORCEAU}]
+            plans = _plans_demandes(d)
             if not plans:
                 raise HTTPException(400, "description manquante")
             image = base64.b64decode(d["image"]) if d.get("image") else None
-            appel = video.spawn(plans, "portrait" if d.get("format") == "portrait" else "paysage", niveau, image)
+            appel = video.spawn(plans, "portrait" if d.get("format") == "portrait" else "paysage", image,
+                                d.get("son") is not False)
+        elif sorte == "son":
+            prompt = str(d.get("prompt") or "").strip()[:2000]
+            if not prompt:
+                raise HTTPException(400, "description du son manquante")
+            appel = ajouter_son.spawn(depot_valide(d.get("depot")), prompt)
+        elif sorte == "monter":
+            depots = d.get("depots") or []
+            if not isinstance(depots, list) or not 2 <= len(depots) <= MONTAGE_VIDEOS_MAX:
+                raise HTTPException(400, f"choisis de 2 à {MONTAGE_VIDEOS_MAX} vidéos")
+            appel = monter.spawn([depot_valide(x) for x in depots])
         elif sorte == "musique":
             caption = str(d.get("caption") or d.get("prompt") or "").strip()
             if not caption:
@@ -393,24 +581,44 @@ def api():
 
     @web.get("/")
     def sante():
-        return {"ok": True, "app": "nexus-medias"}
+        return {"ok": True, "app": app.name, "video": "ltx-2.5", "son": True, "monter": True}
 
     return web
 
 
+def _ranger_depots():
+    """Dépôts abandonnés (plus d'un jour) effacés, pour ne pas payer de stockage inutile."""
+    import shutil
+
+    limite, efface = time.time() - 86400, False
+    racine = Path(DEPOTS)
+    for dossier in racine.iterdir() if racine.is_dir() else []:
+        try:
+            if dossier.is_dir() and max((f.stat().st_mtime for f in dossier.iterdir()), default=0) < limite:
+                shutil.rmtree(dossier, ignore_errors=True)
+                efface = True
+        except OSError:
+            pass
+    if efface:
+        vol_depots.commit()
+
+
+@app.function(image=image_api, volumes={DEPOTS: vol_depots})
+@modal.concurrent(max_inputs=50)
+@modal.asgi_app(requires_proxy_auth=True)
+def api():
+    return creer_api()
+
+
 # ---------- Téléchargement des modèles (sans carte graphique, une seule fois) ----------
-@app.function(image=image_video, volumes={CACHE_VIDEO: cache_video}, timeout=3 * 3600)
-def preparer_video(depot: str):
+@app.function(image=image_ltx, volumes={POIDS: cache_ltx}, timeout=3 * 3600, cpu=4,
+              secrets=[modal.Secret.from_name("nexus-hf")])
+def preparer_video():
     from huggingface_hub import snapshot_download
 
-    if depot == FASTWAN:
-        snapshot_download(depot, allow_patterns=["transformer/*"])
-    elif depot == LIGHTNING:
-        snapshot_download(depot, allow_patterns=[d + "/*_noise_model.safetensors" for d in LIGHTNING_DOSSIER.values()])
-    else:
-        snapshot_download(depot)
-    cache_video.commit()
-    return depot.split("/")[-1] + " prêt"
+    snapshot_download(LTX_DEPOT, local_dir=POIDS, allow_patterns=list(FICHIERS.values()))
+    cache_ltx.commit()
+    return "LTX-2.5 prêt"
 
 
 @app.function(image=image_musique, volumes={CKPT: cache_musique}, timeout=3 * 3600)
@@ -422,5 +630,5 @@ def preparer_musique():
 
 @app.local_entrypoint()
 def preparer():
-    appels = [preparer_video.spawn(d) for d in (WAN_5B, FASTWAN, WAN_T2V, WAN_I2V, LIGHTNING)] + [preparer_musique.spawn()]
+    appels = [preparer_video.spawn(), preparer_musique.spawn()]
     print(" · ".join(a.get() for a in appels))
