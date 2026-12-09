@@ -1,5 +1,6 @@
 # Installe la vidéo et la musique de NEXUS AI sur Modal (branche « modal » seulement : le site n'est pas touché).
-# Secrets du dépôt nécessaires : MODAL_TOKEN_ID et MODAL_TOKEN_SECRET (jeton Modal de l'éditeur).
+# Secrets du dépôt nécessaires : MODAL_TOKEN_ID et MODAL_TOKEN_SECRET (jeton Modal de l'éditeur),
+# HF_TOKEN (clé Hugging Face en lecture : LTX-2.5 se télécharge depuis Hugging Face).
 name: Installer vidéo et musique (Modal)
 on:
   push:
@@ -12,6 +13,7 @@ jobs:
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      HF_TOKEN: ${{ secrets.HF_TOKEN }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -23,7 +25,19 @@ jobs:
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
             echo "::error::Ajoute MODAL_TOKEN_ID et MODAL_TOKEN_SECRET dans Settings > Secrets and variables > Actions"; exit 1; fi
+          if [ -z "$HF_TOKEN" ]; then
+            echo "::error::Ajoute HF_TOKEN (clé Hugging Face en lecture) dans Settings > Secrets and variables > Actions"; exit 1; fi
+      - name: Clé Hugging Face pour Modal
+        run: modal secret create nexus-hf HF_TOKEN="$HF_TOKEN" --force > /dev/null
       - name: Installer l'application
         run: modal deploy modal/nexus_medias.py
-      - name: Télécharger les modèles (sans carte graphique)
+      - name: Télécharger les modèles (sans carte graphique, une seule fois)
         run: modal run modal/nexus_medias.py::preparer
+      # Ménage, seulement quand tout ce qui précède a réussi : l'ancien modèle vidéo (Wan), les essais du son
+      # et l'application d'essai ne servent plus. Sans effet s'ils sont déjà partis.
+      - name: Ménage de l'ancien stockage
+        run: |
+          for v in nexus-video-cache nexus-son-cache; do
+            if modal volume list --json 2>/dev/null | grep -q "\"$v\""; then modal volume delete "$v" --yes && echo "Supprimé : $v"; fi
+          done
+          modal app stop nexus-medias-essai --yes 2>/dev/null && echo "Application d'essai arrêtée" || true
