@@ -9,7 +9,18 @@ import {
 import * as IMG from "./stockage.js";
 import * as JN from "./journal.js";
 import { WORKER_URL } from "./config.js";
-import { candidatNexus, lancerNexus, nexusMediaDispo, suivreNexus } from "./medias-nexus.js";
+import {
+  SON_MAX,
+  VIDEO_MAX,
+  candidatNexus,
+  dureeDemandee,
+  lancerMontageNexus,
+  lancerNexus,
+  lancerSonNexus,
+  nexusMediaDispo,
+  nexusMontageDispo,
+  suivreNexus,
+} from "./medias-nexus.js";
 import { render, say } from "./affichage-messages.js";
 import { audCompte } from "./audience.js";
 import { S, st } from "./etat.js";
@@ -49,9 +60,12 @@ export const retoucheDirecteRefusee = () => Date.now() - (+S.g(REFUS_RETOUCHE, 0
 export async function decrirePourRecreer(dataUrl) {
   const Q =
     "Describe this image in English for an image generator, in one detailed paragraph: main subject, action, setting, colors, lighting, framing and style (photo or drawing). Reply with the paragraph only.";
-  // Vérifié avec le vrai relais : Qwen (Cloudflare, gratuit) décrit bien ; Moondream (action « vision ») répond vide en ce moment.
+  // Vérifié avec le vrai relais (09/12/2026) : Gemma 4 décrit juste et coûte bien moins cher ; Qwen, plus détaillé, en secours ;
+  // Moondream (action « vision ») répond souvent vide.
+  const message = [{ role: "user", content: [{ type: "text", text: Q }, { type: "image_url", image_url: { url: dataUrl } }] }];
   const essais = [
-    { model: "@cf/qwen/qwen3.8-27b", messages: [{ role: "user", content: [{ type: "text", text: Q }, { type: "image_url", image_url: { url: dataUrl } }] }] },
+    { model: "@cf/google/gemma-4-26b-a4b-it", messages: message },
+    { model: "@cf/qwen/qwen3.8-27b", messages: message },
     { action: "vision", image: dataUrl, question: Q },
   ];
   let der = null;
@@ -202,6 +216,7 @@ function reglagesPhrase(raw) {
   if ((m = s.match(/\b(256|480|720|1080)\s*p\b/))) R.qualite = +m[1];
   else if (/\b(full hd|haute definition)\b/.test(s)) R.qualite = 1080;
   if ((m = s.match(/\b(\d{1,2})\s*(?:fps|images? par seconde|i\/s)\b/))) R.fps = +m[1];
+  if (/\b(sans (son|bruit|musique|audio)|muette?s?)\b/.test(s)) R.son = false; // 3.9.1 : vidéo de Nexus sans bande son
   if ((m = String(raw).match(/(?:à éviter|a eviter|évite|evite)\s*:\s*([^.\n]{2,160})/i)))
     R.eviter = m[1].trim();
   return R;
@@ -223,6 +238,7 @@ export function texteReglages(R) {
   if (R.format) l.push({ "9:16": "vertical", "16:9": "horizontal", "1:1": "carré" }[R.format] || R.format);
   if (R.qualite) l.push(R.qualite + "p");
   if (R.fps) l.push(R.fps + " images/s");
+  if (R.son === false) l.push("sans son");
   return l.join(" · ");
 }
 
@@ -429,16 +445,18 @@ export function reprendreCreationsNexus() {
     for (const o of c.m || []) if (o.nexusJob && !o.mediaId) suivreMessage(c, o, o.nexusJob);
 }
 
-// infos = {id, niveau, plans, minutes, modele} ; met à jour le message pendant l'attente, puis y pose le fichier
+// infos = {id, niveau, plans, minutes, modele, sorte?} ; met à jour le message pendant l'attente, puis y pose le fichier
+// sorte : « son » (ajouter le son à une vidéo) ou « monter » (monter plusieurs vidéos), sinon création classique
 function texteAttente(o, j) {
   const nomT = j.type === "video" ? "vidéo" : "musique";
+  const quoi =
+    j.sorte === "son"
+      ? "Ajout du son à ta vidéo en cours (" + j.modele + ")… "
+      : j.sorte === "monter"
+        ? "Montage de tes " + j.plans + " vidéos en cours… "
+        : "Création de ta " + nomT + " en cours (" + j.modele + (j.plans > 1 ? ", " + j.plans + " plans enchaînés" : "") + ")… ";
   return (
-    "Création de ta " +
-    nomT +
-    " en cours (" +
-    j.modele +
-    (j.plans > 1 ? ", " + j.plans + " plans montés" : "") +
-    ")… " +
+    quoi +
     Math.round((Date.now() - j.t0) / 60000) +
     " min sur environ " +
     j.minutes +
@@ -457,10 +475,10 @@ async function suivreMessage(c, o, j) {
         if (cur0() === c) render();
       },
     });
-    await poserMedia(c, o, { blob, via: "Nexus", modele: j.modele }, j.type, j.t0, j.prompt);
+    await poserMedia(c, o, { blob, via: "Nexus", modele: j.modele, sorte: j.sorte }, j.type, j.t0, j.prompt, { limite60: j.limite60 });
   } catch (e) {
     o.err = 1;
-    o.c = "La " + (j.type === "video" ? "vidéo" : "musique") + " n'a pas pu être créée : " + String((e && e.message) || e).slice(0, 200) + ".";
+    o.c = echecTravail(j) + String((e && e.message) || e).slice(0, 200) + ".";
     delete o.nexusJob;
     save();
     if (cur0() === c) render();
@@ -588,6 +606,13 @@ export async function creerMedia({
   throw new Error(raison || "aucune IA disponible");
 }
 
+const echecTravail = (j) =>
+  j.sorte === "son"
+    ? "Le son n'a pas pu être ajouté : "
+    : j.sorte === "monter"
+      ? "Le montage n'a pas pu être fait : "
+      : "La " + (j.type === "video" ? "vidéo" : "musique") + " n'a pas pu être créée : ";
+
 // Pose le fichier créé dans le message (chat), avec la phrase de fin et la notification.
 async function poserMedia(c, o, r, type, t0, prompt, R = {}) {
   const blob = r.blob,
@@ -608,24 +633,34 @@ async function poserMedia(c, o, r, type, t0, prompt, R = {}) {
   o.studio = { type, prompt, R };
   const min = Math.round((Date.now() - t0) / 60000);
   o.c =
-    (type === "video" ? "Voici ta vidéo" : "Voici ta musique") +
-    (r.via === "Nexus" ? ", créée par **Nexus** (" + r.modele + ")" : ", créée avec ta clé **" + r.via + " · " + r.modele + "**") +
+    (r.sorte === "monter"
+      ? "Voici ton film, monté par **Nexus**"
+      : r.sorte === "son"
+        ? "Voici ta vidéo avec son, créé par **Nexus** (" + r.modele + ")"
+        : (type === "video" ? "Voici ta vidéo" : "Voici ta musique") +
+          (r.via === "Nexus" ? ", créée par **Nexus** (" + r.modele + ")" : ", créée avec ta clé **" + r.via + " · " + r.modele + "**")) +
     " en " +
     (min >= 2 ? min + " min" : Math.round((Date.now() - t0) / 1000) + " s") +
     "." +
-    MARQUE_IA(r.modele) +
+    (r.sorte === "monter" ? "" : MARQUE_IA(r.modele)) +
     (id ? "" : " (Trop lourde pour être gardée sur l'appareil : télécharge-la.)") +
+    // 3.9.1 (grande simulation) : la limite de 60 s, dite pendant l'attente, disparaissait du message final
+    (R.limite60 && type === "video"
+      ? "\n\n_Une vidéo dure 60 s au plus : celle-ci fait 60 s. Pour un film plus long, crée plusieurs vidéos puis utilise « Monter mes vidéos » dans Mes créations._"
+      : "") +
     (r.illisible
       ? "\n\n_Ton téléphone ne sait pas lire ce format vidéo ici : touche « Télécharger », puis ouvre le fichier avec l'appli VLC (gratuite)._"
       : "");
-  JN.log("media_ok", { type, via: r.via + " · " + r.modele, ms: Date.now() - t0 });
+  JN.log("media_ok", { type, sorte: r.sorte, via: r.via + " · " + r.modele, ms: Date.now() - t0 });
   /* 3.9.0 : la vidéo ou la musique est aussi rangée dans « Mes créations » (gardée même si la conversation est effacée) */
   if (id && !img)
     import("./panneau-creations.js")
-      .then((P) => P.artefactMedia(c, type === "video" ? "video" : "musique", prompt, id, null, o))
+      .then((P) =>
+        P.artefactMedia(c, type === "video" ? "video" : "musique", prompt, id, null, o, r.sorte === "son" ? "Son ajouté" : r.sorte === "monter" ? "Montage" : null),
+      )
       .catch(() => {});
   try {
-    notifier("Nexus a terminé", type === "video" ? "Ta vidéo est prête" : "Ta musique est prête");
+    notifier("Nexus a terminé", r.sorte === "monter" ? "Ton film est prêt" : type === "video" ? "Ta vidéo est prête" : "Ta musique est prête");
   } catch {}
   save();
   if (cur0() === c) render();
@@ -635,8 +670,12 @@ function lancerMedia(c, at) {
   const nomT = at.type === "video" ? "vidéo" : "musique",
     rg = texteReglages(at.R || {}),
     parNexus = at.cands[0] && at.cands[0].p.nexus,
+    tropLong = parNexus && at.type === "video" && Math.max(+(at.R || {}).duree || 0, dureeDemandee(at.raw) || 0) > VIDEO_MAX,
     note = parNexus
-      ? "_Création par Nexus : je prépare la demande…_"
+      ? "_Création par Nexus : je prépare la demande…_" +
+        (tropLong
+          ? "\n\n_Une vidéo dure 60 s au plus : je fais 60 s. Pour un film plus long, crée plusieurs vidéos puis utilise « Monter mes vidéos » dans Mes créations._"
+          : "")
       : at.type === "video"
         ? NOTE_MEDIA
         : "_Création musicale : opération gourmande en quotas et crédits de ta clé._";
@@ -663,7 +702,7 @@ function lancerMedia(c, at) {
         R: at.R,
         image: at.image,
         surInfo: (l) => {
-          job = { ...l, type: at.type, t0, prompt: at.raw };
+          job = { ...l, type: at.type, t0, prompt: at.raw, limite60: tropLong || undefined };
           o.nexusJob = job;
           o.c = texteAttente(o, job);
           save();
@@ -699,4 +738,71 @@ function lancerMedia(c, at) {
       if (cur0() === c) render();
     }
   })();
+}
+
+// ---------- « Ajouter le son » et « Monter mes vidéos » (3.9.1, relais v20) ----------
+export const sonDispo = () => nexusMontageDispo(cfV, cfCaps);
+// Phrase (normalisée : minuscules, sans accents) qui demande un son pour la vidéo jointe
+export const SON_VIDEO_RE =
+  /\b(ajoute|rajoute|mets?|met|cree|genere|fais|fait|donne|colle|pose|invente|compose)[a-z]*\b[^.?!]{0,50}\b(son|sons|bruit|bruits|bruitage|bruitages|ambiance|bande son|musique|voix|dialogue|doublage)\b|\bsonoris|\bbruite/;
+const PAS_SON_RE = /\b(resum|transcri|analys|explique|decri|traduis|sous titre|que dit|qu est ce|plus fort|moins fort|baisse|coupe le son|enleve le son|retire le son)/;
+export const demandeSonVideo = (n) => SON_VIDEO_RE.test(n) && !PAS_SON_RE.test(n);
+
+// Lance un travail de Nexus sur des vidéos de l'utilisateur (envoi, puis suivi comme une création) dans la conversation c.
+function travailNexus(c, { sorte, prompt, debut, lancer }) {
+  say(c, { p: "local", c: debut + "\n\n_Envoi de la vidéo au serveur de Nexus…_" });
+  const o = c.m[c.m.length - 1],
+    t0 = Date.now();
+  JN.log("media_debut", { type: "video", sorte });
+  (async () => {
+    try {
+      const l = await lancer();
+      const job = { ...l, type: "video", t0, prompt };
+      o.nexusJob = job;
+      o.c = texteAttente(o, job);
+      save();
+      if (cur0() === c) render();
+      await suivreMessage(c, o, job);
+    } catch (e) {
+      o.err = 1;
+      o.c = echecTravail({ sorte, type: "video" }) + String((e && e.message) || e).slice(0, 200) + ".";
+      JN.log("creation_echec", { sorte, nom: "Nexus", msg: String((e && e.message) || e).slice(0, 300) });
+      save();
+      if (cur0() === c) render();
+    }
+  })();
+}
+
+/** Chat : vidéo jointe + « ajoute le bruit de la pluie » → même image, nouvelle bande son (20 s / 20 Mo au plus). */
+export function ajouterSonVideo(c, att, raw) {
+  const f = att && att.file;
+  if (!f) return;
+  if (f.size > SON_MAX.octets || (+att.duree || 0) > SON_MAX.secondes + 0.5) {
+    say(c, {
+      p: "local",
+      c:
+        "Pour ajouter le son, la vidéo doit faire **20 s et 20 Mo au plus** (la tienne : " +
+        ((+att.duree || 0) > 0 ? Math.round(att.duree) + " s, " : "") +
+        Math.round(f.size / 1e6) +
+        " Mo). Coupe-la un peu avant de la joindre.",
+    });
+    return;
+  }
+  travailNexus(c, {
+    sorte: "son",
+    prompt: raw,
+    debut: "Ajout du son à ta vidéo… L'image reste la même ; s'il y avait déjà un son, il est remplacé.",
+    lancer: () => lancerSonNexus({ blob: f, demande: raw, workerUrl: WORKER_URL, demanderIA }),
+  });
+}
+
+/** « Monter mes vidéos » : items = [{blob, titre, duree?}] dans l'ordre choisi. */
+export function monterVideos(c, items) {
+  const duree = items.reduce((s, x) => s + (+x.duree || 0), 0);
+  travailNexus(c, {
+    sorte: "monter",
+    prompt: "Montage : " + items.map((x) => x.titre || "vidéo").join(" + ").slice(0, 300),
+    debut: "Montage de tes " + items.length + " vidéos dans l'ordre choisi, avec un fondu entre chacune…",
+    lancer: () => lancerMontageNexus({ blobs: items.map((x) => x.blob), duree, workerUrl: WORKER_URL }),
+  });
 }

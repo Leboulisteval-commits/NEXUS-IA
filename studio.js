@@ -19,7 +19,8 @@ export function lireReglages(v) {
   const R = {}, n = (x) => (x === "" || x == null || isNaN(+x) ? null : +x);
   if (n(v.duree) != null) R.duree = n(v.duree);
   if (v.format) R.format = v.format;
-  if (v.niveau === "rapide" || v.niveau === "qualite") R.niveau = v.niveau; // 3.8.0 : créations de Nexus (vidéo, musique)
+  if (v.niveau === "rapide" || v.niveau === "qualite") R.niveau = v.niveau; // 3.8.0 : créations de Nexus (musique)
+  if (v.son === "non") R.son = false; // 3.9.1 : vidéo de Nexus sans bande son (activée par défaut)
   if (n(v.qualite) != null) R.qualite = n(v.qualite);
   if (n(v.fps) != null) R.fps = n(v.fps);
   if (n(v.fidelite) != null) R.fidelite = n(v.fidelite);
@@ -103,12 +104,12 @@ function panneauHtml() {
   const ia = '<option value="auto">Automatique</option>' + l.map((x, i) => '<option value="' + i + '"' + (String(etat.ia) === String(i) ? " selected" : "") + ">" + esc(x.p.nom + " · " + x.m) + "</option>").join("");
   const pro = !X || !X.expert || X.expert(); // 3.9.0 : mode simple = choix automatiques, réglages techniques cachés
   return `<h2>Réglages</h2>${pro ? `<label for="st-ia">IA</label><select id="st-ia">${ia}</select>${t === "image" ? '<p class="st-aide">Automatique : la meilleure de tes IA, puis l\'IA gratuite de Nexus en secours.</p>' : ""}` : ""}
-<div class="st-g">${t !== "image" ? `<div><label for="st-duree">Durée</label>${sel("duree", [["", "Auto"], ...(t === "video" ? [5, 8, 10, 15, 20, 30, 45, 60, 90, 120] : [10, 15, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600]).map((s) => [s, s >= 60 ? Math.floor(s / 60) + " min" + (s % 60 ? " " + (s % 60) + " s" : "") : s + " s"])], R.duree)}</div>` : ""}
-${t !== "image" && pro ? `<div><label for="st-niveau">Niveau (Nexus)</label>${sel("niveau", [["", "Automatique"], ["rapide", "Rapide"], ["qualite", "Qualité"]], R.niveau)}</div>` : ""}
+<div class="st-g">${t !== "image" ? `<div><label for="st-duree">Durée</label>${sel("duree", [["", "Auto"], ...(t === "video" ? [5, 10, 15, 20, 30, 45, 60] : [10, 15, 30, 45, 60, 90, 120, 180, 240, 300, 420, 600]).map((s) => [s, s >= 60 ? Math.floor(s / 60) + " min" + (s % 60 ? " " + (s % 60) + " s" : "") : s + " s"])], R.duree)}</div>` : ""}
+${t === "musique" && pro ? `<div><label for="st-niveau">Niveau (Nexus)</label>${sel("niveau", [["", "Automatique"], ["rapide", "Rapide"], ["qualite", "Qualité"]], R.niveau)}</div>` : ""}
 ${t !== "musique" ? `<div><label for="st-format">Format</label>${sel("format", formats, R.format)}</div>` : ""}
 ${t === "video" && pro ? `<div><label for="st-qualite">Qualité</label>${sel("qualite", [["", "Auto"], [480, "480p"], [720, "720p"], [1080, "1080p"]], R.qualite)}</div>` : ""}</div>
-${pro ? `<details${R.fps || R.fidelite || R.etapes || R.eviter || R.graine != null ? " open" : ""}><summary>Réglages avancés</summary><div class="st-g">
-${t === "video" ? `<div><label for="st-fps">Images par seconde</label>${nb("fps", R.fps, 1, 60, 1, "Auto")}</div>` : ""}
+${pro ? `<details${R.fps || R.fidelite || R.etapes || R.eviter || R.graine != null || R.son === false ? " open" : ""}><summary>Réglages avancés</summary><div class="st-g">
+${t === "video" ? `<div><label for="st-son">Son (Nexus)</label>${sel("son", [["", "Activé"], ["non", "Désactivé"]], R.son === false ? "non" : "")}</div><div><label for="st-fps">Images par seconde</label>${nb("fps", R.fps, 1, 60, 1, "Auto")}</div>` : ""}
 ${t !== "musique" ? `<div><label for="st-fidelite">Fidélité au texte</label>${nb("fidelite", R.fidelite, 1, 20, 0.5, "Auto")}</div><div><label for="st-etapes">Étapes de calcul</label>${nb("etapes", R.etapes, 1, 100, 1, "Auto")}</div>` : ""}
 <div><label for="st-graine">Graine</label>${nb("graine", R.graine, 0, 4294967295, 1, "Au hasard")}</div></div>
 <label for="st-eviter">À éviter</label><input id="st-eviter" type="text" maxlength="500" placeholder="Ex. : texte, flou, mains déformées" value="${esc(R.eviter || "")}">
@@ -116,7 +117,7 @@ ${t !== "musique" ? `<div><label for="st-fidelite">Fidélité au texte</label>${
 }
 function lirePanneau(el) {
   const v = (id) => { const x = el.querySelector("#st-" + id); return x ? x.value : ""; };
-  if (el.querySelector(".st-g")) { etat.ia = v("ia") || "auto"; etat.R = lireReglages({ duree: v("duree"), format: v("format"), niveau: v("niveau"), qualite: v("qualite"), fps: v("fps"), fidelite: v("fidelite"), etapes: v("etapes"), eviter: v("eviter"), graine: v("graine") }); }
+  if (el.querySelector(".st-g")) { etat.ia = v("ia") || "auto"; etat.R = lireReglages({ duree: v("duree"), format: v("format"), niveau: v("niveau"), son: v("son"), qualite: v("qualite"), fps: v("fps"), fidelite: v("fidelite"), etapes: v("etapes"), eviter: v("eviter"), graine: v("graine") }); }
   const p = el.querySelector("#st-prompt"); if (p) etat.prompt = p.value.trim();
 }
 

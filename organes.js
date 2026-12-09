@@ -278,5 +278,8 @@ export function capacitesHorsLigne() {
 }
 
 export function messageHorsLigne() {
+  // 3.9.1 : en mode Local (choisi, ou limite du jour atteinte) l'appareil est connecté : ne pas dire « hors-ligne »
+  if (typeof navigator !== "undefined" && navigator.onLine !== false)
+    return "En mode Local, je réponds sans IA. Je peux faire : heure, date, calcul, conversion, mot de passe, dé, pile ou face, mémoire locale et fichiers déjà lus. Pour le reste, il faut le mode IA.";
   return "Tu es hors-ligne. Je peux encore faire : heure, calcul, conversion, mémoire locale, fichiers déjà lus. Pour une IA externe, il faudra attendre la connexion.";
 }

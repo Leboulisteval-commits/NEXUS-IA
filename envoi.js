@@ -18,13 +18,22 @@ import { fluxRecevoir, render, say } from "./affichage-messages.js";
 import { faireAppli, trouverAppli } from "./applis.js";
 import { assistantsPerso, preparerAssistant } from "./assistants-ui.js";
 import { audCompte } from "./audience.js";
-import { IC_SEND, IC_STOP, updSb } from "./barre-ecriture.js";
+import { IC_SEND, IC_STOP, finLocalQuota, localQuota, updSb } from "./barre-ecriture.js";
 import { smallTalk } from "./bavardage.js";
 import { blocsCode, donnees, executerBloc, nomData } from "./blocs-code.js";
 import { local } from "./calculs-locaux.js";
 import { TL, needTools } from "./chargeur-outils.js";
 import { faireComparaison } from "./comparaison.js";
-import { RETOUCHE_RE, proposerMedia, recreationDispo, retoucheDispo, retoucheIA } from "./creation-medias.js";
+import {
+  RETOUCHE_RE,
+  ajouterSonVideo,
+  demandeSonVideo,
+  proposerMedia,
+  recreationDispo,
+  retoucheDispo,
+  retoucheIA,
+  sonDispo,
+} from "./creation-medias.js";
 import { pret } from "./demarrage-ia.js";
 import { dicteeEnreg, enreg, micOn, stopMic } from "./dictee.js";
 import { $, L, S, definirPf, horsLigne, norm, pf, st, toast } from "./etat.js";
@@ -66,6 +75,15 @@ import {
 import { meilleureVoix, nomVoix } from "./voix.js";
 import * as AGT from "./agents.js";
 import { travailEquipe } from "./agents-mission.js";
+
+
+// Demandes de vidéo, de musique et d'animation d'une photo (3.9.1 : partagées par le chat sans fichier et le chat avec une photo jointe)
+const VIDEO_RE =
+    /\b(cr[ée]e[rz]?|g[ée]n[èe]re[rz]?|fais|faire|fabrique[rz]?|r[ée]alise[rz]?|produi[st]|monte[rz]?|anime[rz]?)\b[^.?!,;]{0,40}\b(vid[ée]o|clip|film|court[- ]m[ée]trage|animation)\b/i,
+  MUSIQUE_RE =
+    /\b(cr[ée]e[rz]?|compose[rz]?|g[ée]n[èe]re[rz]?|fais|faire|produi[st])\b[^.?!,;]{0,40}\b(musique|chanson|morceau|m[ée]lodie|jingle|instrumental|bande[- ]son|beat)\b/i,
+  ANIM_RE =
+    /\b(fais|fait|faire|rends?|peux tu)\b[^.?!]{0,30}\b(bouger|animer|anime|vivre)\b|\bdonne[rz]? vie\b|\banime[rz]?\b[^.?!]{0,20}\b(photo|image)\b/i;
 
 // ---------- Outils demandés par l'IA (elle comprend, Nexus exécute) ----------
 async function executerOutils(c, r, raw, tok) {
@@ -138,12 +156,16 @@ async function executerOutils(c, r, raw, tok) {
 }
 
 // ---------- Envoi d'un message ----------
+const TEXTE_LOCAL_QUOTA =
+  "\n\nEn attendant, Nexus passe en **mode Local** : il continue à te répondre, sur ton appareil et sans IA. Repose ta question si tu veux. Le mode IA revient tout seul demain.";
+
 export async function send(t0) {
   if (st.busy) {
     if (typeof t0 === "string") return;
     arreter();
     return;
   }
+  finLocalQuota(); // 3.9.1 : nouvelle journée → le mode Local automatique (limite atteinte hier) s'éteint
   // Envoyer pendant la dictée (journal : « Ça fonctionne. … » parti à moitié) : on arrête le micro, on attend le texte final, puis on envoie.
   if (typeof t0 !== "string" && enreg) {
     await dicteeEnreg();
@@ -483,7 +505,12 @@ export async function send(t0) {
                   ? { type: "sms", numero: "" }
                   : { type: "mail", destinataire: "" }
                 : null; /* 3.6.3 (A-1, A-2) : le routeur seul ne suffit plus, la phrase doit le dire (« Traduis… », « Ok merci », « planning » ne déclenchent rien) */
-        if (ac) {
+        // 3.9.1 (grande simulation) : « Comment je fais pour envoyer une photo par mail ? » est une question, pas un mail à préparer
+        const commentFaire =
+          /^(?:et )?(?:comment|pourquoi|est[- ]ce que (?:je|on) (?:peux|peut|dois)|je (?:sais|vois) pas comment)\b|\bcomment (?:je|on|faire|fait|puis|peut)\b/.test(
+            nm(raw),
+          );
+        if (ac && !(commentFaire && ["mail", "sms", "agenda"].includes(ac.type))) {
           await faireAction(c, ac, raw, tok);
           return;
         }
@@ -528,17 +555,15 @@ export async function send(t0) {
       }
       // Vidéo et musique : par une clé perso qui sait le faire, sinon par Nexus lui-même (relais v18, 3.8.0)
       {
-        const VID =
-            /\b(cr[ée]e[rz]?|g[ée]n[èe]re[rz]?|fais|faire|fabrique[rz]?|r[ée]alise[rz]?|produi[st]|monte[rz]?|anime[rz]?)\b[^.?!,;]{0,40}\b(vid[ée]o|clip|film|court[- ]m[ée]trage|animation)\b/i,
-          MUS =
-            /\b(cr[ée]e[rz]?|compose[rz]?|g[ée]n[èe]re[rz]?|fais|faire|produi[st])\b[^.?!,;]{0,40}\b(musique|chanson|morceau|m[ée]lodie|jingle|instrumental|bande[- ]son|beat)\b/i;
-        const ANIM =
-          /\b(fais|fait|faire|rends?|peux tu)\b[^.?!]{0,30}\b(bouger|animer|anime|vivre)\b|\bdonne[rz]? vie\b|\banime[rz]?\b[^.?!]{0,20}\b(photo|image)\b/i;
+        const VID = VIDEO_RE,
+          MUS = MUSIQUE_RE,
+          ANIM = ANIM_RE;
         const imgJ = att && att.kind === "image",
           typeM =
             att && att.kind === "video"
               ? null
-              : !/youtu|https?:\/\/|paroles|lyrics|texte d/i.test(raw)
+              : // « écris les paroles », « les paroles de… » : du texte ; « crée une chanson avec des paroles » : une musique (3.9.1)
+                !/youtu|https?:\/\/|lyrics|texte d|(?<!\p{L})(?:[ée]cri[st]?|[ée]crire|r[ée]dige[rz]?|donne[rz]?|trouve[rz]?)(?!\p{L})[^.?!]{0,30}\bparoles\b|\bparoles (?:de|du|des)\b/iu.test(raw)
                 ? VID.test(raw) || (imgJ && ANIM.test(raw))
                   ? "video"
                   : !att && MUS.test(raw)
@@ -809,9 +834,32 @@ export async function send(t0) {
       texte = raw.replace(pageUrl, "").trim() || "Résume cette page en points clés.";
       JN.log("compression", { methode: cp.methode, avant: cp.avant, apres: cp.apres });
     }
+    // 3.9.1 : photo jointe + « anime cette photo » / « fais-en une vidéo » → vidéo de Nexus qui part de la photo
+    // (grande simulation : la règle n'était vérifiée que sans fichier joint, la photo partait en description)
+    if (
+      att &&
+      att.kind === "image" &&
+      !st.horsLigne &&
+      !/youtu|https?:\/\/|paroles|lyrics/i.test(raw) &&
+      (ANIM_RE.test(raw) || VIDEO_RE.test(raw) || /\b(en|une) vid[ée]o\b/i.test(raw))
+    ) {
+      JN.log("route", { via: "video", photo: true });
+      let image = null;
+      try {
+        image = att.file || (await (await fetch(att.img)).blob());
+      } catch {}
+      proposerMedia(c, "video", raw, image);
+      return;
+    }
     if (att && att.kind === "image" && (retoucheDispo() || recreationDispo()) && RETOUCHE_RE.test(nm(raw))) {
       JN.log("route", { via: "retouche" });
       await retoucheIA(c, att, raw, tok);
+      return;
+    }
+    // 3.9.1 : vidéo jointe + « ajoute le bruit de la pluie » → Nexus crée la bande son, l'image ne change pas
+    if (att && att.kind === "video" && att.file && !st.horsLigne && demandeSonVideo(nm(raw)) && sonDispo()) {
+      JN.log("route", { via: "ajout_son" });
+      ajouterSonVideo(c, att, raw);
       return;
     }
     if (att && att.kind === "video" && att.file && att.file.size < 18e6 && !st.horsLigne) {
@@ -1076,9 +1124,11 @@ export async function send(t0) {
       err = !!r.bloque || /panne|quota|hors-ligne|refuse|invalide|nez-|fermee|vide/.test(r.chemin || "");
     // 3.9.0 : limite du jour de Nexus atteinte pendant cette demande : on le dit simplement (et comment continuer)
     const qn = err && !loc ? quotaDepuis(debutDemande) : null;
+    // 3.9.1 : limite de messages atteinte → Nexus continue en mode Local (sans IA) jusqu'au lendemain, et le dit
+    const passeLocal = !!(qn && qn.type === "message" && localQuota());
     dire(c, {
       p: loc ? "local" : "nexus",
-      c: qn ? messageQuota(qn, puterOK) : r.texte,
+      c: qn ? messageQuota(qn, puterOK) + (passeLocal ? TEXTE_LOCAL_QUOTA : "") : r.texte,
       err: err ? 1 : 0,
       ...(err && !puterOK && !loc ? { pbtn: 1 } : {}),
       ...(qn && qn.compte && !qn.complet ? { cpt: 1 } : {}),

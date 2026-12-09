@@ -2,6 +2,7 @@
 // cher au plus cher, pannes, quotas, mesures de réussite, bascule silencieuse.
 import { classifierErreur, estFacturation, estSurcharge, texteErreur } from "./erreurs-livraison.js";
 import { appelerFonctionnalite, estimerJetons } from "./transport-ia.js";
+const RELAIS_NEXUS = new Set(["cloudflare", "groq", "openrouter"]); // IA payées par Nexus, servies par son relais
 
 export class NexusAnnuaire {
   constructor(corps = null) {
@@ -493,7 +494,12 @@ export class NexusAnnuaire {
     if (rapide || rg.rapide) {
       const vite = (e) => (lat(e) <= 4000 ? 0 : 1),
         poids = (e) => this.charge(e) + (this.estPrecieux(e) ? 4 : 0);
-      const rangR = (e) => (cfCher(e) ? 2 : this.fournisseurDe(e) === "cloudflare" ? 0 : 1);
+      // 3.9.1 (grande simulation) : la réserve gratuite Cloudflare (10 000 neurones par jour) était vide après ~85 messages,
+      // pendant que Groq n'avait servi que ~7 % de sa limite du jour. Seuls les très petits modèles Cloudflare (granite,
+      // llama 8B…) restent devant ; les moyens (gpt-oss-20b, mistral…) passent après Groq, le cher en dernier.
+      const cfPetit = (e) => (e.meta?.cout ?? 9) <= 2;
+      const rangR = (e) =>
+        cfCher(e) ? 3 : this.fournisseurDe(e) === "cloudflare" ? (cfPetit(e) ? 0 : 2) : 1;
       // un très gros modèle (2 niveaux au-dessus du besoin) passe après : inutile de dépenser une grosse IA (ou le quota d'une clé) pour un mot
       const gros = (e) => (lvl(e) >= niv + 2 ? 1 : 0);
       // fournisseur payé au crédit (Pollinations…) : jamais dépensé pour une petite tâche interne s'il y a une autre IA
@@ -667,8 +673,14 @@ export class NexusAnnuaire {
       // pour cette demande (journal : 3 modèles Gemini saturés essayés l'un après l'autre = 25 s perdues).
       const satures = new Set(),
         reportes = [];
+      // 3.9.1 : limite du jour de Nexus atteinte (le relais refuse tout) : les IA servies par le relais ne sont plus essayées
+      // pour cette demande (simulation : 3 appels refusés de suite). Les clés perso et Puter restent possibles.
+      let refusNexus = false;
       const utilisable = (e) =>
-        e.actif && !this.fournisseurEnPause(this.fournisseurDe(e)) && !this.modeleEnPause(e);
+        e.actif &&
+        !(refusNexus && RELAIS_NEXUS.has(this.fournisseurDe(e))) &&
+        !this.fournisseurEnPause(this.fournisseurDe(e)) &&
+        !this.modeleEnPause(e);
       const prochain = () => {
         while (idx < liste.length) {
           const e = liste[idx++];
@@ -772,6 +784,7 @@ export class NexusAnnuaire {
             } // arrêtée car une autre a pris la main
             if (fini) return;
             lastErr = e;
+            if (e && (e.kind === "quota_nexus" || e.kind === "compte_bloque")) refusNexus = true;
             entree.pannes++;
             noter(entree, "échec", { kind: (e && e.kind) || "inconnu" });
             if (!(typeof navigator !== "undefined" && navigator.onLine === false))

@@ -1,7 +1,15 @@
-# NEXUS AI 3.9.0
+# NEXUS AI 3.9.1
 
 Relais : `worker.js` **version 19 — à redéployer** (voir `GUIDE_COMPTES.md` dans le zip pour les secrets des comptes).
 
+- **Accueil (3.9.1)** : l'avatar et la salutation au milieu, les 4 suggestions en bas juste au-dessus de la barre (elles descendent quand Puter est connecté, et s'effacent pendant la saisie sur téléphone). « + », champ et envoi à la même hauteur. Clair/sombre seulement dans Réglages → Apparence ; plus de « Prêt » sous le titre (la ligne n'apparaît que hors ligne ou en mode Local).
+- **Limite du jour atteinte (3.9.1)** : au lieu de s'arrêter, Nexus passe tout seul en mode Local (sans IA) et le dit dans sa réponse. Le mode IA revient tout seul le lendemain, ou dès qu'un compte est ouvert ou que Puter est connecté. Un mode Local choisi à la main n'est jamais coupé.
+- **Vidéo avec son (3.9.1)** : les vidéos créées par Nexus arrivent avec leur bande son (voix, bruitages, ambiance, paroles en français si demandé), par LTX-2.5 de Lightricks, à la place de Wan (plus cher, sans son). Un seul niveau ; jusqu'à 60 s (plans de 10 s enchaînés depuis la dernière image) ; photo animée avec du son ; option « Son » dans les réglages avancés du Studio, ou « sans son » dans la phrase. Volume du son mis à niveau automatiquement.
+- **Ajouter le son (3.9.1)** : joindre une vidéo (20 s, 20 Mo au plus) et écrire « ajoute le bruit de la pluie » : même image, nouvelle bande son. Aussi depuis une vidéo de Mes créations.
+- **Monter mes vidéos (3.9.1)** : dans Mes créations, toucher les vidéos dans l'ordre puis « Monter » : un seul film avec fondu image et son (5 min et 150 Mo au plus pour la bêta), vidéos d'origine gardées. Relais v20 nécessaire (dépôt des vidéos par morceaux de 8 Mo).
+- **Corrections de la grande simulation (3.9.1)** : « anime cette photo » crée bien une vidéo ; « comment envoyer un mail ? » explique au lieu d'ouvrir la messagerie ; une chanson avec paroles part bien en musique ; devoirs et dissertations faits vraiment ; nombre ou longueur demandés respectés ; l'heure comprise avec « et maintenant ? » ; note claire quand une vidéo demandée dépasse 60 s ; « Yeah » et bruits de micro ignorés par la dictée ; Groq passe avant les modèles moyens de Cloudflare pour les tâches rapides (réserve gratuite mieux répartie).
+- **Lucid Origin au choix (relais v20)** : les images passent par Flux (30 fois moins cher). Lucid Origin, plus beau mais coûteux, ne sert que si `LUCID_PAR_JOUR` est posé sur le relais (nombre d'images Lucid par jour, 0 ou absent = jamais).
+- **Lecture des photos (3.9.1)** : Gemma 4 décrit les images en premier (juste et bien moins cher sur la réserve partagée) ; Qwen, plus détaillé, prend le relais s'il échoue. Relais v20 : même ordre quand Moondream répond vide.
 - **Plus simple par défaut** : un seul interrupteur « Mode expert » (Réglages → Apparence) fait réapparaître les modes, le choix des modèles, Rapide/Qualité et les options du Studio.
 - **Barre d'écriture** : « + | Message… micro | envoi ». Le menu « + » regroupe nouvelle conversation, photo ou fichier, assistant et mode Local.
 - **Créations dans la réponse** : aperçu directement dans le chat ; un appui l'ouvre en grand (télécharger, copier, versions, exécuter) avec « Retour ». Plus de panneau latéral qui s'ouvre tout seul.
@@ -281,7 +289,7 @@ Réponses diffusées mot à mot · réponses sourcées quand l'IA a dû chercher
 Audit axe-core (norme WCAG 2.1 AA) sans aucune violation sur les écrans d'accueil, de chat, de réglages, d'historique, du menu Outils, des commandes « / », du choix d'assistant, du mode document et des résultats de code, en clair et en sombre : contrastes suffisants, tous les boutons nommés pour les lecteurs d'écran, navigation au clavier, repères de page, animations réduites si l'appareil le demande.
 
 ## Apparence
-Réglages → Apparence : thèmes **Nexus**, **Acier** (bleu acier / vert d'eau) et **Neutre** (noir, blanc, gris), mode clair / sombre / auto. Bouton ☀️/🌙 dans l'en-tête.
+Réglages → Apparence : thèmes **Nexus**, **Acier** (bleu acier / vert d'eau) et **Neutre** (noir, blanc, gris), mode clair / sombre / auto.
 
 ## Réglages (onglets repliables)
 Aide et contact · Apparence (thème, mode, taille du texte) · Comptes et IA (Puter, IA personnelles, test) · Personnalisation (instructions permanentes, assistants) · Mémoire et voix · Confidentialité et données · Journal technique.

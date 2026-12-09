@@ -580,6 +580,17 @@ export class NexusCorpsV12 extends NexusCorpsV11 {
         const eg = this.annuaire.entrees.get("openrouter-vision-gemma");
         if (eg) eg.meta = { ...(eg.meta || {}), modele: "google/gemma-4-31b-it:free" };
       } // 3.6.3 : retiré du catalogue OpenRouter → plus appelé pour les images
+      // 3.9.1 : Gemma 4 lit les photos en premier (juste, 5 à 10 fois moins cher que Qwen sur la réserve partagée, essai réel
+      // du 09/12/2026) ; Qwen, plus détaillé mais cher, reste en secours.
+      regVision(
+        "cf-vision-gemma",
+        async ({ messages, signal }) =>
+          post({ model: "@cf/google/gemma-4-26b-a4b-it", messages }, "Cloudflare vision", signal),
+        1.5,
+        ["cloudflare", "vision", "fourn:cloudflare"],
+        "Cloudflare — vision (Gemma 4)",
+        "@cf/google/gemma-4-26b-a4b-it",
+      );
       regVision(
         "cf-vision-qwen",
         async ({ messages, signal }) =>

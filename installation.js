@@ -27,9 +27,6 @@ export const plat = () => {
 
 export let promptInstall = null;
 
-export const installVisible = () =>
-  !isStandalone() && plat() !== "autre" && !S.g("inst_off", false) && Date.now() > S.g("inst_snooze", 0);
-
 export function installHtml() {
   const u = navigator.userAgent || "",
     p = plat();

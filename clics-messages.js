@@ -9,7 +9,6 @@ import { choisirAssistant, preremplir, updSb } from "./barre-ecriture.js";
 import { executerBloc } from "./blocs-code.js";
 import { needTools } from "./chargeur-outils.js";
 import { voteComparaison } from "./comparaison.js";
-import { FR } from "./consentement.js";
 import { cleCrea, noterAvisCrea } from "./creation-medias.js";
 import { send } from "./envoi.js";
 import { $, L, S, definirPf, g, pf, st, toast } from "./etat.js";
@@ -17,7 +16,6 @@ import { exporterConversation } from "./export-conversation.js";
 import { actionFichier, exportMsg, showDl } from "./fichiers.js";
 import { newChat, rhist } from "./historique.js";
 import { genImage } from "./images.js";
-import { installHtml } from "./installation.js";
 import { basculerMenu, fermerMenus } from "./menus.js";
 import { majModes } from "./modes.js";
 import { nx } from "./moteur-ia.js";
@@ -147,15 +145,6 @@ export function brancherClicsMessages() {
     const am = e.target.closest('[data-a="asmenu"]');
     if (am) {
       choisirAssistant();
-      return;
-    }
-    const ip = e.target.closest('[data-a="instpill"]');
-    if (ip) {
-      FR.hidden = false;
-      FR.innerHTML =
-        '<div class="frb"><h2>Installer Nexus</h2>' +
-        installHtml() +
-        '<button class="b2" data-a="frclose">Fermer</button><button class="b2" data-a="instoff">Ne plus me le proposer</button></div>';
       return;
     }
     const sg = e.target.closest(".carte");

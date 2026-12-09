@@ -9,6 +9,7 @@ import { WORKER_URL } from "./config.js";
 import * as JN from "./journal.js";
 import { S, esc, st, toast } from "./etat.js";
 import { cfCaps, cfV } from "./moteur-ia.js";
+import { finLocalQuota } from "./barre-ecriture.js";
 
 const CLE = "compte"; // { email, jeton, admin, etat }
 const ETAT_JOUR = "compte_verif"; // dernier contrôle du compte auprès du relais (une fois par jour au plus)
@@ -188,6 +189,7 @@ async function verifierCode(btn) {
   S.s("compte_propose", 1);
   S.s(ETAT_JOUR, new Date().toISOString().slice(0, 10));
   JN.log("compte_ouvert", { admin: !!d.admin });
+  finLocalQuota(true); // 3.9.1 : compte ouvert → quota plus large, le mode Local automatique s'éteint
   fermer();
   toast("Compte ouvert. Bienvenue !");
   rafraichirReglages();

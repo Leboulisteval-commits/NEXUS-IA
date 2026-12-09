@@ -1,7 +1,7 @@
 // puter.js — Puter (IA gratuites connectées au compte de l'utilisateur) : silence des erreurs,
 // appels, crédit restant, connexion voulue.
 import * as JN from "./journal.js";
-import { puterVisible } from "./accueil.js";
+import { centrerAccueil, puterVisible } from "./accueil.js";
 import { $, S, toast } from "./etat.js";
 import { puterOK } from "./moteur-ia.js";
 
@@ -120,7 +120,12 @@ export async function puterCredit() {
 export function pbadge() {
   const b = $("#pbadge");
   if (!b) return;
-  b.style.display = puterVisible() ? "inline-flex" : "none";
+  const v = puterVisible();
+  if ((b.style.display !== "none") === v) return;
+  b.style.display = v ? "inline-flex" : "none";
+  // 3.9.1 : la rangée de la pastille se masque avec elle (les suggestions descendent), et l'accueil se recentre
+  if (b.parentElement) b.parentElement.hidden = !v;
+  requestAnimationFrame(centrerAccueil);
 }
 
 // Connexion voulue par l'utilisateur : les fenêtres de Puter redeviennent visibles le temps de la connexion.

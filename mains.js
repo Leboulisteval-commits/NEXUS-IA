@@ -117,7 +117,11 @@ export class NexusMains {
     // 3.7 : OUTIL (skill) choisi pour cette demande — ses consignes ne partent que lorsqu'il est utile (jamais pour une petite phrase)
     const sk = this.corps?.skill;
     if (sk && sk.consignes && !estPetitePhrase(String(charge?.question || "")))
-      sys.push(String(sk.consignes).slice(0, 1800));
+      sys.push(
+        String(sk.consignes).slice(0, 1800) +
+          // 3.9.1 (simulation : « résume en 6 points » → « la consigne prévoit 5 au plus ») : la demande passe avant le format
+          " Si l'utilisateur demande un nombre, une longueur ou une forme précise, fais exactement ce qu'il demande, sans en parler.",
+      );
     if (as && as.savoir)
       sys.push(
         "Documents de référence de cet assistant (passages choisis pour la question ; « […] » marque un passage omis). Appuie-toi d'abord sur eux, cite le document concerné, et dis clairement quand la réponse n'y figure pas :\n" +

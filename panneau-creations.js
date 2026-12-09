@@ -14,13 +14,15 @@ import * as CAN from "./canevas.js";
 import * as EXE from "./execution.js";
 import { needTools } from "./chargeur-outils.js";
 import { FR } from "./consentement.js";
-import { $, S, esc, st, toast } from "./etat.js";
+import { $, S, definirPf, esc, st, toast } from "./etat.js";
 import { fermerMenus } from "./menus.js";
 import { copy, view } from "./navigation.js";
 import { md } from "./rendu-markdown.js";
-import { cur0, idsImages, save } from "./sauvegarde-conversations.js";
+import { cur, cur0, idsImages, save } from "./sauvegarde-conversations.js";
 import { ouvrirStudio } from "./studio-integration.js";
 import { ouvrirDocument } from "./vocal-document.js";
+import { nexusMontageDispo } from "./medias-nexus.js";
+import { cfCaps, cfV } from "./moteur-ia.js";
 
 // ---------- 3.7 : MÉTIERS, OUTILS ET CRÉATIONS (panneau à droite + registre « Mes créations ») ----------
 // Le panneau s'ouvre tout seul quand une demande produit une création (CV, lettre, document, tableau, fichier, image, mini-appli…),
@@ -111,7 +113,7 @@ export function carteCreation(m, i) {
 }
 
 // msg (facultatif, 3.9.0) : le message qui montre le fichier (une vidéo reprise après redémarrage n'est pas forcément la dernière)
-export function artefactMedia(c, type, prompt, mediaId, src, msg = null) {
+export function artefactMedia(c, type, prompt, mediaId, src, msg = null, outil = null) {
   const m = msg || c.m[c.m.length - 1];
   const k = c.m.indexOf(m);
   const x = CR.ajouter({
@@ -121,7 +123,7 @@ export function artefactMedia(c, type, prompt, mediaId, src, msg = null) {
     conv: c.id,
     msg: k >= 0 ? k : c.m.length - 1,
     metier: "Directeur artistique",
-    skill: { image: "Création d'image", video: "Création de vidéo", musique: "Création musicale" }[type] || null,
+    skill: outil || { image: "Création d'image", video: "Création de vidéo", musique: "Création musicale" }[type] || null,
     titre: String(prompt || CR.nomType(type)).slice(0, 70),
   });
   if (!x) return; /* plus de place : l'utilisateur est prévenu, le fichier reste visible dans la conversation */
@@ -322,6 +324,38 @@ export function fermerPanneau(silencieux) {
   if (!silencieux) JN.log("panneau", { ouvert: false });
 }
 
+// ---------- 3.9.1 : « Ajouter le son » et « Monter mes vidéos » ----------
+const sonOk = () => nexusMontageDispo(cfV, cfCaps); /* relais v20 : ajout du son et montage */
+async function blobCreation(x, v = null) {
+  const ver = v || (x && x.versions && x.versions[x.versions.length - 1]);
+  try {
+    const u = ver && ver.ref ? await IMG.lire(ver.ref) : null;
+    return u ? await (await fetch(u)).blob() : null;
+  } catch {
+    return null;
+  }
+}
+/** Durée d'une vidéo (secondes) lue par le navigateur ; 0 si inconnue. */
+function dureeVideo(blob) {
+  return new Promise((ok) => {
+    try {
+      const u = URL.createObjectURL(blob),
+        el = document.createElement("video"),
+        fin = (d) => {
+          URL.revokeObjectURL(u);
+          ok(isFinite(d) && d > 0 ? d : 0);
+        };
+      el.preload = "metadata";
+      el.onloadedmetadata = () => fin(el.duration);
+      el.onerror = () => fin(0);
+      setTimeout(() => fin(0), 4000);
+      el.src = u;
+    } catch {
+      ok(0);
+    }
+  });
+}
+
 async function dessinerPanneau() {
   const p = $("#artp"),
     x = elementCreation(PNX.id);
@@ -409,7 +443,9 @@ async function dessinerPanneau() {
           '">' +
           ic("telecharger", 15) +
           " Télécharger</a>"
-        : "") + B("studio", "palette", "Studio");
+        : "") +
+      (src && x.type === "video" && sonOk() ? B("son", "journalAudio", "Ajouter le son") : "") +
+      B("studio", "palette", "Studio");
   }
   if (x.conv != null && x.source === "nexus" && !String(act).includes('data-art="conv"'))
     act += B("conv", "fleche", "Conversation");
@@ -479,6 +515,24 @@ async function actionPanneau(k, b) {
   } else if (k === "studio") {
     fermerPanneau();
     ouvrirStudio(x.studio ? { vue: x.studio } : { galerie: true });
+  } else if (k === "son") {
+    // 3.9.1 : la vidéo est jointe dans la conversation ; l'utilisateur décrit le son voulu puis envoie
+    const blob = await blobCreation(x, v);
+    if (!blob) return toast("Ce fichier n'est plus disponible sur cet appareil");
+    const duree = await dureeVideo(blob);
+    fermerPanneau();
+    if (!document.querySelector("#v-chat.on")) view("chat");
+    definirPf({ name: "video.mp4", size: blob.size, kind: "video", img: null, duree, file: new File([blob], "video.mp4", { type: blob.type || "video/mp4" }) });
+    try {
+      (await import("./pieces-jointes.js")).chip();
+    } catch {}
+    const ent = $("#in");
+    if (ent) {
+      ent.value = "Ajoute le son : ";
+      ent.dispatchEvent(new Event("input", { bubbles: true }));
+      ent.focus();
+    }
+    toast("Décris le son voulu (ambiance, bruits, voix), puis envoie");
   } else if (k === "appdl") {
     try {
       const T = await needTools(),
@@ -613,10 +667,11 @@ async function telechargerGraphique(x) {
 }
 
 /* Registre unique « Mes créations » : recherche, type, date, versions, métier et outil */
-let CRF = { q: "", t: "", o: "recent" }; /* 3.9.0 : o = ordre (« recent » | « ancien ») */
+let CRF = { q: "", t: "", o: "recent", montage: null }; /* 3.9.0 : o = ordre ; 3.9.1 : montage = ids choisis, dans l'ordre */
 
 export function ouvrirCreations() {
   fermerMenus && fermerMenus();
+  CRF.montage = null;
   FR.hidden = false;
   /* 3.9.0 : un petit bouton « Trier » sous la recherche remplace la rangée de types */
   FR.innerHTML =
@@ -637,7 +692,9 @@ export function ouvrirCreations() {
       .map(([k, t]) => '<button type="button" data-cro="' + k + '" aria-pressed="' + (CRF.o === k) + '">' + t + "</button>")
       .join("") +
     "</div></details>" +
-    '<div class="cr-l" id="cr-l"></div><div class="frrow"><button class="b2" data-a="crstudio">' +
+    '<div class="cr-mt" id="cr-mt" hidden></div><div class="cr-l" id="cr-l"></div><div class="frrow">' +
+    (sonOk() ? '<button class="b2" data-a="crmonter">' + ic("video", 16) + " Monter mes vidéos</button>" : "") +
+    '<button class="b2" data-a="crstudio">' +
     ic("palette", 16) +
     ' Studio de création</button><button class="b2" data-a="crdoc">' +
     ic("document", 16) +
@@ -664,6 +721,9 @@ const TRI_TYPES = [
 function listerCreations() {
   const z = $("#cr-l");
   if (!z) return;
+  if (CRF.montage) return listerMontage(z);
+  const mt = $("#cr-mt");
+  if (mt) mt.hidden = true;
   let l = [];
   try {
     l = CR.filtrer(CR.registre(), CRF.q, CRF.t);
@@ -719,9 +779,101 @@ function listerCreations() {
       "</p>";
 }
 
+// « Monter mes vidéos » : on touche les vidéos dans l'ordre du film, puis « Monter »
+function listerMontage(z) {
+  let l = [];
+  try {
+    l = CR.filtrer(CR.registre(), CRF.q, "video");
+  } catch {}
+  const n = CRF.montage.length,
+    mt = $("#cr-mt");
+  if (mt) {
+    mt.hidden = false;
+    mt.innerHTML =
+      '<p class="note">Touche les vidéos <b>dans l\'ordre du film</b>. Nexus les assemble avec un fondu entre chacune (5 min et 150 Mo au plus) ; tes vidéos d\'origine sont gardées.</p><div class="frrow cr-mt-a"><button type="button" class="b2 pri" data-a="crmonterok"' +
+      (n < 2 ? " disabled" : "") +
+      ">" +
+      ic("video", 16) +
+      " Monter" +
+      (n ? " (" + n + ")" : "") +
+      '</button><button type="button" class="b2" data-a="crmonterno">Annuler</button></div>';
+  }
+  z.innerHTML = l.length
+    ? l
+        .map((x) => {
+          const k = CRF.montage.indexOf(x.id);
+          return (
+            '<div class="cr-row"><button type="button" class="cr-i" data-crm="' +
+            esc(x.id) +
+            '" aria-pressed="' +
+            (k >= 0) +
+            '"><span class="mi cr-num" aria-hidden="true">' +
+            (k >= 0 ? k + 1 : ic("video", 18)) +
+            '</span><span class="cr-t"><b>' +
+            esc(x.titre) +
+            "</b><small>" +
+            esc(
+              [x.d ? new Date(x.d).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : "", k >= 0 ? "position " + (k + 1) : "touche pour l'ajouter"]
+                .filter(Boolean)
+                .join(" · "),
+            ) +
+            "</small></span></button></div>"
+          );
+        })
+        .join("")
+    : '<p class="note cr-vide">Aucune vidéo dans tes créations pour le moment.</p>';
+}
+
+async function lancerMontage() {
+  const ids = CRF.montage || [];
+  if (ids.length < 2) return;
+  toast("Préparation des vidéos…");
+  const items = [];
+  for (const id of ids) {
+    const x = elementCreation(id),
+      blob = x && (await blobCreation(x));
+    if (!blob) return toast("« " + ((x && x.titre) || "Une vidéo") + " » n'est plus sur cet appareil");
+    items.push({ blob, titre: x.titre, duree: await dureeVideo(blob) });
+  }
+  const duree = items.reduce((s, x) => s + x.duree, 0),
+    poids = items.reduce((s, x) => s + x.blob.size, 0);
+  if (duree > 301) return toast("Film trop long : " + Math.round(duree / 60) + " min pour 5 min au plus");
+  if (poids > 150e6) return toast("Vidéos trop lourdes : " + Math.round(poids / 1e6) + " Mo pour 150 Mo au plus");
+  CRF.montage = null;
+  FR.hidden = true;
+  if (!document.querySelector("#v-chat.on")) view("chat");
+  const c = cur();
+  try {
+    (await import("./creation-medias.js")).monterVideos(c, items);
+  } catch (e) {
+    toast("Montage impossible : " + ((e && e.message) || "erreur"));
+  }
+  render();
+}
+
 // Branchements faits au démarrage (écouteurs, réglages initiaux), dans l'ordre d'origine.
 export function brancherPanneauCreations() {
   document.addEventListener("click", (e) => {
+    const m = e.target.closest("[data-crm]");
+    if (m && CRF.montage) {
+      const id = m.dataset.crm,
+        k = CRF.montage.indexOf(id);
+      if (k >= 0) CRF.montage.splice(k, 1);
+      else CRF.montage.push(id);
+      listerCreations();
+      return;
+    }
+    const mo = e.target.closest('[data-a="crmonter"],[data-a="crmonterok"],[data-a="crmonterno"]');
+    if (mo) {
+      if (mo.dataset.a === "crmonter") CRF.montage = [];
+      else if (mo.dataset.a === "crmonterno") CRF.montage = null;
+      else {
+        lancerMontage();
+        return;
+      }
+      listerCreations();
+      return;
+    }
     const t = e.target.closest("[data-crt]");
     if (t) {
       CRF.t = t.dataset.crt;

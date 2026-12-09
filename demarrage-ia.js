@@ -2,6 +2,7 @@
 // attendre Puter ; mode local.
 import * as JN from "./journal.js";
 import { audDemarrer } from "./audience.js";
+import { finLocalQuota } from "./barre-ecriture.js";
 import { relaisConnu } from "./compte.js";
 import { upd } from "./connexion.js";
 import { $, L, S, st } from "./etat.js";
@@ -78,6 +79,7 @@ async function demarrer() {
     }
     if (puterOK) {
       configurer();
+      finLocalQuota(true); // 3.9.1 : Puter connecté → plus besoin du mode Local automatique
       JN.log("puter_pret", {});
       puterCredit().then((ok) => {
         if (ok === false)
@@ -119,6 +121,7 @@ export let pret;
 
 // Branchements faits au démarrage (écouteurs, réglages initiaux), dans l'ordre d'origine.
 export function brancherDemarrageIa() {
+  finLocalQuota(); // 3.9.1 : mode Local automatique d'hier (limite atteinte) → retour au mode IA
   // Le démarrage ne doit jamais bloquer l'app : en cas d'erreur, Nexus continue avec ce qui a pu être configuré.
   pret = demarrer().catch((e) => {
     L("demarrage_erreur", { msg: String((e && e.message) || e).slice(0, 200) });

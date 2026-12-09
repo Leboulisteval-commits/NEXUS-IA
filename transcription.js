@@ -10,7 +10,7 @@ import { pauseSpe, persoPour, reussiSpe } from "./pauses-ia.js";
 // Transcription : la clé perso d'abord (fichier de moins de 20 Mo), puis le relais (Whisper gratuit) en secours
 // Phrases que Whisper invente sur du silence (« Hello everyone, welcome to my channel », « Sous-titres réalisés par… ») : jamais gardées.
 const STT_INVENTE =
-  /^(?:[\s.,!…-]*(?:hello everyone,? welcome to (?:my|the) channel|welcome to my channel|thanks? (?:you )?(?:so much )?for watching|please subscribe[^.]*|like and subscribe[^.]*|sous-?titr\w*(?: réalisés?)? (?:par|by)[^.]*|merci d'avoir regardé[^.]*|abonnez-vous[^.]*|n'oubliez pas de vous abonner[^.]*|amara\.org[^.]*|transcri\w+ by [^.]*|you|thank you(?: (?:very much|so much))?|thanks)[\s.,!…-]*)+$/i;
+  /^(?:[\s.,!…-]*(?:hello everyone,? welcome to (?:my|the) channel|welcome to my channel|thanks? (?:you )?(?:so much )?for watching|please subscribe[^.]*|like and subscribe[^.]*|sous-?titr\w*(?: réalisés?)? (?:par|by)[^.]*|merci d'avoir regardé[^.]*|abonnez-vous[^.]*|n'oubliez pas de vous abonner[^.]*|amara\.org[^.]*|transcri\w+ by [^.]*|you|yeah|hmm+|thank you(?: (?:very much|so much))?|thanks)[\s.,!…-]*)+$/i; // 3.9.1 : « Yeah! » sur un bruit de train (simulation)
 
 // DICTÉE (3.5.1) : la voie la plus RAPIDE mesurée d'abord — Whisper de Groq par le relais (quota gratuit de Nexus, séparé de celui
 // des réponses) ou une clé de l'utilisateur si elle est plus rapide. Une clé jamais mesurée est essayée une fois pour connaître sa vitesse.

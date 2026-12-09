@@ -3,7 +3,6 @@
 import { ic } from "./icones.js";
 import { assistantCourant } from "./assistants-ui.js";
 import { S, esc, expert } from "./etat.js";
-import { installVisible } from "./installation.js";
 import { prenomMem } from "./memoire.js";
 import { puterOK } from "./moteur-ia.js";
 import { cur0 } from "./sauvegarde-conversations.js";
@@ -20,22 +19,17 @@ const INTENTS = [
 export const puterVisible = () => !puterOK && !!window.puter && S.g("fr_ok", false);
 
 function pillsHtml() {
-  let inst = false;
-  try {
-    inst = installVisible();
-  } catch {}
+  // 3.9.1 : seule la pastille Puter reste sur l'accueil (l'installation est proposée au premier lancement et dans les Réglages).
+  // Sans pastille visible, la rangée est masquée : les suggestions descendent à sa place.
+  const pv = puterVisible();
   return (
-    '<div class="pills"><button id="pbadge" class="pbadge" data-a="pcn" type="button" style="display:' +
-    (puterVisible() ? "inline-flex" : "none") +
+    '<div class="pills"' +
+    (pv ? "" : " hidden") +
+    '><button id="pbadge" class="pbadge" data-a="pcn" type="button" style="display:' +
+    (pv ? "inline-flex" : "none") +
     '">' +
     ic("etincelles", 15) +
-    " Débloquer plus d'IA gratuites</button>" +
-    (inst
-      ? '<button class="pbadge" data-a="instpill" type="button">' +
-        ic("installer", 15) +
-        " Installer l'appli</button>"
-      : "") +
-    "</div>"
+    " Débloquer plus d'IA gratuites</button></div>"
   );
 }
 
@@ -47,7 +41,8 @@ export function welcome() {
     (h >= 5 && h < 18 ? "Bonjour" : "Bonsoir") +
     (p ? " " + esc(p) : "") +
     '</h1><p class="wel-s">Comment puis-je t\'aider ?</p>' +
-    '<div class="intents" role="group" aria-label="Commencer par">' +
+    // 3.9.1 : suggestions et pastilles regroupées en bas, juste au-dessus de la barre d'écriture
+    '<div class="wel-bas"><div class="intents" role="group" aria-label="Commencer par">' +
     INTENTS.map(
       ([k, ico, t, pre]) =>
         '<button type="button" data-pre="' + esc(pre) + '">' + ic(ico, 16) + " " + t + "</button>",
@@ -66,25 +61,26 @@ export function welcome() {
       );
     })() +
     pillsHtml() +
-    "</div>"
+    "</div></div>"
   );
 }
 
-/* 3.9.0 : l'avatar et l'accueil sont centrés ensemble, verticalement, dans la place libre entre l'en-tête et la barre
-   d'écriture (avant : collés en haut, grand vide en bas). Décalage commun appliqué par la variable CSS --acc-dec. */
+/* 3.9.1 : l'accueil occupe toute la hauteur libre (CSS) ; les suggestions sont en bas, juste au-dessus de la barre.
+   L'avatar et la salutation sont centrés ensemble dans la place qui reste au-dessus des suggestions.
+   Décalage commun appliqué par la variable CSS --acc-dec (avatar du fond + marge haute de l'accueil). */
+const ESPACE_BAS = 16; // écart minimal entre la salutation et les suggestions
 export function centrerAccueil() {
   const r = document.documentElement,
     w = document.querySelector("#msgs > .wel"),
-    m = document.getElementById("msgs");
+    bas = w && w.querySelector(".wel-bas"),
+    s = w && w.querySelector(".wel-s");
   r.style.setProperty("--acc-dec", "0px");
-  if (!w || !m) return;
-  const cs = getComputedStyle(m),
-    bas = parseFloat(getComputedStyle(m, "::after").height) || 0,
-    dispo = m.clientHeight - (parseFloat(cs.paddingTop) || 0) - bas,
-    dec = Math.max(0, Math.min(200, Math.round((dispo - w.offsetHeight) / 2)));
-  r.style.setProperty("--acc-dec", dec + "px");
+  if (!w || !bas || !s) return;
+  const haut = w.getBoundingClientRect().top,
+    bloc = s.getBoundingClientRect().bottom - haut, // avatar + salutation, sans décalage
+    libre = bas.getBoundingClientRect().top - ESPACE_BAS - haut - bloc;
+  r.style.setProperty("--acc-dec", Math.max(0, Math.round(libre / 2)) + "px");
 }
-
 export function syncAv() {
   const b = document.getElementById("bgav");
   if (!b) return;
@@ -114,6 +110,12 @@ function animAv() {
 // Branchements faits au démarrage (écouteurs, réglages initiaux), dans l'ordre d'origine.
 export function brancherAccueil() {
   addEventListener("resize", () => requestAnimationFrame(centrerAccueil));
+  // 3.9.1 : pendant la saisie, les suggestions de l'accueil s'effacent (téléphone, voir CSS) ; l'avatar reste
+  const champ = document.getElementById("in");
+  if (champ) {
+    champ.addEventListener("focus", () => document.documentElement.classList.add("saisie"));
+    champ.addEventListener("blur", () => document.documentElement.classList.remove("saisie"));
+  }
   setInterval(animAv, 5200);
 
   setTimeout(animAv, 1200);

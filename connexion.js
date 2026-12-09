@@ -2,19 +2,16 @@
 // service worker.
 import { majModeLocal } from "./demarrage-ia.js";
 import { $, L, st } from "./etat.js";
-import { actifs } from "./moteur-ia.js";
 import { pbadge } from "./puter.js";
 
 export function upd() {
   pbadge();
   majModeLocal();
-  $("#stt").textContent = !navigator.onLine
-    ? "Hors ligne — fonctions locales seulement"
-    : st.horsLigne
-      ? "Mode Local (sans IA)"
-      : actifs().length
-        ? "Prêt"
-        : "Prêt · mode limité";
+  // 3.9.1 : plus de « Prêt » sous le titre ; la ligne n'apparaît que pour prévenir (hors ligne, mode Local)
+  const e = $("#stt"),
+    t = !navigator.onLine ? "Hors ligne — fonctions locales seulement" : st.horsLigne ? "Mode Local (sans IA)" : "";
+  e.textContent = t;
+  e.hidden = !t;
 }
 
 // Branchements faits au démarrage (écouteurs, réglages initiaux), dans l'ordre d'origine.

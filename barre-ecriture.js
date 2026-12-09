@@ -145,9 +145,7 @@ function outil(k) {
   else if (k === "sms") preremplir("Envoie un SMS à ");
   else if (k === "agenda") preremplir("Ajoute à mon agenda : ");
   else if (k === "hl") {
-    st.horsLigne = !st.horsLigne;
-    S.s("horsligne", st.horsLigne);
-    upd();
+    reglerLocal(!st.horsLigne);
     toast(
       st.horsLigne
         ? "Mode Local : Nexus répond sans IA, sur ton appareil. Demande-lui simplement."
@@ -365,15 +363,43 @@ export function updSb() {
   if (b.innerHTML !== h) b.innerHTML = h;
 }
 
+/* Mode Local (réponses sur l'appareil, sans IA) : un seul endroit pour l'allumer ou l'éteindre.
+   3.9.1 : il s'allume aussi tout seul quand la limite de messages du jour de Nexus est atteinte (`auto`),
+   et s'éteint tout seul le lendemain, ou dès qu'un compte ou Puter donne de nouveau accès aux IA. */
+const JOUR_RELAIS = () => new Date().toISOString().slice(0, 10); // même journée que le relais (remise à zéro à minuit UTC)
+
+export function reglerLocal(on, auto = false) {
+  st.horsLigne = !!on;
+  S.s("horsligne", st.horsLigne);
+  S.s("local_auto", on && auto ? JOUR_RELAIS() : null); // un choix de l'utilisateur annule le mode automatique
+  upd();
+  majModes();
+}
+
+/** Limite du jour atteinte : passe en mode Local. → true si le mode vient d'être allumé. */
+export function localQuota() {
+  if (st.horsLigne) return false;
+  reglerLocal(true, true);
+  JN.log("mode", { local: true, auto: "quota" });
+  return true;
+}
+
+/** Éteint le mode Local automatique : nouvelle journée, ou accès retrouvé (`acces` : compte ouvert, Puter connecté). */
+export function finLocalQuota(acces = false) {
+  const j = S.g("local_auto", null);
+  if (!j || (!acces && j === JOUR_RELAIS())) return;
+  if (!st.horsLigne) return S.s("local_auto", null);
+  reglerLocal(false);
+  JN.log("mode", { local: false, auto: acces ? "acces" : "jour" });
+  toast(acces ? "Mode IA de retour" : "Nouvelle journée : Nexus repasse en mode IA");
+}
+
 export const invite = () => (innerWidth < 400 ? "Message…" : "Écris à NEXUS…");
 
 // Branchements faits au démarrage (écouteurs, réglages initiaux), dans l'ordre d'origine.
 export function brancherBarreEcriture() {
   $("#modeia").onclick = () => {
-    st.horsLigne = !st.horsLigne;
-    S.s("horsligne", st.horsLigne);
-    upd();
-    majModes();
+    reglerLocal(!st.horsLigne);
     JN.log("mode", { local: st.horsLigne });
     toast(
       st.horsLigne

@@ -365,8 +365,9 @@ export async function local(raw) {
   )
     return joursAvant("le Nouvel An", 0, 1);
   if (
-    /^(quel(?:le)? heure (?:est[- ]il|il est|c est|qu il est)|il est quel(?:le)? heure|t as l heure|tu as l heure|l heure)\??$/.test(
-      n,
+    // 3.9.1 : « Et maintenant, quelle heure est-il ? », « dis-moi l'heure stp » sont aussi compris (simulation)
+    /^(?:(?:et )?(?:maintenant|alors|du coup|bon|ok|dis(?:[- ]moi)?|stp|s il te plait)[ ,]+)*(quel(?:le)? heure (?:est[- ]il|il est|c est|qu il est)|il est quel(?:le)? heure|t as l heure|tu as l heure|l heure)(?: (?:stp|s il te plait|maintenant))?\??$/.test(
+      n.replace(/[\s,]*[?!.]+$/, ""), // « est-il ? » : l'espace avant le point d'interrogation empêchait la réponse
     )
   )
     return (
