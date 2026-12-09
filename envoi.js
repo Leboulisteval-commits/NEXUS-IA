@@ -16,7 +16,7 @@ import * as EXE from "./execution.js";
 import { faireAction } from "./actions-ia.js";
 import { fluxRecevoir, render, say } from "./affichage-messages.js";
 import { faireAppli, trouverAppli } from "./applis.js";
-import { assistantsPerso, preparerAssistant } from "./assistants-ui.js";
+import { affinerDocs, assistantsPerso, preparerAssistant } from "./assistants-ui.js";
 import { audCompte } from "./audience.js";
 import { IC_SEND, IC_STOP, finLocalQuota, localQuota, updSb } from "./barre-ecriture.js";
 import { smallTalk } from "./bavardage.js";
@@ -293,6 +293,7 @@ export async function send(t0) {
   if (!HL) compter("messages");
   nx.routeurPur = !HL;
   const avantRed = preparerAssistant(raw);
+  await affinerDocs(avantRed); // 3.9.2 : passages des documents de l'assistant mieux choisis (relais v21)
   raw = redresser(avantRed, new Set(S.g("sanscorr", [])));
   // « Compris : … » : la demande a été comprise autrement qu'écrite (fautes, SMS) ; l'utilisateur peut dire « Ce n'est pas ça ».
   const sansPonct = (x) =>

@@ -112,26 +112,57 @@ export function normaliserReponse(brut) {
 const MOTS_VIDES = new Set("est sont etait etre avoir ont les des une pour que qui dans sur par avec sans pas plus tres aussi comme mais donc car leur leurs elle ils elles nous vous tout tous toute cette ces ses son sur quoi quel quelle quels quelles comment pourquoi quand combien estce faut peux peut dois doit fait faire".split(" "));
 const racine = (w) => (w.length > 5 ? w.slice(0, 5) : w.replace(/(es|s|x)$/, ""));
 const motsDe = (s) => (String(s).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").match(/[a-z0-9]{3,}/g) || []).filter((w) => !MOTS_VIDES.has(w)).map(racine);
-export function passagesUtiles(texte, question, budget = 4000) {
-  const t = String(texte || "").replace(/\r\n?/g, "\n").trim();
-  if (t.length <= budget) return t;
-  // passages : paragraphes, ou lignes regroupées jusqu'à ~500 caractères ; les titres (### nom) restent attachés
+// Passages : paragraphes, ou lignes regroupées jusqu'à ~500 caractères ; les titres (### nom) restent attachés
+function decouperPassages(t) {
   const blocs = [];
   for (const para of t.split(/\n\s*\n/)) {
     let cur = "";
     for (const l of para.split("\n")) { if (cur && cur.length + l.length > 500) { blocs.push(cur); cur = ""; } cur += (cur ? "\n" : "") + l; }
     if (cur.trim()) blocs.push(cur);
   }
+  return blocs;
+}
+// Ordre des passages selon les mots de la question (mots rares du document plus importants) ; seulement ceux qui en contiennent
+function ordreParMots(blocs, question) {
   const q = [...new Set(motsDe(question))];
   const docs = blocs.map((b) => new Set(motsDe(b))), N = blocs.length;
   const idf = (w) => Math.log(1 + N / (1 + docs.filter((d) => d.has(w)).length));
   const poids = new Map(q.map((w) => [w, idf(w)]));
   const scores = blocs.map((b, i) => { let s = 0; for (const w of q) if (docs[i].has(w)) s += poids.get(w); if (/^#{1,6} /.test(b)) s += 0.01; return s; });
-  const ordre = scores.map((s, i) => [s, i]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, i]) => i);
-  const garde = new Set([0]); let taille = blocs[0].length;   // le début situe le document (titre, objet)
+  return scores.map((s, i) => [s, i]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0] || a[1] - b[1]).map(([, i]) => i);
+}
+// Garde le début du document puis les passages dans l'ordre donné (budget), et les remet dans l'ordre du document
+function assembler(blocs, ordre, budget) {
+  const N = blocs.length, garde = new Set([0]); let taille = blocs[0].length;   // le début situe le document (titre, objet)
   for (const i of ordre) { if (taille + blocs[i].length + 8 > budget) continue; garde.add(i); taille += blocs[i].length + 8; }
   for (let i = 1; i < N && taille < budget * 0.5 && !ordre.length; i++) { if (taille + blocs[i].length > budget) break; garde.add(i); taille += blocs[i].length; } // aucune correspondance : le début du document
   let out = "", prec = -1;
   for (const i of [...garde].sort((a, b) => a - b)) { out += (out ? (i === prec + 1 ? "\n" : "\n[…]\n") : "") + blocs[i]; prec = i; }
   return out.slice(0, budget);
+}
+export function passagesUtiles(texte, question, budget = 4000) {
+  const t = String(texte || "").replace(/\r\n?/g, "\n").trim();
+  if (t.length <= budget) return t;
+  const blocs = decouperPassages(t);
+  return assembler(blocs, ordreParMots(blocs, question), budget);
+}
+/**
+ * 3.9.2 : même choix, mais les passages sont remis dans le bon ordre par un modèle de reclassement (qui comprend le sens,
+ * pas seulement les mots). reclasser(question, textes) → [{ i, score }] ou null. Les candidats : les passages trouvés par
+ * les mots d'abord, puis les autres (un passage qui répond avec d'autres mots peut ainsi être retenu), 40 au plus.
+ * Tout souci (pas de réponse, réserve commune presque vide) → le choix par les mots, comme avant.
+ */
+export async function passagesUtilesReclasses(texte, question, budget, reclasser) {
+  const t = String(texte || "").replace(/\r\n?/g, "\n").trim();
+  if (t.length <= budget || typeof reclasser !== "function") return passagesUtiles(t, question, budget);
+  const blocs = decouperPassages(t), parMots = ordreParMots(blocs, question);
+  const vus = new Set(parMots), cands = [...parMots, ...blocs.map((_, i) => i).filter((i) => !vus.has(i))].slice(0, 40);
+  try {
+    const r = await reclasser(question, cands.map((i) => blocs[i]));
+    if (Array.isArray(r) && r.length) {
+      const ordre = r.filter((x) => x && Number.isInteger(x.i) && x.i >= 0 && x.i < cands.length).sort((a, b) => b.score - a.score).map((x) => cands[x.i]);
+      if (ordre.length) return assembler(blocs, ordre, budget);
+    }
+  } catch {}
+  return assembler(blocs, parMots, budget);
 }

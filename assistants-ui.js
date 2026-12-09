@@ -2,12 +2,13 @@
 // assistant d'un message.
 import { assistantParId, lienAssistant, decoderAssistant, trouverMention, ASSISTANTS } from "./assistants.js";
 import * as JN from "./journal.js";
-import { passagesUtiles } from "./compression.js";
+import { passagesUtiles, passagesUtilesReclasses } from "./compression.js";
+import { WORKER_URL } from "./config.js";
 import { ic } from "./icones.js";
 import { needTools } from "./chargeur-outils.js";
 import { FR } from "./consentement.js";
 import { S, esc, st, toast } from "./etat.js";
-import { nx } from "./moteur-ia.js";
+import { cfCaps, nx } from "./moteur-ia.js";
 import { copy } from "./navigation.js";
 import { rset } from "./reglages.js";
 import { cur0 } from "./sauvegarde-conversations.js";
@@ -115,13 +116,47 @@ export function preparerAssistant(texte) {
   return t;
 }
 
+const texteDocs = (a) => (a.docs || []).map((d) => "### " + d.nom + "\n" + d.texte).join("\n\n");
 function extraitDocs(a, q) {
   try {
-    const tout = (a.docs || []).map((d) => "### " + d.nom + "\n" + d.texte).join("\n\n");
-    return passagesUtiles(tout, q, 4000);
+    return passagesUtiles(texteDocs(a), q, 4000);
   } catch {
     return "";
   }
+}
+
+// 3.9.2 (relais v21) : les passages des documents sont remis dans le bon ordre par un petit modèle de reclassement du relais.
+// Le relais le saute de lui-même quand la réserve commune Cloudflare est presque vide ; sans réponse en 3 s, on garde le
+// choix par les mots (rien ne change pour l'utilisateur).
+export async function affinerDocs(question) {
+  const a = nx.assistant;
+  if (!a || !a.savoir || !(a.docs && a.docs.length) || !(cfCaps && cfCaps.reclasser) || !navigator.onLine) return;
+  const tout = texteDocs(a);
+  if (tout.length <= 4000) return; // document court : il part en entier, rien à trier
+  if (nx.annuaire && nx.annuaire.fournisseurEnPause && nx.annuaire.fournisseurEnPause("cloudflare")) return;
+  const reclasser = async (q, passages) => {
+    const ctl = new AbortController(),
+      minuterie = setTimeout(() => ctl.abort(), 3000);
+    try {
+      const r = await fetch(WORKER_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reclasser", question: q, passages }),
+        signal: ctl.signal,
+      });
+      const j = r.ok ? await r.json() : null;
+      return j && Array.isArray(j.ordre) ? j.ordre : null;
+    } finally {
+      clearTimeout(minuterie);
+    }
+  };
+  try {
+    const s = await passagesUtilesReclasses(tout, question, 4000, reclasser);
+    if (s && nx.assistant === a) {
+      a.savoir = s;
+      JN.log("docs_reclasses", {});
+    }
+  } catch {}
 }
 
 // ---------- Documents d'un assistant : lus et gardés sur l'appareil ; seuls les passages utiles partent avec chaque question ----------

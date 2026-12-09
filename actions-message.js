@@ -4,7 +4,7 @@ import * as JN from "./journal.js";
 import * as ACT from "./actions.js";
 import { ic } from "./icones.js";
 import { fluxRecevoir, render, say } from "./affichage-messages.js";
-import { preparerAssistant } from "./assistants-ui.js";
+import { affinerDocs, preparerAssistant } from "./assistants-ui.js";
 import { needTools } from "./chargeur-outils.js";
 import { send } from "./envoi.js";
 import { L, S, esc, st, toast } from "./etat.js";
@@ -153,6 +153,7 @@ export async function reask(i) {
   }
   const prev = m.via,
     question = preparerAssistant(c.m[q].c);
+  await affinerDocs(question);
   const tok = demarrerTache(c, "Nexus cherche une autre réponse…");
   render();
   JN.log("redemander", { ecarte: prev, question });
